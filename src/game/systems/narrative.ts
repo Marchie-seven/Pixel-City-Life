@@ -1,0 +1,129 @@
+import type { Effect, GameState, Metric, Objective, Outcome, QuestDef, Requirement } from '../../types/game'
+import { label, msg, type DisplayText } from '../../types/localization'
+import { hash, noise } from '../world'
+import { climateWaters, seasonOf } from './calendar'
+import { cityStats, money, updateBag } from './economy'
+
+const outcome = (ok: boolean, text: DisplayText): Outcome => ({ ok, text })
+export const metricKey = (metric: string, target?: string) => metric + (target ? ':' + target : '')
+export function count(state: GameState, metric: Metric, value = 1, target?: string) {
+  const total = metricKey(metric)
+  state.counters[total] = (state.counters[total] ?? 0) + value
+  if (target) {
+    const specific = metricKey(metric, target)
+    state.counters[specific] = (state.counters[specific] ?? 0) + value
+  }
+}
+export function meets(state: GameState, rule?: Requirement) {
+  if (!rule) return true
+  return state.day >= (rule.day ?? 0)
+    && state.stage >= (rule.stage ?? 0)
+    && state.population >= (rule.population ?? 0)
+    && state.gold >= (rule.minGold ?? 0)
+    && (!rule.flag || state.flags.includes(rule.flag))
+    && (!rule.weather || state.weather === rule.weather)
+    && (!rule.season || seasonOf(state.day) === rule.season)
+    && (!rule.building || state.buildings.some(building => building.kind === rule.building))
+    && (!rule.crop || Object.values(state.plots).some(plot => !!plot.crop))
+}
+export function canApply(state: GameState, effects: Effect[]) {
+  const gold = effects.reduce((total, effect) => total + (effect.gold ?? 0), 0)
+  const energy = effects.reduce((total, effect) => total + (effect.energy ?? 0), 0)
+  const assets: Record<string, number> = {}
+  for (const effect of effects) for (const [id, change] of Object.entries(effect.items ?? {})) assets[id] = (assets[id] ?? 0) + change
+  return state.gold + gold >= 0 && state.player.energy + energy >= 0 && Object.entries(assets).every(([id, change]) => (state.bag[id] ?? 0) + change >= 0)
+}
+export function applyEffects(state: GameState, effects: Effect[], duration = 2) {
+  const items: Record<string, number> = {}
+  let gold = 0
+  for (const effect of effects) {
+    gold += effect.gold ?? 0
+    for (const [id, change] of Object.entries(effect.items ?? {})) items[id] = (items[id] ?? 0) + change
+    if (effect.energy) state.player.energy = Math.max(0, Math.min(100, state.player.energy + effect.energy))
+    if (effect.friendship) for (const [id, amount] of Object.entries(effect.friendship)) state.friendships[id] = Math.max(0, Math.min(100, (state.friendships[id] ?? 0) + amount))
+    if (effect.satisfaction) state.satisfaction = Math.max(0, Math.min(100, state.satisfaction + effect.satisfaction))
+    if (effect.population) state.population = Math.max(state.population > cityStats(state).housing ? state.population : 1, Math.min(cityStats(state).housing, state.population + effect.population))
+    if (effect.flag && !state.flags.includes(effect.flag)) state.flags.push(effect.flag)
+    if (effect.weather) { state.weather = effect.weather; climateWaters(state) }
+    if (effect.water) for (const plot of Object.values(state.plots)) plot.watered = true
+    if (effect.harvest) for (const plot of Object.values(state.plots)) if (plot.watered && plot.crop) plot.growth += effect.harvest
+    if (effect.condition) {
+      const building = effect.condition < 0 ? state.buildings.find(b => b.condition > 40) : state.buildings.find(b => b.condition < 100)
+      if (building) building.condition = Math.max(20, Math.min(100, building.condition + effect.condition))
+    }
+    if (effect.price) state.priceEffects.push({ multiplier: effect.price, expires: state.day + duration })
+  }
+  money(state, gold)
+  updateBag(state, items)
+}
+export function dailyQuest(state: GameState) {
+  const choices = state.content.quests.filter(q => q.type === 'daily' && meets(state, q.requires))
+  return choices[(state.day - 1) % choices.length]
+}
+export function available(state: GameState, quest: QuestDef) {
+  return !state.quests[quest.id] && meets(state, quest.requires)
+    && (!quest.after || state.quests[quest.after]?.status === 'complete')
+    && (quest.type !== 'daily' || dailyQuest(state)?.id === quest.id)
+}
+export function accept(state: GameState, id: string): Outcome {
+  const quest = state.content.quests.find(entry => entry.id === id)
+  if (!quest || !available(state, quest)) return outcome(false, msg('feedback.questUnavailable'))
+  state.quests[id] = { status: 'active', start: quest.type === 'daily' ? { ...state.counters } : {}, day: state.day }
+  return outcome(true, msg('feedback.questAccepted', { name: label('quests', quest.id, 'name') }))
+}
+export function startMainQuest(state: GameState) {
+  const quest = state.content.quests.find(def => def.type === 'main' && available(state, def))
+  if (quest && !state.content.quests.some(def => def.type === 'main' && state.quests[def.id]?.status === 'active')) accept(state, quest.id)
+}
+export function progress(state: GameState, quest: QuestDef, objective: Objective) {
+  if (objective.metric === 'population') return state.population
+  if (objective.metric === 'gold') return state.gold
+  if (objective.metric === 'stock') return state.bag[objective.target ?? 'food'] ?? 0
+  const k = metricKey(objective.metric, objective.target)
+  return Math.max(0, (state.counters[k] ?? 0) - (state.quests[quest.id]?.start[k] ?? 0))
+}
+export function claim(state: GameState, id: string): Outcome {
+  const quest = state.content.quests.find(entry => entry.id === id)
+  if (!quest || state.quests[id]?.status !== 'active' || !quest.objectives.every(obj => progress(state, quest, obj) >= obj.count)) return outcome(false, msg('feedback.questObjectives'))
+  if (!canApply(state, quest.reward)) return outcome(false, msg('feedback.questSupplies'))
+  state.quests[id].status = 'complete'
+  state.reputation++
+  applyEffects(state, quest.reward)
+  startMainQuest(state)
+  return outcome(true, msg('feedback.questCompleted', { name: label('quests', quest.id, 'name') }))
+}
+export function dawnNarrative(state: GameState) {
+  for (const quest of state.content.quests) if (quest.type === 'daily') delete state.quests[quest.id]
+  const daily = dailyQuest(state)
+  if (daily) accept(state, daily.id)
+  startMainQuest(state)
+  state.activeEvents = state.activeEvents.filter(event => event.expires > state.day)
+  state.priceEffects = state.priceEffects.filter(effect => effect.expires > state.day)
+  if (state.day < 2) return
+  const eligible = state.content.events.filter(event => meets(state, event.requires)
+    && (event.id !== 'investment' || !state.flags.includes('trade-contract'))
+    && !state.activeEvents.some(active => active.id === event.id)
+    && !state.eventLog.some(log => log.id === event.id && log.day > state.day - 10))
+  const seed = hash(state.seed)
+  const selected = eligible.filter(event => noise(state.day, hash(event.id), seed) < event.chance)
+    .sort((a, b) => noise(state.day, hash(a.id) + 33, seed) - noise(state.day, hash(b.id) + 33, seed))[0]
+  if (selected) {
+    state.activeEvents.push({ id: selected.id, day: state.day, expires: state.day + selected.duration })
+    state.eventLog.push({ day: state.day, id: selected.id, text: selected.name })
+    state.eventLog = state.eventLog.slice(-60)
+    if (selected.start && canApply(state, selected.start)) applyEffects(state, selected.start, selected.duration)
+  }
+}
+export function selectEvent(state: GameState, id: string, index: number): Outcome {
+  const active = state.activeEvents.find(event => event.id === id && event.choice === undefined && event.expires > state.day)
+  const event = state.content.events.find(event => event.id === id)
+  const option = event?.choices[index]
+  if (!active || !option) return outcome(false, msg('feedback.eventExpired'))
+  if (option.effects && !canApply(state, option.effects)) return outcome(false, msg('feedback.eventSupplies'))
+  active.choice = index
+  applyEffects(state, option.effects ?? [], event.duration)
+  count(state, 'events')
+  state.eventLog.push({ day: state.day, id, text: option.reply })
+  return outcome(true, label('events', id, 'choices.' + index + '.reply', option.reply))
+}
+

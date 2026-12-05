@@ -1,0 +1,88 @@
+import type { GameState, Outcome, Point, Tool } from '../../types/game'
+import { label, msg, type DisplayText } from '../../types/localization'
+import { buildingAt, getTile, key, propAt, solidProp, type World } from '../world'
+import { seasonOf } from './calendar'
+import { byCount, storage, updateBag } from './economy'
+import { count } from './narrative'
+
+const fail = (text: DisplayText): Outcome => ({ ok: false, text })
+const success = (text: DisplayText): Outcome => ({ ok: true, text })
+function useEnergy(state: GameState, amount: number) {
+  if (state.player.energy < amount) return false
+  state.player.energy -= amount
+  return true
+}
+export function farmAction(world: World, state: GameState, tool: Tool, point: Point): Outcome {
+  const { x, y } = point
+  const tile = getTile(world, x, y)
+  const pos = key(x, y)
+  const plot = state.plots[pos]
+  const prop = propAt(world, state, x, y)
+  if (Math.hypot(state.player.x - x - .5, state.player.y - y - .5) > 2.8) return fail(msg('feedback.closer'))
+  if (tool === 'axe' || tool === 'pick' || (tool === 'hand' && prop?.kind === 'berry')) {
+    const harvest = tool === 'axe' && (prop?.kind === 'pine' || prop?.kind === 'oak') ? { id: 'wood', quantity: 4, energy: 4, regrow: 3 }
+      : tool === 'pick' && prop?.kind === 'rock' ? { id: 'stone', quantity: 3, energy: 4, regrow: 3 }
+        : tool === 'hand' && prop?.kind === 'berry' ? { id: 'berry', quantity: 3, energy: 0, regrow: 2 } : undefined
+    if (!harvest) return fail(tool === 'axe' ? msg('feedback.targetTree') : msg('feedback.targetRock'))
+    if (byCount(state.bag) + harvest.quantity > storage(state)) return fail(msg('feedback.storageFull'))
+    if (!useEnergy(state, harvest.energy)) return fail(msg('feedback.tired'))
+    state.depleted[pos] = state.day + harvest.regrow
+    updateBag(state, { [harvest.id]: harvest.quantity })
+    count(state, 'gather', harvest.quantity, harvest.id)
+    return success(msg('feedback.gathered', { quantity: harvest.quantity, item: label('items', harvest.id, 'name') }))
+  }
+  if (buildingAt(state, x, y) || (prop && solidProp(prop.kind)) || !['grass', 'soil', 'forest'].includes(tile)) return fail(msg('feedback.clearSoil'))
+  if (tool === 'hoe') {
+    if (plot) return fail(msg('feedback.alreadyTilled'))
+    if (!useEnergy(state, 3)) return fail(msg('feedback.tired'))
+    state.plots[pos] = { x, y, growth: 0, watered: state.weather === 'Rain', planted: state.day }
+    count(state, 'till')
+    return success(msg('feedback.tilled'))
+  }
+  if (!plot) return fail(msg('feedback.tillFirst'))
+  if (tool === 'seeds') {
+    const crop = state.content.crops.find(entry => entry.id === state.selectedCrop)
+    if (!crop) return fail(msg('feedback.chooseCrop'))
+    if (plot.crop) return fail(msg('feedback.cropOccupied'))
+    if (!(state.bag[crop.seed] > 0)) return fail(msg('feedback.moreSeeds'))
+    if (!crop.seasons.includes(seasonOf(state.day))) return fail(msg('feedback.cropSeasons', { crop: label('crops', crop.id, 'name'), seasons: crop.seasons.map(season => msg('season.' + season)) }))
+    plot.crop = crop.id
+    plot.growth = 0
+    plot.planted = state.day
+    updateBag(state, { [crop.seed]: -1 })
+    count(state, 'plant', 1, crop.id)
+    return success(msg('feedback.planted', { crop: label('crops', crop.id, 'name') }))
+  }
+  if (tool === 'water') {
+    if (plot.watered) return fail(msg('feedback.alreadyWatered'))
+    if (!useEnergy(state, 2)) return fail(msg('feedback.tired'))
+    plot.watered = true
+    count(state, 'water')
+    return success(msg('feedback.watered'))
+  }
+  const crop = state.content.crops.find(entry => entry.id === plot.crop)
+  if (!crop || plot.growth < crop.days) return fail(msg('feedback.unripe'))
+  if (byCount(state.bag) + crop.yield > storage(state)) return fail(msg('feedback.storageFull'))
+  updateBag(state, { [crop.product]: crop.yield })
+  count(state, 'harvest', 1, crop.id)
+  delete plot.crop
+  plot.growth = 0
+  return success(msg('feedback.harvested', { quantity: crop.yield, crop: label('crops', crop.id, 'name') }))
+}
+export function grow(state: GameState, tomorrow: number) {
+  for (const plot of Object.values(state.plots)) {
+    const crop = state.content.crops.find(def => def.id === plot.crop)
+    if (crop && crop.seasons.includes(seasonOf(state.day))) {
+      if (plot.watered && state.weather !== 'Snow') plot.growth = Math.min(crop.days, plot.growth + 1)
+      if (plot.growth < crop.days && !crop.seasons.includes(seasonOf(tomorrow))) {
+        delete plot.crop
+        plot.growth = 0
+      }
+    } else if (crop && plot.growth < crop.days) {
+      delete plot.crop
+      plot.growth = 0
+    }
+    plot.watered = false
+  }
+}
+

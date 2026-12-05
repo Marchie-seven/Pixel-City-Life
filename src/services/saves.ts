@@ -1,0 +1,141 @@
+import type { GameState } from '../types/game'
+import { errorText, LocalizedError, msg, type Message } from '../types/localization'
+import { MAP_SIZE, key, REGIONS } from '../game/world'
+import { finite, object, resourceMap, validateContent, whole } from './content'
+
+export const SAVE_VERSION = 1
+export const SLOTS = [1, 2, 3] as const
+export type Slot = typeof SLOTS[number]
+export interface SavedGame { version: number; state: GameState; savedAt: number }
+type SaveRow = SavedGame & { slot: Slot }
+export interface SlotInfo { slot: Slot; savedAt?: number; name?: string; day?: number; error?: Message }
+
+function invariant(valid: unknown, reason: string | Message): asserts valid {
+  if (!valid) throw new LocalizedError(msg('save.invalid', { reason: typeof reason === 'string' ? msg('save.error.' + reason) : reason }))
+}
+const strings = (values: unknown) => Array.isArray(values) && values.every(value => typeof value === 'string' && value.length <= 2000)
+const valuesFit = (values: unknown, test: (value: unknown) => boolean) => object(values) && Object.values(values).every(test)
+const position = (input: unknown, fractional = false): input is Record<string, unknown> & { x: number; y: number } => object(input) && (fractional
+  ? finite(input.x, 0, MAP_SIZE - .001) && finite(input.y, 0, MAP_SIZE - .001)
+  : whole(input.x, 0, MAP_SIZE - 1) && whole(input.y, 0, MAP_SIZE - 1))
+const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && value.split(',').every(part => whole(Number(part), 0, limit - 1))
+
+export function decodeSave(input: unknown): SavedGame {
+  invariant(object(input), 'document')
+  const version = input.version
+  invariant(version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
+  invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
+  invariant(object(input.state), 'state')
+  const state = input.state
+  invariant(typeof state.name === 'string' && state.name.trim().length && state.name.length <= 42, 'name')
+  invariant(typeof state.seed === 'string' && state.seed.trim().length && state.seed.length <= 80, 'seed')
+  invariant(position(state.player, true) && object(state.player) && finite(state.player.energy, 0, 100) && ['up', 'down', 'left', 'right'].includes(String(state.player.direction)), 'player')
+  invariant(whole(state.day, 1, 1000000) && whole(state.minute, 0, 1439) && [0, 1, 2, 4].includes(Number(state.speed)) && typeof state.speed === 'number' && ['Clear', 'Cloudy', 'Rain', 'Snow'].includes(String(state.weather)), 'calendar')
+  const validated = validateContent(state.content)
+  invariant(validated.data, validated.issues[0] ?? 'content')
+  const content = validated.data
+  const itemIds = new Set(content.items.map(item => item.id))
+  const cropIds = new Set(content.crops.map(crop => crop.id))
+  const buildingDefs = new Map(content.buildings.map(building => [building.id, building]))
+  const questIds = new Set(content.quests.map(quest => quest.id))
+  const eventIds = new Set(content.events.map(event => event.id))
+  invariant(resourceMap(state.bag) && Object.keys(state.bag as object).every(id => itemIds.has(id)), 'bag')
+  invariant(['gold', 'population', 'reputation', 'dayIncome', 'dayExpenses'].every(field => whole(state[field])) && whole(state.stage, 0, 4) && whole(state.satisfaction, 0, 100) && whole(state.serial, 1), 'statistics')
+  invariant(typeof state.selectedCrop === 'string' && cropIds.has(state.selectedCrop), 'seeds')
+  const occupied = new Set<string>()
+  const buildingIds = new Set<string>()
+  invariant(Array.isArray(state.buildings) && state.buildings.length <= MAP_SIZE * MAP_SIZE, 'buildings')
+  for (const building of state.buildings) {
+    invariant(object(building) && position(building) && typeof building.uid === 'string' && !buildingIds.has(building.uid) && typeof building.kind === 'string' && whole(building.level, 1, 3) && whole(building.condition, 0, 100) && (building.original === undefined || typeof building.original === 'boolean'), 'building')
+    const def = buildingDefs.get(building.kind)
+    invariant(def && building.x + def.width <= MAP_SIZE && building.y + def.height <= MAP_SIZE, 'footprint')
+    buildingIds.add(building.uid)
+    for (let y = building.y; y < building.y + def.height; y++) for (let x = building.x; x < building.x + def.width; x++) {
+      const coordinate = key(x, y)
+      invariant(!occupied.has(coordinate), 'overlap')
+      occupied.add(coordinate)
+    }
+  }
+  invariant(object(state.plots) && Object.entries(state.plots).every(([coordinate, plot]) => object(plot) && position(plot) && coordinate === key(plot.x, plot.y) && !occupied.has(coordinate) && whole(plot.growth, 0, 1e8) && whole(plot.planted, 1) && typeof plot.watered === 'boolean' && (plot.crop === undefined || typeof plot.crop === 'string' && cropIds.has(plot.crop))), 'garden')
+  invariant(object(state.depleted) && Object.entries(state.depleted).every(([coordinate, day]) => gridKey(coordinate, MAP_SIZE) && whole(day, 1)), 'depleted')
+  invariant(Array.isArray(state.discovered) && state.discovered.every(r => typeof r === 'string' && gridKey(r, REGIONS)), 'exploration')
+  invariant(strings(state.flags) && valuesFit(state.friendships, value => whole(value, 0, 100)) && valuesFit(state.counters, value => whole(value)), 'flags')
+  const questStatus = (value: unknown) => object(value) && ['active', 'complete'].includes(String(value.status)) && valuesFit(value.start, v => whole(v)) && whole(value.day, 1)
+  invariant(object(state.quests) && Object.entries(state.quests).every(([id, status]) => questIds.has(id) && questStatus(status)), 'quests')
+  invariant(Array.isArray(state.activeEvents) && state.activeEvents.every(e => object(e) && typeof e.id === 'string' && eventIds.has(e.id) && whole(e.day, 1) && whole(e.expires, Number(e.day) + 1) && (e.choice === undefined || whole(e.choice, 0, (content.events.find(event => event.id === e.id)?.choices.length ?? 1) - 1))), 'events')
+  invariant(Array.isArray(state.eventLog) && state.eventLog.every(e => object(e) && whole(e.day, 1) && typeof e.id === 'string' && typeof e.text === 'string'), 'eventLog')
+  invariant(resourceMap(state.dayStock) && Array.isArray(state.ledger) && state.ledger.length <= 40 && state.ledger.every(entry => object(entry) && whole(entry.day, 1) && whole(entry.income) && whole(entry.expenses) && whole(entry.gold) && resourceMap(entry.resources) && resourceMap(entry.changes, true)), 'ledger')
+  invariant(Array.isArray(state.priceEffects) && state.priceEffects.every(effect => object(effect) && finite(effect.multiplier, .25, 3) && whole(effect.expires, 1)), 'prices')
+  const tool = state.equippedTool ?? 'hand'
+  invariant(typeof tool === 'string' && ['hand', 'hoe', 'seeds', 'water', 'sickle', 'axe', 'pick'].includes(tool), 'tool')
+  return { version, state: { ...state, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+}
+
+export function encodeSave(state: GameState): SavedGame {
+  return { version: SAVE_VERSION, savedAt: Date.now(), state: structuredClone(state) }
+}
+
+export interface SaveRepository {
+  list(): Promise<SlotInfo[]>
+  read(slot: Slot): Promise<SavedGame | undefined>
+  write(slot: Slot, save: SavedGame): Promise<void>
+  remove(slot: Slot): Promise<void>
+}
+
+// Any future transport can implement this interface using the same versioned documents.
+export class IndexedSaveRepository implements SaveRepository {
+  constructor(private database = 'pixel-city-life') {}
+  private open() {
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(this.database, 1)
+      request.onupgradeneeded = () => request.result.createObjectStore('slots', { keyPath: 'slot' })
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error ?? new LocalizedError(msg('save.error.dbOpen')))
+      request.onblocked = () => reject(new LocalizedError(msg('save.error.dbBlocked')))
+    })
+  }
+  private async run<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>) {
+    const db = await this.open()
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const tx = db.transaction('slots', mode)
+        const request = operation(tx.objectStore('slots'))
+        tx.oncomplete = () => resolve(request.result)
+        tx.onabort = tx.onerror = () => reject(tx.error ?? request.error ?? new LocalizedError(msg('save.error.dbRequest')))
+      })
+    } finally { db.close() }
+  }
+  async list() {
+    const saves: SaveRow[] = await this.run('readonly', store => store.getAll())
+    return SLOTS.map((slot): SlotInfo => {
+      const row = saves.find(entry => entry.slot === slot)
+      if (!row) return { slot }
+      try {
+        const save = decodeSave(row)
+        return { slot, name: save.state.name, day: save.state.day, savedAt: save.savedAt }
+      } catch (error) { return { slot, error: errorText(error, 'save.unreadable') } }
+    })
+  }
+  async read(slot: Slot) {
+    const row = await this.run('readonly', store => store.get(slot))
+    return row ? decodeSave(row) : undefined
+  }
+  async write(slot: Slot, save: SavedGame) {
+    await this.run('readwrite', store => store.put({ slot, ...save }))
+  }
+  async remove(slot: Slot) {
+    await this.run('readwrite', store => store.delete(slot))
+  }
+}
+
+export function downloadJSON(filename: string, value: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
+
+
+
