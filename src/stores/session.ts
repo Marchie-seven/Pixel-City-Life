@@ -134,6 +134,8 @@ export const useSession = defineStore('valley', () => {
     const edited = structuredClone(current)
     edited.content = structuredClone(content)
     edited.selectedCrop = content.crops.some(c => c.id === current.selectedCrop) ? current.selectedCrop : content.crops[0].id
+    edited.marketStock = Object.fromEntries(Object.entries(edited.marketStock).filter(([id]) => content.items.some(item => item.id === id)))
+    edited.residents = Object.fromEntries(Object.entries(edited.residents).filter(([id]) => content.npcs.some(npc => npc.id === id)))
     edited.quests = Object.fromEntries(Object.entries(edited.quests).filter(([id]) => content.quests.some(q => q.id === id)))
     if (edited.trackedQuest && !content.quests.some(quest => quest.id === edited.trackedQuest)) edited.trackedQuest = null
     edited.activeEvents = edited.activeEvents.filter(active => {

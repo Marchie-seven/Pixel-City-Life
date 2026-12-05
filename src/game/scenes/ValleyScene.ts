@@ -222,7 +222,8 @@ export class ValleyScene extends Phaser.Scene {
       const actor = actors[npc.id]
       if (!actor || Math.abs(actor.x - state.player.x) > 30 || Math.abs(actor.y - state.player.y) > 25) continue
       known.add(npc.id)
-      const texture = this.actorTexture(actor.direction, actor.walking ? Math.floor(time / 136) % 4 : (time + npc.id.charCodeAt(0) * 13) % 4400 < 110 ? 4 : 0, npc.color, false, npc.id)
+      const frame = actor.tool ? 1 + Math.floor(time / 160) % 3 : actor.walking ? Math.floor(time / 136) % 4 : (time + npc.id.charCodeAt(0) * 13) % 4400 < 110 ? 4 : 0
+      const texture = this.actorTexture(actor.direction, frame, npc.color, false, npc.id)
       let image = this.actors.get(npc.id)
       if (!image) { image = this.add.image(0, 0, texture).setOrigin(.5, .88); this.actors.set(npc.id, image) }
       image.setTexture(texture).setPosition(Math.round(actor.x * TILE_SIZE), Math.round(actor.y * TILE_SIZE)).setDepth(image.y)

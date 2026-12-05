@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { contentT, gameClock, n, t } from '../i18n'
+import type { Outcome } from '../types/game'
+import type { Valley } from '../game/engine'
+import { jobSites, professions, vacancies, type Profession } from '../game/systems/residents'
+const props = defineProps<{ valley: Valley; tick: number }>()
+const emit = defineEmits<{ action: [result: Outcome]; locate: [] }>()
+const state = computed(() => { void props.tick; return props.valley.state })
+const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
+const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
+const resident = computed(() => state.value.residents[selected.value])
+const role = ref<Profession | ''>('')
+const siteId = ref('')
+const sites = computed(() => role.value ? jobSites(state.value, role.value) : [])
+watch(selected, () => { role.value = resident.value?.profession ?? ''; siteId.value = resident.value?.workplace ?? '' }, { immediate: true })
+function assign() { emit('action', props.valley.residents.assign(selected.value, role.value || null, siteId.value || null)) }
+</script>
+<template>
+  <div class="resident-panel">
+    <p>{{ t('living.residentsLead') }}</p>
+    <div class="resident-grid">
+      <div class="resident-list">
+        <button v-for="person of state.content.npcs" :key="person.id" class="button" :class="{ primary: selected === person.id }" @click="selected = person.id">
+          <i :style="{ background: person.color }" /><span>{{ contentT(state.content, 'npcs', person.id, 'name') }}</span>
+          <small>{{ t('living.activity.' + state.residents[person.id]?.activity) }}</small>
+        </button>
+      </div>
+      <section v-if="npc && resident" class="resident-detail">
+        <h3>{{ contentT(state.content, 'npcs', npc.id, 'name') }}</h3>
+        <small>{{ contentT(state.content, 'npcs', npc.id, 'job') }} · {{ t('living.activity.' + resident.activity) }}</small>
+        <p>{{ contentT(state.content, 'npcs', npc.id, 'bio') }}</p>
+        <div class="resident-needs">
+          <label v-for="metric of (['hunger', 'fatigue', 'satisfaction'] as const)" :key="metric">
+            {{ t('living.' + metric) }} <meter :value="resident[metric]" min="0" max="100" /> {{ n(Math.round(resident[metric])) }}%
+          </label>
+        </div>
+        <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} · {{ t('living.shift', { start: gameClock(480), end: gameClock(1050) }) }}</p>
+        <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
+        <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">
+          <option value="">{{ t('living.unassignedRole') }}</option>
+          <option v-for="profession of professions" :key="profession" :value="profession">{{ t('living.role.' + profession) }}</option>
+        </select></label>
+        <label v-if="role">{{ t('living.workplace') }}<select v-model="siteId">
+          <option value="">{{ t(sites.length ? 'living.chooseSite' : 'living.noSites') }}</option>
+          <option v-for="site of sites" :key="site.uid" :value="site.uid" :disabled="!vacancies(state, site, npc.id) || site.condition <= 0">
+            {{ contentT(state.content, 'buildings', site.kind, 'name') }} ({{ site.x }}, {{ site.y }}) · {{ t('living.slots', { count: vacancies(state, site, npc.id) }) }}
+          </option>
+        </select></label>
+        <p v-if="role">{{ t('living.work.' + role) }}</p>
+        <div class="button-row">
+          <button class="button primary" :disabled="!!role && !siteId" @click="assign">{{ t('living.applyJob') }}</button>
+          <button class="button" @click="valley.guide(resident); emit('locate')">{{ t('living.findResident') }}</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+

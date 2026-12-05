@@ -211,7 +211,7 @@ try {
 
   const beds = [[62, 63], [64, 63], [65, 63]]
   await page.keyboard.press('2')
-  await expect(button('Hoe')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.tool-name strong')).toHaveText('Hoe')
   for (const [x, y] of beds) { await atTile(x, y); await toast('Tilled a garden bed') }
   await page.keyboard.press('3')
   for (const [x, y] of beds) { await atTile(x, y); await toast('Planted Turnip') }
@@ -291,10 +291,10 @@ try {
   await setLanguage('en-US', modalLocale())
   await modal().getByRole('button', { name: 'sell', exact: true }).click()
   await modal().getByRole('searchbox').fill('Turnip')
-  await modal().getByLabel('Quantity').selectOption('5')
+  await modal().getByRole('spinbutton', { name: 'Quantity' }).fill('5')
   await modal().locator('.market-list article').filter({ has: page.getByText('Turnip', { exact: true }) }).getByRole('button').click()
   await toast('Sold 5 × Turnip')
-  await modal().getByLabel('Quantity').selectOption('1')
+  await modal().getByRole('spinbutton', { name: 'Quantity' }).fill('1')
   await modal().locator('.market-list article').filter({ has: page.getByText('Turnip', { exact: true }) }).getByRole('button').click()
   await toast('Sold 1 × Turnip')
   await close()
@@ -343,7 +343,7 @@ try {
   const download = page.waitForEvent('download')
   await button('Export current', modal()).click()
   const archive = JSON.parse(await readFile(await (await download).path(), 'utf8'))
-  assert.equal(archive.version, 2)
+  assert.equal(archive.version, 3)
   assert.equal(archive.state.content.buildings.find(b => b.id === 'cottage').description, cottage.description)
   assert.equal(archive.state.content.translations['zh-CN']['buildings.cottage.description'], customDescription)
   assert.equal(archive.state.locale, undefined)
@@ -352,7 +352,7 @@ try {
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
   await expect(page.locator('.save-status')).toContainText('Progress restored')
-  await expect(button('Axe')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.tool-name strong')).toHaveText('Axe')
   await expect(page.locator('.map-time')).toContainText('DAY 03')
   assert.equal((await saved(page)).state.bag.turnip, 3)
   await button('Saves').click()
@@ -445,7 +445,7 @@ try {
     await legacy.reload()
     await expect(legacy.locator('.save-status')).toContainText('已恢复进度')
     await expect(legacy.locator('.map-time')).toContainText('第 02 天')
-    await expect(button('斧头', legacy)).toHaveAttribute('aria-pressed', 'true')
+    await expect(legacy.locator('.tool-name strong')).toHaveText('斧头')
     await legacy.locator('.news-link').click()
     await expect(legacy.locator('.event-history')).toContainText('雨落屋檐')
     await legacy.getByRole('dialog').locator('.locale-picker select').selectOption('en-US')

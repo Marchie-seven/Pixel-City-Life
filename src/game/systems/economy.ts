@@ -78,18 +78,37 @@ export function prices(state: GameState, id: string) {
   const modifier = state.priceEffects.filter(entry => entry.expires > state.day).reduce((_, entry) => entry.multiplier, 1)
   return { buy: item.buy ? Math.max(1, Math.round(item.buy * modifier)) : 0, sell: item.sell ? Math.max(1, Math.round(item.sell * modifier)) : 0 }
 }
+export const MAX_ORDER = 100
+export function stockOnHand(state: GameState, id: string) {
+  const item = state.content.items.find(entry => entry.id === id)
+  if (!item) return 0
+  const supplied = item.buy ? (id.endsWith('-seed') ? 80 : item.buy <= 25 ? 65 : 35) : 0
+  return state.marketStock[id] ?? supplied
+}
+export function maxTrade(state: GameState, id: string, direction: 'buy' | 'sell') {
+  const price = prices(state, id)[direction]
+  if (price <= 0) return 0
+  return Math.max(0, Math.min(MAX_ORDER, direction === 'buy'
+    ? Math.min(stockOnHand(state, id), storage(state) - byCount(state.bag), Math.floor(state.gold / price))
+    : Math.min(state.bag[id] ?? 0, Math.floor((1_000_000_000 - state.gold) / price))))
+}
 export function trade(state: GameState, id: string, quantity: number, direction: 'buy' | 'sell'): Outcome {
   const price = prices(state, id)[direction]
-  if (!price || !Number.isInteger(quantity) || quantity < 1) return { ok: false, text: msg('feedback.itemUnavailable') }
+  if ((direction !== 'buy' && direction !== 'sell') || !price || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ORDER) return { ok: false, text: msg('feedback.itemUnavailable') }
+  const available = stockOnHand(state, id)
   if (direction === 'buy') {
+    if (quantity > available) return { ok: false, text: msg('living.marketEmpty') }
     if (byCount(state.bag) + quantity > storage(state)) return { ok: false, text: msg('feedback.storageFull') }
     if (state.gold < price * quantity) return { ok: false, text: msg('feedback.notEnoughGold') }
     money(state, -price * quantity)
     updateBag(state, { [id]: quantity })
+    state.marketStock[id] = available - quantity
   } else {
     if ((state.bag[id] ?? 0) < quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
+    if (1_000_000_000 - state.gold < price * quantity) return { ok: false, text: msg('living.treasuryFull') }
     money(state, price * quantity)
     updateBag(state, { [id]: -quantity })
+    state.marketStock[id] = Math.min(MAX_ORDER, available + quantity)
   }
   return { ok: true, text: msg(direction === 'buy' ? 'feedback.bought' : 'feedback.sold', { quantity, item: label('items', id, 'name') }) }
 }

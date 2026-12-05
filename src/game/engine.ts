@@ -12,6 +12,7 @@ import { START, buildingAt, canStand, getTile, inBounds, key, propAt, region, sa
 
 import { villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
 import { Navigation } from './pathfinding'
+import { ResidentLife } from './systems/residents'
 
 export const DEFAULT_SEED = 'foxglove-1978'
 export const DAY_START = 8 * 60
@@ -22,7 +23,7 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
   const anchor = (point: Point) => villagePoint(seed, worldVersion, point)
   const start = anchor(START)
   const state: GameState = {
-    name, seed, worldVersion, worldType, pins: [], player: { ...start, direction: 'down', energy: 100 },
+    name, seed, worldVersion, worldType, pins: [], residents: {}, marketStock: {}, player: { ...start, direction: 'down', energy: 100 },
     day: 1, minute: DAY_START, speed: 1, weather: 'Clear', gold: 5000,
     bag: { wood: 38, stone: 23, food: 14, 'turnip-seed': 9, 'bean-seed': 4 },
     buildings: [
@@ -47,7 +48,6 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
   return state
 }
 
-interface Walker { x: number; y: number; direction: Direction; walking: boolean; path: Point[]; step: number; schedule: number }
 export class Valley {
   readonly world: World
   readonly state: GameState
@@ -55,18 +55,18 @@ export class Valley {
   route: Point[] = []
   destination?: { point: Point; approach: number }
   private navigationKey = ''
-  actors: Record<string, Walker> = {}
+  readonly residents: ResidentLife
+  get actors() { return this.residents.actors }
   revision = 0
   moving = false
   action?: { tool: Tool; target: Point }
-  private lastSchedule = -1
 
   constructor(state: GameState) {
     this.state = state
     this.world = worldFor(state.seed, state.worldVersion, state.worldType)
     this.navigation = new Navigation(this.world, state)
     Object.assign(state.player, safePosition(this.world, state, state.player))
-    this.updateSchedule(true)
+    this.residents = new ResidentLife(state, this.world, this.navigation)
   }
   refresh() {
     this.revision++
@@ -116,11 +116,14 @@ export class Valley {
     }
   }
   tick(delta: number) {
-    return advanceClock(this.state, delta, () => {
+    const revision = this.residents.revision
+    const changed = advanceClock(this.state, delta, () => {
       this.state.minute++
       if (this.state.minute >= 1440) this.nextDay(false)
-      this.updateSchedule()
-    }, step => this.walkActors(step))
+      this.residents.update()
+    }, step => this.residents.walk(step))
+    if (this.residents.revision !== revision) this.refresh()
+    return changed
   }
   nextDay(rest = true) {
     const state = this.state
@@ -129,6 +132,7 @@ export class Valley {
     const ripe = grow(state, state.day + 1)
     const finance = settle(state)
     state.day++
+    state.marketStock = {}
     state.minute = rest ? DAY_START : 0
     state.weather = forecast(state.seed, state.day)
     if (finance.arrivals) recordNotice(state, 'migration', { amount: finance.arrivals })
@@ -146,8 +150,8 @@ export class Valley {
     }
     climateWaters(state)
     dawnNarrative(state)
-    this.updateSchedule()
     this.refresh()
+    this.residents.rebuild()
     return result(true, msg('feedback.newDay', { day: state.day, weather: msg('weather.' + state.weather) }))
   }
   placement(kind: string, x: number, y: number): Outcome {
@@ -172,8 +176,8 @@ export class Valley {
     buildCharge(this.state, def)
     this.state.buildings.push({ uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: 100 })
     count(this.state, 'build', 1, kind)
-    this.updateSchedule(true)
     const stage = this.refresh()
+    this.residents.rebuild()
     const building = label('buildings', def.id, 'name')
     return result(true, stage === undefined ? msg('feedback.built', { building }) : msg('feedback.builtPromoted', { building, stage: msg('stage.' + stage) }))
   }
@@ -203,7 +207,7 @@ export class Valley {
       state.population = Math.min(state.population, Math.max(2, cityStats(state).housing))
       outcome = result(true, msg('feedback.removed', { building: label('buildings', def.id, 'name') }))
     }
-    if (outcome.ok) { this.refresh(); this.updateSchedule(true) }
+    if (outcome.ok) { this.refresh(); this.residents.rebuild() }
     return outcome
   }
   useTool(tool: Tool, point: Point) {
@@ -288,38 +292,4 @@ export class Valley {
     return { x: Math.floor(player.x + delta[player.direction].x), y: Math.floor(player.y + delta[player.direction].y) }
   }
   setSpeed(speed: Speed) { setClockSpeed(this.state, speed) }
-  private updateSchedule(reset = false) {
-    const state = this.state
-    const block = state.minute < 420 ? 0 : state.minute < 660 ? 1 : state.minute < 920 ? 2 : state.minute < 1140 ? 3 : 0
-    if (!reset && block === this.lastSchedule) return
-    this.lastSchedule = block
-    for (const npc of state.content.npcs) {
-      const wanted = block > 0 ? npc.route[(block - 1) % npc.route.length] ?? npc.home : npc.home
-      const base = defaultContent.npcs.find(entry => entry.id === npc.id)
-      const authored = base && (base.home.x === wanted.x && base.home.y === wanted.y || base.route.some(point => point.x === wanted.x && point.y === wanted.y))
-      const point = authored ? villagePoint(state.seed, state.worldVersion, wanted) : wanted
-      const goal = { x: point.x + .5, y: point.y + .5 }
-      const old = this.actors[npc.id]
-      const origin = old ? { x: old.x, y: old.y } : safePosition(this.world, state, goal)
-      const path = this.navigation.route(origin, goal, 3)
-      this.actors[npc.id] = { ...origin, direction: old?.direction ?? 'down', walking: false, path, step: 0, schedule: block }
-    }
-    for (const id of Object.keys(this.actors)) if (!state.content.npcs.some(npc => npc.id === id)) delete this.actors[id]
-  }
-  private walkActors(delta: number) {
-    for (const actor of Object.values(this.actors)) {
-      const target = actor.path[actor.step]
-      actor.walking = !!target
-      if (!target) continue
-      const dx = target.x - actor.x, dy = target.y - actor.y
-      const distance = Math.hypot(dx, dy)
-      const step = .0019 * delta
-      actor.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up')
-      const ratio = distance <= step ? 1 : step / distance
-      const x = actor.x + dx * ratio, y = actor.y + dy * ratio
-      if (!canStand(this.world, this.state, x, y)) { actor.path = []; actor.walking = false; continue }
-      actor.x = x; actor.y = y
-      if (ratio === 1) actor.step++
-    }
-  }
 }

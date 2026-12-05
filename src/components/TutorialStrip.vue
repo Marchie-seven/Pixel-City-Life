@@ -5,7 +5,7 @@ import { t } from '../i18n'
 import type { TutorialState } from '../types/game'
 import { tutorialSteps } from '../game/systems/tutorial'
 const props = defineProps<{ status: TutorialState['status']; stepIndex: number }>()
-const emit = defineEmits<{ help: [section: string]; hide: [] }>()
+const emit = defineEmits<{ help: [section: string]; hide: []; skip: [] }>()
 const step = computed(() => tutorialSteps[props.stepIndex])
 const topics = { walk: 'controls', talk: 'controls', gather: 'farming', till: 'farming', plant: 'farming', water: 'farming', harvest: 'farming', sell: 'trade', build: 'building', town: 'building' }
 </script>
@@ -18,6 +18,7 @@ const topics = { walk: 'controls', talk: 'controls', gather: 'farming', till: 'f
       <p>{{ t('tutorial.' + step.id + 'Hint') }}</p>
     </div>
     <button class="card-icon" :aria-label="t('tutorial.stepHelp')" :title="t('tutorial.stepHelp')" @click="emit('help', topics[step.id])"><CircleHelp :size="17" /></button>
+    <button class="card-icon tutorial-skip" @click="emit('skip')">{{ t('living.skip') }}</button>
     <button class="card-icon" :aria-label="t('tutorial.hide')" :title="t('tutorial.hide')" @click="emit('hide')"><X :size="17" /></button>
   </section>
 </template>

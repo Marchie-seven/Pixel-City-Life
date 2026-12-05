@@ -5,6 +5,7 @@ import { finite, object, resourceMap, validateContent, whole } from './content'
 import { MINUTE_MS } from '../game/systems/clock'
 
 import { worldTypes } from '../game/generation'
+import { activities, professions } from '../game/systems/residents'
 
 export const SAVE_VERSION = 3
 export const SLOTS = [1, 2, 3] as const
@@ -92,7 +93,17 @@ export function decodeSave(input: unknown): SavedGame {
   const map = version < 3 ? { worldVersion: 1, worldType: 'valley', pins: [] } : state
   invariant((map.worldVersion === 1 || map.worldVersion === 2) && worldTypes.some(type => type === map.worldType)
     && Array.isArray(map.pins) && map.pins.length <= 24 && map.pins.every(pin => position(pin)), 'exploration')
-  return { version: SAVE_VERSION, state: { ...state, ...experience, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+  const marketStock = state.marketStock ?? {}
+  invariant(resourceMap(marketStock) && Object.entries(marketStock as object).every(([id, count]) => itemIds.has(id) && whole(count, 0, 100)), 'marketStock')
+  const residents = state.residents ?? {}
+  invariant(object(residents) && Object.entries(residents).every(([id, person]) => content.npcs.some(npc => npc.id === id)
+    && position(person, true) && ['up', 'down', 'left', 'right'].includes(String(person.direction))
+    && (person.profession === null || professions.some(role => role === person.profession))
+    && (person.workplace === null || (state.buildings as { uid: string }[]).some(b => b.uid === person.workplace))
+    && activities.some(activity => activity === person.activity) && finite(person.hunger, 0, 100)
+    && finite(person.fatigue, 0, 100) && finite(person.satisfaction, 0, 100) && resourceMap(person.cargo)
+    && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop)), 'residents')
+  return { version: SAVE_VERSION, state: { ...state, ...experience, residents, marketStock, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
 }
 
 export function encodeSave(state: GameState): SavedGame {

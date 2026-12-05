@@ -1,6 +1,6 @@
 export const ui = `
 meta.brand|Pixel City Life|Pixel City Life
-meta.edition|河谷篇|THE VALLEY EDITION
+meta.edition|鲜活世界|LIVING WORLD
 meta.title|Pixel City Life · {name}|Pixel City Life · {name}
 meta.description|在复古像素河谷经营农庄，建造属于自己的城镇。|Tend a homestead and build a thriving riverside town in this offline pixel-art life sim.
 meta.valley|毛地黄河谷|Foxglove Valley
@@ -138,13 +138,13 @@ guide.walkKeys|WASD / 方向键|WASD / arrow keys
 guide.walk|在河谷中移动。|Walk around the valley.
 guide.interactKeys|E / 鼠标点击|E / click
 guide.interact|与近处目标互动，或对某一格使用手中的工具。|Interact nearby or use the equipped tool on a tile.
-guide.toolKeys|1–7|1–7
+guide.toolKeys|T / 1–7|T / 1–7
 guide.tool|切换工具栏里的工具。|Equip a tool from the belt.
 guide.panelKeys|I / B / J / M|I / B / J / M
 guide.panel|打开背包、建造、日志或地图。|Backpack, construction, journal and map.
 guide.zoomKeys|鼠标滚轮|Mouse wheel
 guide.zoom|缩放地图。|Zoom the map.
-guide.menuKeys|空格 / Esc|Space / Esc
+guide.menuKeys|空格 / Esc / F1|Space / Esc / F1
 guide.menu|暂停时间，或打开菜单、关闭面板。|Pause the clock or open the menu or close a panel.
 guide.farming|开垦空地，播种后记得浇水。浇过水的作物会在清晨生长。用镰刀收割成熟作物，用斧头和镐采集材料。你可以回小屋休息，也可以到集市卖收成、买种子。|Till open earth, then plant and water seeds. A watered crop grows at dawn. Use the sickle on ripe crops, or equip the axe and pick to gather supplies. The original cottage offers a bed. The market buys your harvest and sells seasonal seeds.
 rest.endDay|结束今天|End the day
