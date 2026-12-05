@@ -3,6 +3,8 @@ import type { DisplayText } from '../../types/localization'
 import type { Interaction, Point, Quality, Tool } from '../../types/game'
 import { edgeMarker, questBadges, trackedTargets, type EdgeMarker, type QuestBadges, type QuestMarker } from '../systems/questGuide'
 import { drawQuestMarks } from './questMarks'
+import { debugRules, developerBuild } from '../systems/debugRules'
+import { drawDebugOverlay } from './debugOverlay'
 import { MINUTE_MS } from '../systems/clock'
 import { drawToolEffect, dusk, lanternTexture, paintAmbience } from './ambience'
 import type { Valley } from '../engine'
@@ -18,7 +20,7 @@ export interface SceneHooks {
   input: () => Point
   use: (point: Point) => void
   zoom: (direction: number) => void
-  view: (near: Interaction | undefined, frame: number, markers: QuestMarker[], direction?: EdgeMarker) => void
+  view: (near: Interaction | undefined, frame: number, markers: QuestMarker[], direction?: EdgeMarker, elapsed?: number) => void
   translate: (value: DisplayText) => string
   language: () => string
 }
@@ -35,6 +37,7 @@ export class ValleyScene extends Phaser.Scene {
   private climate!: Phaser.GameObjects.Graphics
   private toolEffects!: Phaser.GameObjects.Graphics
   private cursor!: Phaser.GameObjects.Graphics
+  private debugLayer?: Phaser.GameObjects.Graphics
   private questLayer!: Phaser.GameObjects.Graphics
   private routeLayer!: Phaser.GameObjects.Graphics
   private drawnRoute?: Point[]
@@ -69,6 +72,7 @@ export class ValleyScene extends Phaser.Scene {
     this.toolEffects = this.add.graphics().setDepth(11002)
     this.cursor = this.add.graphics().setDepth(11001)
     this.questLayer = this.add.graphics().setDepth(11004)
+    if (developerBuild) this.debugLayer = this.add.graphics().setDepth(10999)
     this.routeLayer = this.add.graphics().setDepth(10)
     this.input.on('pointermove', this.movePointer, this)
     this.input.on('pointerdown', this.clickPointer, this)
@@ -105,6 +109,7 @@ export class ValleyScene extends Phaser.Scene {
     const simulationTime = (valley.state.day * 1440 + valley.state.minute) * MINUTE_MS + valley.state.clockCarry
     this.drawActors(simulationTime)
     if (time - this.lastOverlay > 70) {
+      if (this.debugLayer && debugRules(valley.state)) drawDebugOverlay(this.debugLayer, valley, camera.worldView)
       paintAmbience(this.climate, camera.worldView, valley.state, time, valley.world.seed, mode.quality, this.water)
       this.lightWindows(time, mode.quality)
       for (const { image, phase, strength } of this.swaying) image.setAngle(mode.quality === 'detailed' ? Math.sin(time / 850 + phase) * strength : 0)
@@ -115,7 +120,7 @@ export class ValleyScene extends Phaser.Scene {
     if (time - this.lastView > 160) {
       this.markers = trackedTargets(valley.state, valley.world, valley.actors)
       this.badges = questBadges(valley.state)
-      this.hooks.view(valley.near(), this.game.loop.actualFps, this.markers, edgeMarker(this.markers, player, this.cameras.main.worldView))
+      this.hooks.view(valley.near(), this.game.loop.actualFps, this.markers, edgeMarker(this.markers, player, this.cameras.main.worldView), elapsed)
       this.lastView = time
     }
     drawQuestMarks(this.questLayer, this.markers, this.badges, valley.actors, this.cameras.main.worldView, time)

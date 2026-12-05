@@ -2,7 +2,7 @@ import { defaultContent, DEFAULT_NAME } from '../data/content'
 import { label, msg, type DisplayText } from '../types/localization'
 import type { Content, Direction, GameState, Interaction, Outcome, Point, Speed, Tool } from '../types/game'
 import { climateWaters, forecast } from './systems/calendar'
-import { buildCharge, byCount, cityStats, costCheck, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade } from './systems/economy'
+import { buildCharge, buildCostCheck, byCount, cityStats, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade } from './systems/economy'
 import { farmAction, grow, irrigateWells } from './systems/farming'
 import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } from './systems/narrative'
 import { advanceClock, setClockSpeed } from './systems/clock'
@@ -15,6 +15,8 @@ import { Navigation } from './pathfinding'
 import { ResidentLife } from './systems/residents'
 import { dawnRegion } from './systems/region'
 import { hasTechnology, initialResearch, researchMinute, scholarIncome } from './systems/research'
+import { debugEnabled, debugRules, stock } from './systems/debugRules'
+import { changeTestRoster, MAX_TEST_POPULATION } from './systems/testResidents'
 
 export const DEFAULT_SEED = 'foxglove-1978'
 export const DAY_START = 8 * 60
@@ -57,7 +59,8 @@ export class Valley {
   route: Point[] = []
   destination?: { point: Point; approach: number }
   private navigationKey = ''
-  readonly residents: ResidentLife
+  residents: ResidentLife
+  readonly timings = { logicMs: 0, gameMinutes: 0, updates: 0 }
   get actors() { return this.residents.actors }
   revision = 0
   moving = false
@@ -118,13 +121,23 @@ export class Valley {
     }
   }
   tick(delta: number) {
+    const rules = debugRules(this.state)
+    const started = rules ? performance.now() : 0
     const revision = this.residents.revision
+    let minutes = 0
     const changed = advanceClock(this.state, delta, () => {
+      minutes++
       this.state.minute++
       if (this.state.minute >= 1440) this.nextDay(false)
       this.residents.update()
       researchMinute(this.state)
-    }, step => this.residents.walk(step))
+      if (rules?.pending && --rules.pending.remaining <= 0) {
+        const { kind, at } = rules.pending
+        rules.pending = undefined
+        rules.constructionResult = this.build(kind, at.x, at.y)
+      }
+    }, step => this.residents.walk(step), rules?.rate)
+    if (rules) { this.timings.logicMs = performance.now() - started; this.timings.gameMinutes = minutes; this.timings.updates++ }
     if (this.residents.revision !== revision) this.refresh()
     return changed
   }
@@ -135,7 +148,9 @@ export class Valley {
     irrigateWells(state)
     const ripe = grow(state, state.day + 1)
     scholarIncome(state)
+    const population = state.population
     const finance = settle(state)
+    if (debugEnabled(state, 'migration') && changeTestRoster(state, Math.min(state.population, MAX_TEST_POPULATION) - Math.min(population, MAX_TEST_POPULATION))) this.reloadResidents()
     state.day++
     state.marketStock = {}
     state.minute = rest ? DAY_START : 0
@@ -160,12 +175,13 @@ export class Valley {
     this.residents.rebuild()
     return result(true, msg('feedback.newDay', { day: state.day, weather: msg('weather.' + state.weather) }))
   }
+  reloadResidents() { this.residents = new ResidentLife(this.state, this.world, this.navigation, this.actors) }
   placement(kind: string, x: number, y: number): Outcome {
     const state = this.state
     const def = findBuilding(state, kind)
     if (!def) return result(false, msg('feedback.unknownBlueprint'))
-    if (state.stage < def.stage) return result(false, msg('feedback.blueprintLocked'))
-    if (def.technology && !hasTechnology(state, def.technology)) return result(false, msg('living.buildResearch', { technology: msg('living.tech.' + def.technology) }))
+    if (!debugEnabled(state, 'ignoreLocks') && state.stage < def.stage) return result(false, msg('feedback.blueprintLocked'))
+    if (!debugEnabled(state, 'ignoreLocks') && def.technology && !hasTechnology(state, def.technology)) return result(false, msg('living.buildResearch', { technology: msg('living.tech.' + def.technology) }))
     for (let py = y; py < y + def.height; py++) for (let px = x; px < x + def.width; px++) {
       if (!inBounds(px, py) || !['grass', 'forest', 'soil'].includes(getTile(this.world, px, py))) return result(false, msg('feedback.buildGround'))
       if (buildingAt(state, px, py) || state.plots[key(px, py)]) return result(false, msg('feedback.buildOccupied'))
@@ -174,7 +190,7 @@ export class Valley {
       if (!def.walkable && Math.abs(state.player.x - px - .5) < .72 && Math.abs(state.player.y - py - .5) < .72) return result(false, msg('feedback.buildPlayer'))
       if (!def.walkable && Object.values(this.actors).some(actor => Math.floor(actor.x) === px && Math.floor(actor.y) === py)) return result(false, msg('feedback.buildNpc'))
     }
-    return costCheck(state, def.price, def.materials)
+    return buildCostCheck(state, def.price, def.materials)
   }
   build(kind: string, x: number, y: number) {
     const check = this.placement(kind, x, y)
@@ -201,8 +217,8 @@ export class Valley {
     } else if (action === 'repair') {
       if (building.condition === 100) return result(false, msg('feedback.goodCondition'))
       const fee = Math.max(8, Math.ceil(def.price * (100 - building.condition) / 340))
-      if (state.gold < fee) return result(false, msg('feedback.repairCost', { price: msg('ui.gold', { count: fee }) }))
-      money(state, -fee)
+      if (state.gold < fee && !debugEnabled(state, 'gold') && !debugEnabled(state, 'freeBuild')) return result(false, msg('feedback.repairCost', { price: msg('ui.gold', { count: fee }) }))
+      if (!debugEnabled(state, 'freeBuild')) money(state, -fee)
       building.condition = 100
       outcome = result(true, msg('feedback.repaired', { building: label('buildings', def.id, 'name') }))
     } else {
@@ -233,7 +249,7 @@ export class Valley {
   }
   eat(id: string) {
     const item = this.state.content.items.find(entry => entry.id === id)
-    if (!item?.energy || !this.state.bag[id]) return result(false, msg('feedback.cannotEat'))
+    if (!item?.energy || !stock(this.state, id)) return result(false, msg('feedback.cannotEat'))
     if (this.state.player.energy === 100) return result(false, msg('feedback.fullEnergy'))
     this.state.player.energy = Math.min(100, this.state.player.energy + item.energy)
     updateBag(this.state, { [id]: -1 })

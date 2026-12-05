@@ -4,10 +4,12 @@ import { buildingAt, getTile, key, propAt, solidProp, type World } from '../worl
 import { seasonOf } from './calendar'
 import { byCount, storage, updateBag } from './economy'
 import { count } from './narrative'
+import { debugEnabled, stock } from './debugRules'
 
 const fail = (text: DisplayText): Outcome => ({ ok: false, text })
 const success = (text: DisplayText): Outcome => ({ ok: true, text })
 function useEnergy(state: GameState, amount: number) {
+  if (debugEnabled(state, 'energy')) return true
   if (state.player.energy < amount) return false
   state.player.energy -= amount
   return true
@@ -44,10 +46,10 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
     const crop = state.content.crops.find(entry => entry.id === state.selectedCrop)
     if (!crop) return fail(msg('feedback.chooseCrop'))
     if (plot.crop) return fail(msg('feedback.cropOccupied'))
-    if (!(state.bag[crop.seed] > 0)) return fail(msg('feedback.moreSeeds'))
+    if (!stock(state, crop.seed)) return fail(msg('feedback.moreSeeds'))
     if (!crop.seasons.includes(seasonOf(state.day))) return fail(msg('feedback.cropSeasons', { crop: label('crops', crop.id, 'name'), seasons: crop.seasons.map(season => msg('season.' + season)) }))
     plot.crop = crop.id
-    plot.growth = 0
+    plot.growth = debugEnabled(state, 'instantCrops') ? crop.days : 0
     plot.planted = state.day
     updateBag(state, { [crop.seed]: -1 })
     count(state, 'plant', 1, crop.id)

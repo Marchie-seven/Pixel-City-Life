@@ -6,7 +6,8 @@ import type { Navigation } from '../pathfinding'
 import { buildingAt, canStand, getTile, inBounds, key, propAt, safePosition, solidProp, type World } from '../world'
 import { seasonOf } from './calendar'
 import { addResearch } from './research'
-import { byCount, findBuilding, hasResources, money, removeResources, storage, updateBag } from './economy'
+import { debugEnabled, stock } from './debugRules'
+import { byCount, findBuilding, money, removeResources, storage, updateBag } from './economy'
 
 export const professions = ['farmer', 'logger', 'miner', 'builder', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher'] as const
 export type Profession = typeof professions[number]
@@ -56,7 +57,7 @@ export class ResidentLife {
   private ownedBeds = new Set<string>()
   private shift = -1
   revision = 0
-  constructor(private state: GameState, private world: World, private nav: Navigation) {
+  constructor(private state: GameState, private world: World, private nav: Navigation, previous: Record<string, Walker> = {}) {
     for (const prop of world.props.values()) {
       if (prop.kind === 'rock') this.sources.stone.push(prop)
       if (prop.kind === 'pine' || prop.kind === 'oak') this.sources.wood.push(prop)
@@ -76,7 +77,7 @@ export class ResidentLife {
         cargo: {}, lastMeal: 0, lastShop: 0, lastWork: timeOf(state) }
       person.x = x; person.y = y
       state.residents[npc.id] = person
-      this.actors[npc.id] = { x, y, direction: person.direction, walking: false, path: [], step: 0, schedule: shiftOf(state) }
+      this.actors[npc.id] = previous[npc.id] ?? { x, y, direction: person.direction, walking: false, path: [], step: 0, schedule: shiftOf(state) }
     }
     this.update(true)
   }
@@ -197,7 +198,7 @@ export class ResidentLife {
       this.go(actor, this.authored(npc, this.routine(npc)), 3)
       if (!force && person.lastMeal !== state.day) {
         // The daily town ration already accounts for meals.
-        if ((state.bag.food ?? 0) >= Math.max(1, Math.ceil(state.population / 3))) person.hunger = Math.max(0, person.hunger - 62)
+        if (stock(state, 'food') >= Math.max(1, Math.ceil(state.population / 3))) person.hunger = Math.max(0, person.hunger - 62)
         person.lastMeal = state.day
       }
       return
@@ -219,7 +220,7 @@ export class ResidentLife {
       person.activity = market && index % 2 === 0 ? 'shop' : 'social'
       const arrived = this.go(actor, market && person.activity === 'shop' ? this.sitePoint(market) : this.authored(npc, this.routine(npc)), 3)
       if (!force && arrived && person.activity === 'shop' && person.lastShop !== state.day) {
-        if ((state.bag.berry ?? 0) > 0) { updateBag(state, { berry: -1 }); money(state, 3); person.hunger = Math.max(0, person.hunger - 8) }
+        if (stock(state, 'berry') > 0) { updateBag(state, { berry: -1 }); money(state, 3); person.hunger = Math.max(0, person.hunger - 8) }
         person.lastShop = state.day
       }
       return
@@ -268,10 +269,10 @@ export class ResidentLife {
       if (handoff && byCount(handoff.cargo) && Math.hypot(handoff.x - actor.x, handoff.y - actor.y) <= 2) { person.cargo = handoff.cargo; handoff.cargo = {} }
       else person.activity = 'waiting'
     } else if (profession === 'builder') {
-      if (site.condition < 100 && (state.bag.wood ?? 0) > 0) { updateBag(state, { wood: -1 }); site.condition = Math.min(100, site.condition + 6) }
+      if (site.condition < 100 && stock(state, 'wood') > 0) { updateBag(state, { wood: -1 }); site.condition = Math.min(100, site.condition + 6) }
       else person.activity = 'waiting'
     } else if (profession === 'artisan') {
-      if (byCount(def.output) && hasResources(state.bag, def.input)) { removeResources(state, def.input); person.cargo = { ...def.output } }
+      if (byCount(def.output) && Object.entries(def.input).every(([id, count]) => stock(state, id) >= count)) { removeResources(state, def.input); person.cargo = { ...def.output } }
       else person.activity = 'waiting'
     } else if (profession === 'merchant') money(state, Math.min(5, Math.floor(def.revenue / 20)))
     else if (profession === 'teacher') person.satisfaction = Math.min(100, person.satisfaction + 2)
@@ -292,7 +293,7 @@ export class ResidentLife {
     const crop = (p: Point) => state.content.crops.find(c => c.id === soil(p)?.crop)
     const ready = beds.find(p => { const c = crop(p); return c && soil(p).growth >= c.days })
     const thirsty = beds.find(p => soil(p)?.crop && !soil(p).watered)
-    const seed = state.content.crops.some(c => c.seasons.includes(seasonOf(state.day)) && (state.bag[c.seed] ?? 0) > 0)
+    const seed = state.content.crops.some(c => c.seasons.includes(seasonOf(state.day)) && stock(state, c.seed) > 0)
     return ready ?? thirsty ?? (seed ? beds.find(p => !soil(p)?.crop) : undefined)
   }
   private farm(person: Resident, point: Point): Tool | undefined {
@@ -302,10 +303,10 @@ export class ResidentLife {
       return 'hoe'
     }
     if (!plot.crop) {
-      const crop = state.content.crops.find(c => c.seasons.includes(seasonOf(state.day)) && (state.bag[c.seed] ?? 0) > 0)
+      const crop = state.content.crops.find(c => c.seasons.includes(seasonOf(state.day)) && stock(state, c.seed) > 0)
       if (!crop) return
       updateBag(state, { [crop.seed]: -1 })
-      plot.crop = crop.id; plot.growth = 0; plot.planted = state.day
+      plot.crop = crop.id; plot.growth = debugEnabled(state, 'instantCrops') ? crop.days : 0; plot.planted = state.day
       return 'seeds'
     }
     const crop = state.content.crops.find(c => c.id === plot.crop)

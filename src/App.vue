@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   ArrowRight, Backpack, Bell, BookOpen, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, Cloud, CloudRain,
@@ -9,7 +9,7 @@ import {
 import WorldCanvas from './components/WorldCanvas.vue'
 import LocalePicker from './components/LocalePicker.vue'
 import { contentT, gameClock, gold, locale, n, settlementName, t, text } from './i18n'
-import { locales, msg, type ContentCategory, type DisplayText } from './types/localization'
+import { msg, type ContentCategory, type DisplayText } from './types/localization'
 import MiniMap from './components/MiniMap.vue'
 import WorldMap from './components/WorldMap.vue'
 import ToolWheel from './components/ToolWheel.vue'
@@ -18,8 +18,11 @@ import ResearchPanel from './components/ResearchPanel.vue'
 import RegionPanel from './components/RegionPanel.vue'
 import LeadershipPanel from './components/LeadershipPanel.vue'
 import { hasTechnology } from './game/systems/research'
+import { debugEnabled, debugRules, developerBuild, effectiveSpeed } from './game/systems/debugRules'
+const DeveloperPanel = developerBuild ? defineAsyncComponent(() => import('./components/DeveloperPanel.vue')) : undefined
 import ModalFrame from './components/ModalFrame.vue'
 import SavePanel from './components/SavePanel.vue'
+import MarketPanel from './components/MarketPanel.vue'
 import ContentEditor from './components/ContentEditor.vue'
 import CityPanel from './components/CityPanel.vue'
 import JournalPanel from './components/JournalPanel.vue'
@@ -33,7 +36,7 @@ import { mapInk } from './game/art/cartography'
 import { artIcon, tools } from './game/art/icons'
 import { actorSprite, buildingSprite } from './game/art/sprites'
 import { dayOfSeason, seasonOf, yearOf } from './game/systems/calendar'
-import { byCount, cityStats, costCheck, findBuilding, MAX_ORDER, maxTrade, prices, stages, stockOnHand, storage, upgradeQuote } from './game/systems/economy'
+import { buildCostCheck, byCount, cityStats, findBuilding, stages, storage, upgradeQuote } from './game/systems/economy'
 import { accept, available, claim, progress, readyToSubmit } from './game/systems/narrative'
 import { trackedTargets, type EdgeMarker, type QuestMarker } from './game/systems/questGuide'
 import { advanceTutorial, startTutorial, tutorialSteps } from './game/systems/tutorial'
@@ -43,11 +46,14 @@ import type { SceneHooks } from './game/scenes/ValleyScene'
 import { buildingAt, propAt } from './game/world'
 import type { BuildingDef, Content, Interaction, Outcome, Point, Speed, Tool } from './types/game'
 
-type Panel = '' | 'menu' | 'bag' | 'build' | 'shop' | 'journal' | 'events' | 'city' | 'ledger' | 'saves' | 'settings' | 'map' | 'editor' | 'help' | 'dialogue' | 'manage' | 'rest' | 'inbox' | 'residents' | 'research' | 'region' | 'leadership' | 'pause'
+type Panel = '' | 'menu' | 'bag' | 'build' | 'shop' | 'journal' | 'events' | 'city' | 'ledger' | 'saves' | 'settings' | 'map' | 'editor' | 'help' | 'dialogue' | 'manage' | 'rest' | 'inbox' | 'residents' | 'research' | 'region' | 'leadership' | 'pause' | 'developer'
 import { version } from '../package.json'
 const game = useSession()
 const { state, valley, epoch, ready, status, settings } = storeToRefs(game)
-const panel = ref<Panel>('')
+type MenuPage = { id: number; name: Exclude<Panel, ''>; journal: string; guide: string; questMap: boolean; teleport: boolean }
+const menu = ref<MenuPage[]>([])
+const panel = computed<Panel>(() => menu.value.at(-1)?.name ?? '')
+let menuId = 0
 const tool = computed(() => state.value.equippedTool)
 const blueprint = ref('')
 const managing = ref(false)
@@ -55,23 +61,22 @@ const target = ref<Interaction>()
 const talkId = ref('')
 const reply = ref<DisplayText>()
 const detail = ref('')
-const demolish = ref(false)
+const buildingAction = ref<'upgrade' | 'remove' | ''>('')
 const miniTick = ref(0)
 const questMarkers = ref<QuestMarker[]>([])
 const directionHint = ref<EdgeMarker>()
-const focusQuestOnMap = ref(false)
 const unreadNotices = ref(0)
 const journalFocus = ref('')
 const guideSection = ref('controls')
 const declined = ref<string[]>([])
 const frameRate = ref(0)
-const tradeType = ref<'buy' | 'sell'>('buy')
-const tradeQuantity = ref(1)
-const tradeSelection = ref('')
+const frameMs = ref(0)
+const developerErrors = ref<string[]>([])
+const developerOptions = computed(() => { void miniTick.value; return debugRules(state.value) })
+const displaySpeed = computed(() => { void miniTick.value; return effectiveSpeed(state.value) })
 const tradeLocked = ref(false)
 const wheel = ref(false)
 let tradeTimer: ReturnType<typeof setTimeout> | undefined
-const shopFilter = ref('')
 const toast = ref<Outcome>()
 const rewardToast = computed(() => typeof toast.value?.text === 'object' && 'key' in toast.value.text && toast.value.text.key === 'feedback.questCompleted')
 const keys = new Set<string>()
@@ -102,30 +107,25 @@ const sideQuests = computed(() => state.value.content.quests.filter(quest => que
 const building = computed(() => { void miniTick.value; return state.value.buildings.find(b => b.uid === detail.value) })
 const buildingDef = computed(() => building.value && findBuilding(state.value, building.value.kind))
 const upgradeCost = computed(() => buildingDef.value && building.value ? upgradeQuote(buildingDef.value, building.value.level) : undefined)
-function lockedByScience(def: BuildingDef) { return def.technology && !hasTechnology(state.value, def.technology) }
+function lockedByScience(def: BuildingDef) { void miniTick.value; return !debugEnabled(state.value, 'ignoreLocks') && def.technology && !hasTechnology(state.value, def.technology) }
+function lockedByStage(def: BuildingDef) { void miniTick.value; return !debugEnabled(state.value, 'ignoreLocks') && def.stage > state.value.stage }
 function constructionHint(def: BuildingDef) {
   if (lockedByScience(def)) return t('living.buildResearch', { technology: t('living.tech.' + def.technology) })
-  if (def.stage > state.value.stage) {
+  if (lockedByStage(def)) {
     const goal = stages[def.stage]
     return t('city.requirements', { population: n(goal.population), buildings: n(goal.buildings), gold: gold(goal.gold), satisfaction: goal.satisfaction })
   }
-  const checked = costCheck(state.value, def.price, def.materials)
+  const checked = buildCostCheck(state.value, def.price, def.materials)
   return checked.ok ? ct('buildings', def.id, 'description') : translate(checked.text)
 }
 const expansionPanels = ['residents', 'research', 'region', 'leadership', 'pause']
-const modalHeading = computed(() => panel.value === 'dialogue' && npc.value ? ct('npcs', npc.value.id, 'name') : panel.value === 'manage' && buildingDef.value ? ct('buildings', buildingDef.value.id, 'name') : t(expansionPanels.includes(panel.value) ? 'living.' + panel.value : panel.value === 'inbox' ? 'notice.title' : 'p.' + (panel.value || 'menu')))
+const modalHeading = (name: Panel) => name === 'dialogue' && npc.value ? ct('npcs', npc.value.id, 'name') : name === 'manage' && buildingDef.value ? ct('buildings', buildingDef.value.id, 'name') : t(expansionPanels.includes(name) ? 'living.' + name : name === 'developer' ? 'dev.title' : name === 'inbox' ? 'notice.title' : 'p.' + (name || 'menu'))
 const art = new Map<string, string>()
 const avatar = computed(() => npc.value ? actorSprite('down', 0, npc.value.color, false, npc.value.id).toDataURL() : '')
 const inventory = computed(() => state.value.content.items.filter(item => state.value.bag[item.id] > 0))
-const storeItems = computed(() => state.value.content.items.filter(item => prices(state.value, item.id)[tradeType.value] > 0
-  && (tradeType.value === 'buy' || state.value.bag[item.id] > 0) && [item.name, ...locales.map(language => contentT(state.value.content, 'items', item.id, 'name', undefined, language))].some(name => name.toLocaleLowerCase().includes(shopFilter.value.trim().toLocaleLowerCase()))))
-const tradeItem = computed(() => storeItems.value.find(item => item.id === tradeSelection.value) ?? storeItems.value[0])
-const tradeCap = computed(() => { void miniTick.value; return tradeItem.value ? maxTrade(state.value, tradeItem.value.id, tradeType.value) : 0 })
-const validQuantity = computed(() => Number.isInteger(tradeQuantity.value) && tradeQuantity.value >= 1 && tradeQuantity.value <= MAX_ORDER)
-function tradeBy(delta: number) { tradeQuantity.value = Math.max(1, Math.min(MAX_ORDER, (Number(tradeQuantity.value) || 1) + delta)) }
-function transact(id: string) {
-  if (tradeLocked.value || !validQuantity.value) return
-  const value = valley.value.exchange(id, tradeQuantity.value, tradeType.value)
+function transact(id: string, quantity: number, direction: 'buy' | 'sell') {
+  if (tradeLocked.value) return
+  const value = valley.value.exchange(id, quantity, direction)
   report(value, true)
   if (value.ok) {
     tradeLocked.value = true
@@ -166,12 +166,12 @@ function report(value: Outcome, dirty = false) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toast.value = undefined }, 3200)
 }
-function show(next: Panel) {
+function show(next: Exclude<Panel, ''>, questMap = false, teleport = false) {
   keys.clear()
-  focusQuestOnMap.value = false
   wheel.value = false
-  panel.value = next
-  if (next === 'shop') { tradeType.value = 'buy'; tradeQuantity.value = 1; tradeSelection.value = ''; shopFilter.value = '' }
+  if (next === 'saves' && game.testing) next = 'developer'
+  if (panel.value === next) return
+  menu.value.push({ id: ++menuId, name: next, journal: journalFocus.value, guide: guideSection.value, questMap, teleport })
   if (next === 'inbox') unreadNotices.value = 0
   if (next === 'city' && state.value.tutorial.status === 'active' && tutorialSteps[state.value.tutorial.step]?.id === 'town') {
     state.value.counters.townViewed = (state.value.counters.townViewed ?? 0) + 1
@@ -179,7 +179,36 @@ function show(next: Panel) {
     game.dirty()
   }
 }
-function close() { show('') }
+function close() {
+  keys.clear()
+  wheel.value = false
+  buildingAction.value = ''
+  menu.value = []
+}
+function back() {
+  keys.clear()
+  buildingAction.value = ''
+  menu.value.pop()
+}
+function toggleDeveloper() {
+  if (!developerBuild) return
+  const index = menu.value.findIndex(page => page.name === 'developer')
+  if (index >= 0) { menu.value.splice(index); keys.clear() }
+  else show('developer')
+}
+function logDeveloperError(error: string) {
+  if (developerBuild && game.testing) developerErrors.value = [...developerErrors.value.slice(-29), error.slice(0, 500)]
+}
+function onGameError(event: ErrorEvent) { logDeveloperError(event.message) }
+function onGameRejection(event: PromiseRejectionEvent) { logDeveloperError(String(event.reason)) }
+function escape() {
+  keys.clear()
+  if (panel.value === 'manage' && buildingAction.value) { buildingAction.value = ''; return }
+  if (blueprint.value || managing.value && panel.value !== 'manage') { cancelBuild(); return }
+  if (wheel.value) { wheel.value = false; return }
+  if (panel.value) { back(); return }
+  show('pause')
+}
 function openGuide(section = 'controls') { guideSection.value = section; show('help') }
 function openJournal(id = '') { journalFocus.value = id; show('journal') }
 function trackQuest(id: string | null) {
@@ -188,7 +217,7 @@ function trackQuest(id: string | null) {
   directionHint.value = undefined
   game.dirty()
 }
-function locateQuest(id: string) { trackQuest(id); show('map'); focusQuestOnMap.value = true }
+function locateQuest(id: string) { trackQuest(id); show('map', true) }
 function tutorial(status: 'active' | 'skipped') {
   state.value.tutorial = startTutorial(state.value, status)
   if (status === 'active') { game.updateSetting('tips', true); close() }
@@ -211,11 +240,19 @@ function chooseBuild(id: string) {
   close()
   report({ ok: true, text: msg('feedback.buildGuide') })
 }
-function cancelBuild() { blueprint.value = ''; managing.value = false }
+function cancelBuild() {
+  const placement = blueprint.value
+  blueprint.value = ''; managing.value = false
+  if (placement) toast.value = undefined
+}
 function zoom(amount: number) {
   game.updateSetting('zoom', Math.max(.62, Math.min(1.55, Math.round((settings.value.zoom + amount * .13) * 100) / 100)))
 }
-function changeSpeed(speed: Speed) { valley.value.setSpeed(speed); game.dirty() }
+function changeSpeed(speed: Speed, normalButton = false) {
+  const rules = debugRules(state.value)
+  if (rules && speed && normalButton) rules.rate = undefined
+  valley.value.setSpeed(speed); game.dirty()
+}
 function talk(id: string) {
   if (!state.value.content.npcs.some(entry => entry.id === id)) return
   cancelBuild()
@@ -240,10 +277,10 @@ function interact(interaction: Interaction) {
   if (found.uid === 'homestead') { show('rest'); return }
   openBuilding(found.uid)
 }
-function openBuilding(uid: string) { detail.value = uid; demolish.value = false; show('manage') }
+function openBuilding(uid: string) { detail.value = uid; buildingAction.value = ''; show('manage') }
 function manage(action: 'repair' | 'upgrade' | 'remove') {
   const outcome = valley.value.manage(detail.value, action)
-  if (outcome.ok && action === 'remove') close()
+  if (outcome.ok) { buildingAction.value = ''; if (action === 'remove') close() }
   report(outcome, true)
 }
 function useTile(point: Point) {
@@ -284,12 +321,18 @@ function fullscreen() {
 }
 function keyDown(event: KeyboardEvent) {
   audio.start()
-  if (event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName))) return
   const key = event.key.toLowerCase()
+  if (key === 'escape' && !event.isComposing) {
+    event.preventDefault()
+    if (!event.repeat) escape()
+    return
+  }
+  if (developerBuild && key === 'f8' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); toggleDeveloper(); return }
+  if (event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName))) return
   if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && key === 'f1') { event.preventDefault(); openGuide(); return }
   if (panel.value) return
   if (wheel.value) {
-    if (key === 'escape' || key === 't') { event.preventDefault(); toggleWheel() }
+    if (key === 't' && !event.repeat) { event.preventDefault(); toggleWheel() }
     else if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && /^[1-7]$/.test(key)) { event.preventDefault(); chooseTool(tools[Number(key) - 1].id) }
     return
   }
@@ -304,10 +347,7 @@ function keyDown(event: KeyboardEvent) {
   else if (key === 'i') show('bag')
   else if (key === 'j') openJournal()
   else if (key === 'm') show('map')
-  else if (key === 'escape') {
-    if (blueprint.value || managing.value) cancelBuild()
-    else show('pause')
-  } else if (event.code === 'Space' && (!(event.target instanceof HTMLButtonElement) || event.target.closest('.time-buttons'))) {
+  else if (event.code === 'Space' && (!(event.target instanceof HTMLButtonElement) || event.target.closest('.time-buttons'))) {
     event.preventDefault(); changeSpeed(state.value.speed ? 0 : state.value.resumeSpeed)
   }
 }
@@ -315,8 +355,11 @@ function keyUp(event: KeyboardEvent) { keys.delete(event.key.toLowerCase()) }
 function blur() { keys.clear() }
 function unlockAudio() { audio.start() }
 function rememberVisibility() { if (document.visibilityState === 'hidden') { keys.clear(); void game.save() } }
-function reportView(next: Interaction | undefined, fps: number, markers: QuestMarker[], direction?: EdgeMarker) {
+function reportView(next: Interaction | undefined, fps: number, markers: QuestMarker[], direction?: EdgeMarker, elapsed = 0) {
   miniTick.value++
+  frameMs.value = elapsed
+  const construction = debugRules(state.value)
+  if (construction?.constructionResult) { report(construction.constructionResult, true); construction.constructionResult = undefined }
   if (markers.length || questMarkers.value.length) questMarkers.value = markers
   directionHint.value = direction
   if (Math.abs(frameRate.value - fps) > 2) frameRate.value = Math.round(fps)
@@ -344,10 +387,11 @@ const hooks = computed<SceneHooks>(() => ({
   valley: valley.value, use: useTile, zoom, view: reportView, translate, language: () => locale.value,
   input: () => ({ x: Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft')),
     y: Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup')) }),
-  mode: () => ({ tool: tool.value, building: blueprint.value, manage: managing.value, zoom: settings.value.zoom, suspended: !!panel.value, livePanel: panel.value === 'research' || panel.value === 'residents', quality: settings.value.quality }),
+  mode: () => ({ tool: tool.value, building: blueprint.value, manage: managing.value, zoom: settings.value.zoom, suspended: !!panel.value || game.switchingTest, livePanel: !game.switchingTest && (panel.value === 'research' || panel.value === 'residents' || panel.value === 'developer' && game.testing), quality: settings.value.quality }),
 }))
 watch(settings, next => audio.set(next), { deep: true, immediate: true })
 watch(epoch, () => {
+  if (!game.testing) developerErrors.value = []
   cancelBuild()
   questMarkers.value = []
   directionHint.value = undefined
@@ -358,6 +402,7 @@ watch(epoch, () => {
 })
 onMounted(() => {
   window.addEventListener('keydown', keyDown)
+  if (developerBuild) { window.addEventListener('error', onGameError); window.addEventListener('unhandledrejection', onGameRejection) }
   window.addEventListener('keyup', keyUp)
   window.addEventListener('blur', blur)
   window.addEventListener('pointerdown', unlockAudio)
@@ -370,6 +415,7 @@ onUnmounted(() => {
   clearTimeout(toastTimer)
   clearTimeout(tradeTimer)
   window.removeEventListener('keydown', keyDown)
+  if (developerBuild) { window.removeEventListener('error', onGameError); window.removeEventListener('unhandledrejection', onGameRejection) }
   window.removeEventListener('keyup', keyUp)
   window.removeEventListener('blur', blur)
   window.removeEventListener('pointerdown', unlockAudio)
@@ -410,6 +456,7 @@ onUnmounted(() => {
         </div>
       </section>
 
+      <div v-if="game.testing" class="test-banner"><strong>{{ t('dev.active') }}</strong><button class="button" @click="toggleDeveloper">{{ t('dev.title') }} · F8</button><button class="button" :disabled="game.switchingTest" @click="game.leaveTest().then(outcome => report(outcome))">{{ t('dev.exitMode') }}</button></div>
       <div class="game-layout" :class="{ 'rail-hidden': !settings.rail, onboard: settings.tips && state.tutorial.status === 'active' }">
         <section class="game-column" :aria-label="t('hud.gameTools')">
           <div class="map-frame" :class="{ 'build-mode': blueprint || managing }">
@@ -417,7 +464,7 @@ onUnmounted(() => {
             <div v-else class="map-loading"><Sprout :size="24" /> {{ t('hud.loading') }}</div>
             <div class="map-time" :class="{ 'clock-stopped': !state.speed }">
               <component :is="weatherIcon" :size="23" role="img" :aria-label="t('weather.' + state.weather)" />
-              <div><span>{{ t('hud.date', { day: String(seasonDay).padStart(2, '0'), season: seasonLabel.toLocaleUpperCase(locale) }) }}</span><strong>{{ gameClock(state.minute) }}</strong><small class="clock-state">{{ state.speed ? t('clock.running', { speed: state.speed }) : t('clock.paused') }}</small></div>
+              <div><span>{{ t('hud.date', { day: String(seasonDay).padStart(2, '0'), season: seasonLabel.toLocaleUpperCase(locale) }) }}</span><strong>{{ gameClock(state.minute) }}</strong><small class="clock-state">{{ state.speed ? t('clock.running', { speed: displaySpeed }) : t('clock.paused') }}</small></div>
             </div>
             <div class="map-buttons">
               <button :title="t('hud.zoomIn')" :aria-label="t('hud.zoomIn')" @click="zoom(1)"><Plus :size="17" /></button>
@@ -426,7 +473,7 @@ onUnmounted(() => {
               <button :title="t(settings.rail ? 'hud.railHide' : 'hud.railShow')" :aria-label="t(settings.rail ? 'hud.railHide' : 'hud.railShow')" :aria-expanded="settings.rail" @click="game.updateSetting('rail', !settings.rail)"><component :is="settings.rail ? PanelRightClose : PanelRightOpen" :size="16" /></button>
             </div>
             <div v-if="blueprint || managing" class="map-mode">
-              <Hammer :size="16" /><span>{{ managing ? t('build.inspect') : t('build.placing', { building: ct('buildings', blueprint, 'name') }) }}</span>
+              <Hammer :size="16" /><span>{{ managing ? t('build.inspect') : t('build.placing', { building: ct('buildings', blueprint, 'name') }) }}</span><kbd class="cancel-placement-key">{{ t('dev.cancelHint') }}</kbd>
               <button :title="t('hud.exitBuild')" :aria-label="t('hud.exitBuild')" @click="cancelBuild"><X :size="16" /></button>
             </div>
             <button v-else-if="tool === 'hand' && target && !panel" class="interaction-hint" @click="useFacing"><kbd>E</kbd> {{ translate(target.name) }}</button>
@@ -440,12 +487,17 @@ onUnmounted(() => {
               <button v-for="direction in [{ key: 'w', symbol: '↑' }, { key: 'a', symbol: '←' }, { key: 's', symbol: '↓' }, { key: 'd', symbol: '→' }]" :key="direction.key" :class="'touch-' + direction.key" :aria-label="t('living.move.' + direction.key)" @pointerdown.prevent="touchMove($event, direction.key)" @lostpointercapture="keys.delete(direction.key)">{{ direction.symbol }}</button>
             </div>
             <ToolWheel v-if="wheel" :tool="tool" @pick="chooseTool" @close="toggleWheel" />
+            <div v-if="developerOptions?.metrics" class="dev-overlay" data-debug-overlay>
+              <strong>{{ t('dev.active') }}</strong><span>{{ frameRate }} FPS · {{ frameMs.toFixed(1) }} ms · {{ displaySpeed }}×</span>
+              <span>{{ t('dev.metric.npcs') }} {{ Object.keys(valley.actors).length }} · {{ t('dev.metric.paths') }} {{ Object.values(valley.actors).filter(actor => actor.step < actor.path.length).length }}</span>
+              <span>{{ t('dev.metric.logic') }} {{ valley.timings.logicMs.toFixed(2) }} ms · {{ coords.join(', ') }}</span>
+            </div>
             <div class="map-bottom">
               <span class="map-coords"><LocateFixed :size="13" /> {{ t('hud.coords', { x: coords[0], y: coords[1] }) }}</span>
               <div class="time-buttons" :aria-label="t('hud.time')" :title="t('clock.hint')">
                 <button :title="t('hud.pause')" :aria-label="t('hud.pause')" :aria-pressed="state.speed === 0" :class="{ active: state.speed === 0 }" @click="changeSpeed(0)"><Pause :size="13" /></button>
-                <button :title="t('hud.normalSpeed')" :aria-label="t('hud.normalSpeed')" :aria-pressed="state.speed === 1" :class="{ active: state.speed === 1 }" @click="changeSpeed(1)"><Play :size="13" /></button>
-                <button v-for="speed in ([2, 4] as const)" :key="speed" :aria-label="t('hud.speed', { speed })" :aria-pressed="state.speed === speed" :class="{ active: state.speed === speed }" @click="changeSpeed(speed)">{{ t('hud.multiply', { speed }) }}</button>
+                <button :title="t('hud.normalSpeed')" :aria-label="t('hud.normalSpeed')" :aria-pressed="state.speed === 1" :class="{ active: state.speed === 1 }" @click="changeSpeed(1, true)"><Play :size="13" /></button>
+                <button v-for="speed in ([2, 4] as const)" :key="speed" :aria-label="t('hud.speed', { speed })" :aria-pressed="state.speed === speed" :class="{ active: state.speed === speed }" @click="changeSpeed(speed, true)">{{ t('hud.multiply', { speed }) }}</button>
               </div>
             </div>
           </div>
@@ -510,14 +562,14 @@ onUnmounted(() => {
 
     <div v-if="toast" class="toast" :class="{ bad: !toast.ok, reward: rewardToast }" role="status"><Sparkles v-if="rewardToast" :size="19" /><Check v-else-if="toast.ok" :size="18" /><CircleHelp v-else :size="18" /><span>{{ translate(toast.text) }}</span></div>
 
-    <ModalFrame v-if="panel" :key="panel" :title="modalHeading" :label="t(expansionPanels.includes(panel) ? 'living.' + panel : panel === 'inbox' ? 'panel.events' : 'panel.' + panel)" :wide="['build', 'city', 'ledger', 'editor', 'shop', ...expansionPanels].includes(panel)" :full-map="panel === 'map'" @close="close">
-      <div v-if="panel === 'menu'" class="main-menu">
+    <ModalFrame v-for="(page, index) in menu" :key="page.id" :active="index === menu.length - 1" :parent="index ? modalHeading(menu[index - 1].name) : undefined" :title="modalHeading(page.name)" :label="t(expansionPanels.includes(page.name) ? 'living.' + page.name : page.name === 'developer' ? 'dev.activeLabel' : page.name === 'inbox' ? 'panel.events' : 'panel.' + page.name)" :wide="['build', 'city', 'ledger', 'editor', 'shop', 'developer', ...expansionPanels].includes(page.name)" :full-map="page.name === 'map'" @close="close" @back="back">
+      <div v-if="page.name === 'menu'" class="main-menu">
         <img :src="'./assets/valley.png'" alt="" />
         <h3>{{ valleyName }}</h3><p>{{ t('menu.date', { season: seasonLabel, day: seasonDay, year: yearOf(state.day) }) }}</p>
         <div class="choice-list"><button class="button primary" @click="close"><Play :size="17" /> {{ t('menu.continue') }}</button><button class="button" @click="show('saves')"><FolderOpen :size="17" /> {{ t('menu.saves') }}</button><button class="button" @click="game.save().then(result => report(result))">{{ t('save.manual') }}</button><button class="button" @click="show('settings')"><Settings2 :size="17" /> {{ t('p.settings') }}</button><button class="button" @click="openGuide()"><CircleHelp :size="17" /> {{ t('hud.guide') }}</button></div>
       </div>
 
-      <div v-else-if="panel === 'pause'" class="choice-list">
+      <div v-else-if="page.name === 'pause'" class="choice-list">
         <button class="button primary" @click="close">{{ t('menu.continue') }}</button>
         <button class="button" @click="game.save().then(result => report(result))">{{ t('save.manual') }}</button>
         <button class="button" @click="show('saves')">{{ t('menu.saves') }}</button>
@@ -525,25 +577,26 @@ onUnmounted(() => {
         <button class="button" @click="openGuide()">{{ t('hud.guide') }}</button>
         <button class="button" @click="show('menu')">{{ t('living.mainMenu') }}</button>
       </div>
-      <SavePanel v-else-if="panel === 'saves'" @result="report" @close="close" />
-      <ContentEditor v-else-if="panel === 'editor'" :content="state.content" @apply="(content: Content) => report(game.applyContent(content))" @result="report" />
-      <template v-else-if="panel === 'city' || panel === 'ledger'">
-        <div v-if="panel === 'city'" class="button-row"><button class="button" @click="show('residents')"><Users :size="16" /> {{ t('living.residents') }}</button>
+      <component :is="DeveloperPanel" v-else-if="page.name === 'developer' && DeveloperPanel" :tick="miniTick" :fps="frameRate" :frame-ms="frameMs" :errors="developerErrors" @action="report" @map="show('map', false, true)" @residents="show('residents')" @region="show('region')" @journal="openJournal()" @events="show('events')" @reset-error="developerErrors = []" />
+      <SavePanel v-else-if="page.name === 'saves'" @result="report" @close="close" />
+      <ContentEditor v-else-if="page.name === 'editor'" :content="state.content" @apply="(content: Content) => report(game.applyContent(content))" @result="report" />
+      <template v-else-if="page.name === 'city' || page.name === 'ledger'">
+        <div v-if="page.name === 'city'" class="button-row"><button class="button" @click="show('residents')"><Users :size="16" /> {{ t('living.residents') }}</button>
           <button class="button" @click="show('research')"><Sparkles :size="16" /> {{ t('living.research') }}</button>
           <button class="button" @click="show('region')"><MapIcon :size="16" /> {{ t('living.region') }}</button>
           <button class="button" @click="show('leadership')"><BookOpen :size="16" /> {{ t('living.leadership') }}</button>
         </div>
-        <CityPanel :state="state" :tick="valley.revision" :ledger="panel === 'ledger'" @navigate="action => action === 'help' ? openGuide('building') : show(action)" />
+        <CityPanel :state="state" :tick="valley.revision" :ledger="page.name === 'ledger'" @navigate="action => action === 'help' ? openGuide('building') : show(action)" />
       </template>
-      <ResidentPanel v-else-if="panel === 'residents'" :valley="valley" :tick="miniTick" @action="result => report(result, true)" @locate="show('map')" />
-      <ResearchPanel v-else-if="panel === 'research'" :state="state" :tick="miniTick" @action="result => report(result, true)" @build="show('build')" />
-      <RegionPanel v-else-if="panel === 'region'" :state="state" :tick="miniTick" @action="result => report(result, true)" />
-      <LeadershipPanel v-else-if="panel === 'leadership'" :state="state" :tick="miniTick" @action="result => report(result, true)" />
-      <JournalPanel v-else-if="panel === 'journal' || panel === 'events'" :state="state" :tick="miniTick" :initial="panel === 'events' ? 'events' : 'quests'" :focus="journalFocus" :has-location="!!questMarkers.length" @track="trackQuest" @locate="locateQuest" @result="report" @change="() => { valley.refresh(); game.dirty(); miniTick++ }" />
-      <TownInbox v-else-if="panel === 'inbox'" :state="state" :tick="miniTick" />
+      <ResidentPanel v-else-if="page.name === 'residents'" :valley="valley" :tick="miniTick" @action="result => report(result, true)" @locate="show('map')" />
+      <ResearchPanel v-else-if="page.name === 'research'" :state="state" :tick="miniTick" @action="result => report(result, true)" @build="show('build')" />
+      <RegionPanel v-else-if="page.name === 'region'" :state="state" :tick="miniTick" @action="result => report(result, true)" />
+      <LeadershipPanel v-else-if="page.name === 'leadership'" :state="state" :tick="miniTick" @action="result => report(result, true)" />
+      <JournalPanel v-else-if="page.name === 'journal' || page.name === 'events'" :state="state" :tick="miniTick" :initial="page.name === 'events' ? 'events' : 'quests'" :focus="page.journal" :has-location="!!questMarkers.length" @track="trackQuest" @locate="locateQuest" @result="report" @change="() => { valley.refresh(); game.dirty(); miniTick++ }" />
+      <TownInbox v-else-if="page.name === 'inbox'" :state="state" :tick="miniTick" />
 
-      <div v-else-if="panel === 'map'" class="survey-world">
-        <WorldMap :valley="valley" :tick="miniTick" :markers="questMarkers" :focus-quest="focusQuestOnMap" @change="game.dirty(); miniTick++" />
+      <div v-else-if="page.name === 'map'" class="survey-world">
+        <WorldMap :valley="valley" :tick="miniTick" :markers="questMarkers" :focus-quest="page.questMap" :teleport="page.teleport && game.testing" @test-outcome="outcome => report(outcome, true)" @change="game.dirty(); miniTick++" />
         <div v-if="activeQuest">
           <div v-if="activeQuest" class="survey-target">
             <strong>{{ ct('quests', activeQuest.id, 'name') }}</strong>
@@ -554,7 +607,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-else-if="panel === 'settings'" class="settings-panel">
+      <div v-else-if="page.name === 'settings'" class="settings-panel">
         <div class="subheading"><h3><Volume2 :size="18" /> {{ t('settings.audio') }}</h3></div>
         <label v-for="channel in (['music', 'ambient', 'effects'] as const)" :key="channel" class="volume-row"><span>{{ t('settings.' + channel) }}</span><input :value="settings[channel]" type="range" min="0" max="1" step=".01" @input="game.updateSetting(channel, Number(($event.target as HTMLInputElement).value))" /><output>{{ Math.round(settings[channel] * 100) }}%</output></label>
         <div class="subheading"><h3><Expand :size="18" /> {{ t('settings.display') }}</h3><span>{{ t('settings.fps', { count: frameRate }) }}</span></div>
@@ -565,12 +618,13 @@ onUnmounted(() => {
           <button class="button" @click="tutorial('active')">{{ t('tutorial.restart') }}</button>
         </div>
         <div class="subheading"><h3><CodeXml :size="18" /> {{ t('settings.developer') }}</h3></div>
+        <button v-if="developerBuild" class="button" @click="toggleDeveloper">{{ t('dev.title') }} <kbd>F8</kbd></button>
         <button class="button" @click="show('editor')">{{ t('settings.editor') }} <ArrowRight :size="16" /></button>
       </div>
 
-      <GuidePanel v-else-if="panel === 'help'" :tutorial="state.tutorial" :tips="settings.tips" :initial="guideSection" @rest="show('rest')" @restart="tutorial('active')" @skip="tutorial('skipped')" @tips="game.updateSetting('tips', true)" />
+      <GuidePanel v-else-if="page.name === 'help'" :tutorial="state.tutorial" :tips="settings.tips" :initial="page.guide" @rest="show('rest')" @restart="tutorial('active')" @skip="tutorial('skipped')" @tips="game.updateSetting('tips', true)" />
 
-      <div v-else-if="panel === 'rest'" class="rest-panel">
+      <div v-else-if="page.name === 'rest'" class="rest-panel">
         <span class="rest-icon"><Moon :size="30" /></span><h3>{{ t('rest.confirm') }}</h3>
         <p>{{ t('rest.details') }}</p>
         <p v-if="!state.speed" class="notice">{{ t('feedback.resumeToSleep') }}</p>
@@ -578,7 +632,7 @@ onUnmounted(() => {
       </div>
 
 
-      <div v-else-if="panel === 'dialogue' && npc" class="dialogue-panel">
+      <div v-else-if="page.name === 'dialogue' && npc" class="dialogue-panel">
         <div class="dialogue-profile"><img :src="avatar" alt="" :style="{ backgroundColor: npc.color + '33' }" /><div><strong>{{ ct('npcs', npc.id, 'job') }}</strong><p>{{ ct('npcs', npc.id, 'bio') }}</p><span><Heart :size="14" /> {{ t('dialogue.friendship', { count: state.friendships[npc.id] ?? 0 }) }}</span></div></div>
         <blockquote>{{ reply ? translate(reply) : dialogueLine }}</blockquote>
         <div v-if="story && !reply" class="choice-list"><button v-for="(_, index) in story.choices" :key="index" class="button" @click="actDialogue(index)">{{ ct('stories', story.id, 'choices.' + index + '.text') }} <ChevronRight :size="16" /></button></div>
@@ -600,50 +654,34 @@ onUnmounted(() => {
         <button v-if="npc.id === 'nora'" class="button primary" @click="show('shop')"><Coins :size="16" /> {{ t('dialogue.market') }}</button>
       </div>
 
-      <div v-else-if="panel === 'build'">
+      <div v-else-if="page.name === 'build'">
         <div class="build-toolbar"><span><Grid2X2 :size="16" /> {{ t('build.select') }}</span><button class="button" @click="managing = true; blueprint = ''; close()"><Hammer :size="16" /> {{ t('build.manage') }}</button></div>
-        <div class="blueprint-grid"><button v-for="def in state.content.buildings" :key="def.id" class="blueprint" :disabled="def.stage > state.stage || !!lockedByScience(def)" :title="constructionHint(def)" @click="chooseBuild(def.id)">
+        <div class="blueprint-grid"><button v-for="def in state.content.buildings" :key="def.id" class="blueprint" :disabled="lockedByStage(def) || !!lockedByScience(def)" :title="constructionHint(def)" @click="chooseBuild(def.id)">
           <div class="blueprint-picture"><img :src="displayArt(def)" alt="" /></div>
-          <span class="blueprint-copy"><strong>{{ ct('buildings', def.id, 'name') }}</strong><small>{{ ct('buildings', def.id, 'description') }}</small><span v-if="def.stage > state.stage" class="soft-tag">{{ t('build.locked', { stage: t('stage.' + def.stage) }) }}</span><span v-else-if="lockedByScience(def)" class="soft-tag">{{ constructionHint(def) }}</span><span v-else class="build-price">{{ gold(def.price) }} <i /> {{ formatMaterials(def.materials) }}</span></span>
+          <span class="blueprint-copy"><strong>{{ ct('buildings', def.id, 'name') }}</strong><small>{{ ct('buildings', def.id, 'description') }}</small><span v-if="lockedByStage(def)" class="soft-tag">{{ t('build.locked', { stage: t('stage.' + def.stage) }) }}</span><span v-else-if="lockedByScience(def)" class="soft-tag">{{ constructionHint(def) }}</span><span v-else class="build-price">{{ gold(def.price) }} <i /> {{ formatMaterials(def.materials) }}</span></span>
         </button></div>
       </div>
 
-      <div v-else-if="panel === 'manage' && building && buildingDef" class="manage-panel">
+      <div v-else-if="page.name === 'manage' && building && buildingDef" class="manage-panel">
         <div class="dialogue-profile"><img :src="displayArt(buildingDef, building.level)" alt="" /><div><strong>{{ t('build.level', { level: building.level, condition: building.condition }) }}</strong><p>{{ ct('buildings', buildingDef.id, 'description') }}</p><small>{{ t('build.running', { upkeep: gold(buildingDef.upkeep * building.level), jobs: buildingDef.jobs * building.level, housing: buildingDef.housing * building.level }) }}</small></div></div>
         <div class="choice-list">
-          <button class="button" :disabled="building.level >= 3 || buildingDef.art === 'road'" :title="upgradeCost ? translate(costCheck(state, upgradeCost.price, upgradeCost.materials).text) || t('method.upgrade') : t('feedback.upgradeLimit')" @click="manage('upgrade')">{{ t('build.upgrade', { price: gold(upgradeCost?.price ?? 0) }) }} <small>{{ upgradeCost ? formatMaterials(upgradeCost.materials) : '' }}</small></button>
+          <button v-if="!buildingAction" class="button" :disabled="building.level >= 3 || buildingDef.art === 'road'" :title="upgradeCost ? translate(buildCostCheck(state, upgradeCost.price, upgradeCost.materials).text) || t('method.upgrade') : t('feedback.upgradeLimit')" @click="buildingAction = 'upgrade'">{{ t('build.upgrade', { price: gold(upgradeCost?.price ?? 0) }) }} <small>{{ upgradeCost ? formatMaterials(upgradeCost.materials) : '' }}</small></button>
+          <div v-if="buildingAction === 'upgrade' && upgradeCost" class="notice">
+            <strong>{{ t('dev.upgradePreview', { level: building.level + 1, price: gold(upgradeCost.price) }) }}</strong><p>{{ formatMaterials(upgradeCost.materials) }}</p>
+            <button class="button primary" @click="manage('upgrade')">{{ t('dev.confirmUpgrade') }}</button><button class="button" @click="buildingAction = ''">{{ t('ui.cancel') }}</button>
+          </div>
           <button class="button" :disabled="building.condition >= 100" @click="manage('repair')">{{ t('build.repair', { price: gold(Math.max(8, Math.ceil(buildingDef.price * (100 - building.condition) / 340))) }) }}</button>
-          <button v-if="!building.original && !demolish" class="button danger" @click="demolish = true">{{ t('build.remove') }}</button>
-          <div v-if="demolish" class="notice"><strong>{{ t('build.removeQuestion', { building: ct('buildings', buildingDef.id, 'name') }) }}</strong><button class="button danger" @click="manage('remove')">{{ t('build.confirmRemoval') }}</button><button class="button" @click="demolish = false">{{ t('ui.cancel') }}</button></div>
+          <button v-if="!building.original && !buildingAction" class="button danger" @click="buildingAction = 'remove'">{{ t('build.remove') }}</button>
+          <div v-if="buildingAction === 'remove'" class="notice"><strong>{{ t('build.removeQuestion', { building: ct('buildings', buildingDef.id, 'name') }) }}</strong><button class="button danger" @click="manage('remove')">{{ t('build.confirmRemoval') }}</button><button class="button" @click="buildingAction = ''">{{ t('ui.cancel') }}</button></div>
           <button v-if="building.uid === 'homestead'" class="button" @click="show('rest')"><Moon :size="16" /> {{ t('build.rest') }}</button>
           <button v-if="buildingDef.art === 'clinic' && buildingDef.id !== 'fire-station'" class="button primary" @click="report(valley.visitFacility(building.uid, 'care'), true)"><Heart :size="16" /> {{ t('build.clinic') }}</button>
           <button v-if="buildingDef.art === 'hall'" class="button primary" @click="report(valley.visitFacility(building.uid, 'grant'), true)"><Coins :size="16" /> {{ t('build.grant') }}</button>
         </div>
       </div>
 
-      <div v-else-if="panel === 'shop'">
-        <div class="market-controls">
-          <div class="segmented"><button v-for="kind in (['buy', 'sell'] as const)" :key="kind" :class="{ selected: tradeType === kind }" @click="tradeType = kind">{{ t('shop.' + kind) }}</button></div>
-          <input v-model="shopFilter" type="search" :aria-label="t('shop.filter')" :placeholder="t('shop.find')" />
-          <div class="trade-summary"><strong>{{ gold(state.gold) }}</strong> · {{ t('living.marketCapacity', { used: byCount(state.bag), capacity: storage(state) }) }}</div>
-          <div class="order-editor">
-            <label>{{ t('shop.quantity') }}<input v-model.number="tradeQuantity" type="number" min="1" :max="MAX_ORDER" step="1" /></label>
-            <input v-model.number="tradeQuantity" type="range" min="1" :max="MAX_ORDER" :aria-label="t('living.quantitySlider')" />
-            <div class="button-row">
-              <button v-for="amount in [-10, -1, 1, 10]" :key="amount" class="button" @click="tradeBy(amount)">{{ amount > 0 ? '+' : '' }}{{ amount }}</button>
-              <button class="button" :disabled="!tradeCap" @click="tradeQuantity = tradeCap">{{ t('living.maximum', { amount: tradeCap }) }}</button>
-            </div>
-            <label>{{ t('living.quoteItem') }}<select v-model="tradeSelection"><option value="">{{ tradeItem ? ct('items', tradeItem.id, 'name') : t('shop.empty') }}</option><option v-for="item in storeItems" :key="item.id" :value="item.id">{{ ct('items', item.id, 'name') }}</option></select></label>
-            <strong v-if="tradeItem && validQuantity">{{ t('living.orderTotal', { amount: gold(prices(state, tradeItem.id)[tradeType] * tradeQuantity) }) }}</strong>
-          </div>
-        </div>
-        <div class="market-list"><article v-for="item in storeItems" :key="item.id">
-          <img :src="artIcon(item.art)" alt="" /><div><strong>{{ ct('items', item.id, 'name') }}</strong><small>{{ ct('items', item.id, 'description') }}</small><small>{{ t('living.marketStockLine', { market: stockOnHand(state, item.id), bag: state.bag[item.id] ?? 0 }) }}</small></div>
-          <button class="button" :disabled="tradeLocked || !validQuantity || tradeQuantity > maxTrade(state, item.id, tradeType)" @click="transact(item.id)">{{ t(tradeType === 'buy' ? 'shop.buyPrice' : 'shop.sellPrice', { price: gold(prices(state, item.id)[tradeType] * (validQuantity ? tradeQuantity : 0)) }) }}</button>
-        </article><div v-if="!storeItems.length" class="empty-box">{{ t('shop.empty') }}</div></div>
-      </div>
+      <MarketPanel v-else-if="page.name === 'shop'" :state="state" :tick="miniTick" :locked="tradeLocked" @trade="transact" />
 
-      <div v-else-if="panel === 'bag'">
+      <div v-else-if="page.name === 'bag'">
         <div class="subheading"><h3>{{ t('bag.items') }}</h3><span class="soft-tag">{{ byCount(state.bag) }} / {{ storage(state) }}</span></div>
         <div class="market-list"><article v-for="item in inventory" :key="item.id"><img :src="artIcon(item.art)" alt="" />
           <div><strong>{{ ct('items', item.id, 'name') }} <span class="soft-tag">×{{ state.bag[item.id] }}</span></strong><small>{{ ct('items', item.id, 'description') }}</small></div>

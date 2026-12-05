@@ -1,6 +1,7 @@
 import type { GameState, Outcome } from '../../types/game'
 import { msg } from '../../types/localization'
 import { recordNotice } from './notices'
+import { debugEnabled, debugRules } from './debugRules'
 
 export const technologies = [
   { id: 'agriculture', icon: 'hoe', cost: 3, minutes: 180, requires: [] },
@@ -30,9 +31,14 @@ export function queueResearch(state: GameState, id: Technology) {
   if (!def || research.unlocked.includes(id) || research.queue.includes(id)) return result(false, 'researchUnavailable')
   if (!def.requires.every(prerequisite => research.unlocked.includes(prerequisite))) return result(false, 'researchPrerequisite')
   if (research.queue.length >= 3) return result(false, 'researchQueueFull')
-  if (research.points < def.cost) return result(false, 'researchPointsLow')
-  research.points -= def.cost
-  research.queue.push(id)
+  if (!debugEnabled(state, 'science') && research.points < def.cost) return result(false, 'researchPointsLow')
+  if (!debugEnabled(state, 'science')) research.points -= def.cost
+  if (debugEnabled(state, 'instantResearch')) grantTechnology(state, id)
+  else {
+    research.queue.push(id)
+    const rules = debugRules(state)
+    if (rules && debugEnabled(state, 'science')) (rules.researchWaivers ??= new Set()).add(id)
+  }
   return result(true, 'researchQueued')
 }
 export function cancelResearch(state: GameState, id: Technology) {
@@ -40,17 +46,27 @@ export function cancelResearch(state: GameState, id: Technology) {
   const index = research.queue.indexOf(id), def = technology(id)
   if (index < 0 || !def) return result(false, 'researchUnavailable')
   research.queue.splice(index, 1)
-  if (index > 0 || !research.elapsed) addResearch(state, def.cost)
+  const waived = debugRules(state)?.researchWaivers?.delete(id)
+  if (!waived && (index > 0 || !research.elapsed)) addResearch(state, def.cost)
   if (index === 0) research.elapsed = 0
   return result(true, 'researchCanceled')
 }
+export function grantTechnology(state: GameState, id: Technology): boolean {
+  const def = technology(id)
+  if (!def || hasTechnology(state, id)) return false
+  for (const prerequisite of def.requires) grantTechnology(state, prerequisite)
+  const queued = state.research.queue.indexOf(id)
+  if (queued === 0) state.research.elapsed = 0
+  if (queued >= 0) state.research.queue.splice(queued, 1)
+  debugRules(state)?.researchWaivers?.delete(id)
+  state.research.unlocked.push(id)
+  recordNotice(state, 'research', { subject: id })
+  return true
+}
 export function researchMinute(state: GameState) {
   const active = technology(state.research.queue[0])
-  if (!active || !state.speed || ++state.research.elapsed < active.minutes) return
-  state.research.elapsed = 0
-  state.research.queue.shift()
-  state.research.unlocked.push(active.id)
-  recordNotice(state, 'research', { subject: active.id })
+  if (!active || !state.speed) return
+  if (debugEnabled(state, 'instantResearch') || ++state.research.elapsed >= active.minutes) grantTechnology(state, active.id)
 }
 export function scholarIncome(state: GameState) {
   const points = state.buildings.reduce((total, b) => b.condition > 0 ? total + (b.kind === 'library' ? 2 * b.level : b.kind === 'school' ? b.level : 0) : total, 0)

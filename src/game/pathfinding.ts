@@ -41,6 +41,7 @@ export class Navigation {
   private visited = new Uint32Array(MAP_SIZE ** 2)
   private search = 0
   constructor(private world: World, private state: GameState) {}
+  get searches() { return this.search }
   invalidate() { this.cache.clear() }
   route(start: Point, end: Point, approach = 0): Point[] {
     const sx = Math.floor(start.x), sy = Math.floor(start.y), ex = Math.floor(end.x), ey = Math.floor(end.y)

@@ -667,3 +667,22 @@ body { background: radial-gradient(ellipse at 12% 4%, #fffae8 0, transparent 49%
 .regional-chart { background: #6b8663 center/cover; position: relative; height: clamp(155px, 23vh, 260px); border-radius: 8px; border: 2px solid #8d9970; }
 .region-pin { position: absolute; transform: translate(-50%, -50%); font-size: 12px; border: 2px solid #8b926e; border-radius: 7px; background: #e9e2ba; padding: 5px 7px; box-shadow: 0 3px 0 #294133; }
 .region-pin.selected { background: #f4ce7a; border-color: #8c663a; }
+.modal-header .modal-back { margin-bottom: 9px; min-height: 29px; padding: 3px 8px; }
+.modal-heading { min-width: 0; overflow-wrap: anywhere; }
+.cancel-placement-key { font-size: 10px; color: #f6edcc; background: #1c3229; border-color: #829270; }
+.test-banner, .dev-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.test-banner { background: #e9d5a4; color: #594324; border: 1px solid #b28a52; border-radius: 8px; padding: 5px 9px; margin-bottom: 6px; }
+.test-banner .button { min-height: 28px; padding-block: 3px; }
+.developer-panel, .dev-page { display: grid; gap: 10px; }
+.dev-tabs { display: flex; flex-wrap: wrap; gap: 5px; padding-block: 7px; border-block: 1px solid #d7c7a3; }
+.dev-checks, .dev-row, .dev-chips { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.dev-row > label { min-width: min(118px, 100%); flex: 1; }
+.dev-row > .button-row { flex: none; }
+.developer-panel .dev-checks label, .developer-panel .dev-check { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.developer-panel input[type=checkbox] { width: 15px; height: 15px; min-height: auto; margin: 0; padding: 0; accent-color: #698358; }
+.dev-stats { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 5px; }
+.dev-stats div, .dev-chips span { padding: 5px 8px; color: #425844; background: #e8ead4; border-radius: 4px; }
+.dev-stats dd { margin: 2px 0 0; font: 700 14px var(--mono); }
+.dev-overlay { position: absolute; z-index: 7; right: 59px; top: 10px; display: grid; gap: 3px; background: #22362ee6; color: #fbebc1; border: 1px solid #a79360; border-radius: 5px; padding: 7px; font: 10px/1.3 var(--mono); pointer-events: none; }
+.dev-errors { max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 650px) { .cancel-placement-key { display: none; } .dev-overlay { top: auto; bottom: 55px; } }

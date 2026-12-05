@@ -66,7 +66,10 @@ try {
   console.log('PASS: generated seed replay, different seeds and biomes, preview/world pixels, chart pins and reload')
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const dialog = page.getByRole('dialog')
-  const council = async name => { await button('Town Hall').click(); await button(name, dialog).click() }
+  const council = async name => {
+    if (!await dialog.count()) await button('Town Hall').click()
+    await button(name, dialog).click()
+  }
   await page.keyboard.press('Escape')
   const tutorial = await page.locator('.tutorial-strip').boundingBox()
   expect(tutorial.y + tutorial.height).toBeLessThan(768)
@@ -103,6 +106,7 @@ try {
   await expect(page.locator('.toast')).toContainText('Regional order complete')
   await expect(dialog).toContainText('13 remaining')
   await page.keyboard.press('Escape')
+  await button('Close', dialog).click()
   await button('Pause time').click()
   await council('Research tree')
   const agriculture = dialog.locator('.tech-card').filter({ hasText: 'Agriculture' })
@@ -113,7 +117,7 @@ try {
   await page.waitForTimeout(850)
   await council('Research tree')
   await expect(dialog.getByRole('progressbar', { name: 'Agriculture' })).toHaveAttribute('value', '0')
-  await page.keyboard.press('Escape')
+  await button('Close', dialog).click()
   await button('4 times speed').click()
   await expect.poll(async () => (await page.locator('.toast').innerText()).includes('Research complete'), { timeout: 25000, intervals: [250] }).toBe(true)
   await button('Pause time').click()

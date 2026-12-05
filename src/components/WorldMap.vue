@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Valley } from '../game/engine'
-import type { Point } from '../types/game'
+import type { Outcome, Point } from '../types/game'
 import type { QuestMarker } from '../game/systems/questGuide'
 import { chartTerrain, drawStructures, glyph, layers, mapInk, SCALE, type Layer } from '../game/art/cartography'
 import { contentT, t, text } from '../i18n'
 import { key, MAP_SIZE, REGIONS, region, START } from '../game/world'
+import { developerBuild } from '../game/systems/debugRules'
 import { villagePoint } from '../game/generation'
-const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[]; focusQuest?: boolean }>()
-const emit = defineEmits<{ change: [] }>()
+const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[]; focusQuest?: boolean; teleport?: boolean }>()
+const emit = defineEmits<{ change: []; testOutcome: [value: Outcome] }>()
 const canvas = ref<HTMLCanvasElement>()
 const zoom = ref(1), pan = ref<Point>({ x: 64, y: 64 })
 const query = ref(''), fog = ref(false), placing = ref(false)
@@ -108,6 +109,13 @@ function up(e: PointerEvent) {
   const point = { x: Math.floor(pan.value.x + (screen.x - 64) / zoom.value), y: Math.floor(pan.value.y + (screen.y - 64) / zoom.value) }
   if (point.x < 0 || point.y < 0 || point.x >= MAP_SIZE || point.y >= MAP_SIZE) return
   const { state } = props.valley
+  if (developerBuild && props.teleport) {
+    void import('../game/systems/developer').then(({ DeveloperTools }) => {
+      emit('testOutcome', new DeveloperTools(props.valley).teleport(point))
+      draw()
+    })
+    return
+  }
   if (fog.value && !state.discovered.includes(region(point.x, point.y))) return
   if (placing.value) {
     const i = state.pins.findIndex(p => p.x === point.x && p.y === point.y)
@@ -135,7 +143,7 @@ watch(() => [visiblePlaces.value, zoom.value, pan.value, fog.value], draw, { flu
         <button class="button" :aria-pressed="placing" @click="placing = !placing">{{ t('living.pinMode') }}</button>
         <button v-if="destination || valley.destination" class="button" @click="destination = undefined; unreachable = false; valley.guide(); draw()">{{ t('living.clearRoute') }}</button>
       </div>
-      <small role="status">{{ t(unreachable ? 'living.unreachable' : placing ? 'living.pinHint' : 'living.mapHint') }}</small>
+      <small role="status">{{ t(teleport ? 'dev.mapTeleportHint' : unreachable ? 'living.unreachable' : placing ? 'living.pinHint' : 'living.mapHint') }}</small>
     </div>
     <aside class="chart-tools">
       <input v-model="query" type="search" :placeholder="t('living.search')" :aria-label="t('living.search')" />

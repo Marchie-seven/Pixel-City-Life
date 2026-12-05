@@ -4,6 +4,7 @@ import { byCount, costCheck, money, storage, updateBag } from './economy'
 import { addResearch } from './research'
 import { recordNotice } from './notices'
 import { hash } from '../world'
+import { debugEnabled, stock } from './debugRules'
 
 export const settlements = [
   { id: 'alder', x: 22, y: 29, population: 27, level: 1, offers: 'wood', needs: 'stone', buy: 14, sell: 16 },
@@ -53,9 +54,9 @@ export function regionalTrade(state: GameState, id: Settlement, direction: 'impo
   if (quantity > (importing ? terms.importLimit : terms.exportLimit)) return result(false, 'regionLimit')
   if (importing) {
     if (byCount(state.bag) + quantity > storage(state)) return { ok: false, text: msg('feedback.storageFull') }
-    if (state.gold < price) return { ok: false, text: msg('feedback.notEnoughGold') }
+    if (state.gold < price && !debugEnabled(state, 'gold')) return { ok: false, text: msg('feedback.notEnoughGold') }
   } else {
-    if ((state.bag[item] ?? 0) < quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
+    if (stock(state, item) < quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
     if (state.gold > 1_000_000_000 - price) return result(false, 'treasuryFull')
   }
   const progress = regionState(state, id)
@@ -86,7 +87,7 @@ export function delivery(state: GameState, id: Settlement, deliver: boolean): Ou
   const partnership = regionState(state, id)
   if (deliver) {
     if (quote.status !== 'active') return result(false, 'contractUnavailable')
-    if ((state.bag[quote.item] ?? 0) < quote.quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
+    if (stock(state, quote.item) < quote.quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
     if (state.gold > 1_000_000_000 - quote.reward) return result(false, 'treasuryFull')
     updateBag(state, { [quote.item]: -quote.quantity })
     money(state, quote.reward)

@@ -1,13 +1,17 @@
 import { defineStore } from 'pinia'
 import { markRaw, ref, shallowRef, toRaw, triggerRef } from 'vue'
-import { errorText, msg } from '../types/localization'
+import { errorText, msg, type Message } from '../types/localization'
 import { DEFAULT_NAME } from '../data/content'
 import { createState, Valley } from '../game/engine'
 import { dawnNarrative, startMainQuest } from '../game/systems/narrative'
 import { decodeSave, encodeSave, IndexedSaveRepository, type SavedGame, type Slot } from '../services/saves'
 import type { Content, GameState, Outcome, Settings } from '../types/game'
 
+import { attachDebugRules, detachDebugRules, developerBuild } from '../game/systems/debugRules'
+
 const repository = new IndexedSaveRepository()
+const testRepository = new IndexedSaveRepository('pixel-city-life-test', true)
+const testBlocked = (): Outcome => ({ ok: false, text: msg('dev.saveIsolation') })
 const defaults: Settings = { music: .36, ambient: .32, effects: .55, zoom: 1, quality: 'detailed', rail: true, tips: true }
 function getSettings(): Settings {
   try {
@@ -28,20 +32,25 @@ export const useSession = defineStore('valley', () => {
   const epoch = ref(0)
   const slot = ref<Slot>(1)
   const ready = ref(false)
+  const testing = ref(false)
+  const switchingTest = ref(false)
+  let normal: { state: GameState; slot?: Slot; status: Message } | undefined
   const status = ref(msg('status.opening'))
   const settings = ref(getSettings())
   let timer: ReturnType<typeof setTimeout> | undefined
   let target: Slot | undefined
   let writes = Promise.resolve()
   let slotChange: Promise<Outcome> | undefined
+  let normalOperation = false
 
-  function replace(next: GameState, active?: Slot) {
+  function replace(next: GameState, active?: Slot, sandbox = testing.value) {
     clearTimeout(timer)
     target = active
+    if (sandbox) attachDebugRules(next)
     valley.value = markRaw(new Valley(next))
     state.value = valley.value.state
     epoch.value++
-    if (active) {
+    if (active && !sandbox) {
       slot.value = active
       try { localStorage.setItem('pcl-slot', String(active)) } catch { /* game still runs */ }
     }
@@ -66,18 +75,20 @@ export const useSession = defineStore('valley', () => {
     } catch (error) { status.value = errorText(error, 'status.unavailable') }
     finally { ready.value = true }
   }
-  async function persist(destination: Slot, next: GameState): Promise<Outcome> {
+  async function persist(destination: Slot, next: GameState, sandbox = testing.value): Promise<Outcome> {
     try {
-      const document = encodeSave(next)
-      const write = writes.then(() => repository.write(destination, document))
+      const document = encodeSave(next, sandbox)
+      const store = sandbox ? testRepository : repository
+      const write = writes.then(() => store.write(destination, document))
       writes = write.catch(() => {})
       await write
       status.value = msg('status.saved')
-      return { ok: true, text: msg('save.saved', { slot: destination }) }
+      return { ok: true, text: sandbox ? msg('dev.testSaved') : msg('save.saved', { slot: destination }) }
     } catch { return { ok: false, text: status.value = msg('save.writeFailed') } }
   }
   async function save(): Promise<Outcome> {
     clearTimeout(timer)
+    if (switchingTest.value) return testBlocked()
     if (slotChange) return await slotChange
     if (target === undefined) return { ok: false, text: status.value = msg('save.chooseSlot') }
     return await persist(target, state.value)
@@ -88,6 +99,8 @@ export const useSession = defineStore('valley', () => {
     timer = setTimeout(() => { void save() }, 460)
   }
   async function load(destination: Slot): Promise<Outcome> {
+    if (testing.value || switchingTest.value || normalOperation) return testBlocked()
+    normalOperation = true
     try {
       if (target !== undefined) await save()
       const data = await repository.read(destination)
@@ -96,16 +109,19 @@ export const useSession = defineStore('valley', () => {
       status.value = msg('status.restored')
       return { ok: true, text: msg('save.opened', { name: data.state.name === DEFAULT_NAME ? msg('meta.valley') : data.state.name }) }
     } catch (error) { return { ok: false, text: errorText(error, 'save.loadFailed') } }
+    finally { normalOperation = false }
   }
   async function writeAndOpen(destination: Slot, next: GameState): Promise<Outcome> {
-    if (target !== undefined && target !== destination) await save()
-    clearTimeout(timer)
-    slotChange = persist(destination, next)
+    if (testing.value || switchingTest.value || normalOperation) return testBlocked()
+    normalOperation = true
     try {
+      if (target !== undefined && target !== destination) await save()
+      clearTimeout(timer)
+      slotChange = persist(destination, next)
       const outcome = await slotChange
       if (outcome.ok) replace(next, destination)
       return outcome
-    } finally { slotChange = undefined }
+    } finally { slotChange = undefined; normalOperation = false }
   }
   async function create(destination: Slot, name: string, seed: string, worldType: WorldType): Promise<Outcome> {
     return await writeAndOpen(destination, createState(name.trim().slice(0, 42) || DEFAULT_NAME, seed.trim().slice(0, 80) || undefined, undefined, GENERATOR_VERSION, worldType))
@@ -116,10 +132,13 @@ export const useSession = defineStore('valley', () => {
   async function importSave(destination: Slot, value: unknown): Promise<Outcome> {
     try {
       const data = decodeSave(toRaw(value))
+      if (data.test) return testBlocked()
       return await writeAndOpen(destination, data.state)
     } catch (error) { return { ok: false, text: errorText(error, 'save.importFailed') } }
   }
   async function remove(destination: Slot): Promise<Outcome> {
+    if (testing.value || switchingTest.value || normalOperation) return testBlocked()
+    normalOperation = true
     if (target === destination) { clearTimeout(timer); target = undefined }
     try {
       await writes
@@ -127,9 +146,44 @@ export const useSession = defineStore('valley', () => {
       if (target === undefined) status.value = msg('status.chooseSlot')
       return { ok: true, text: msg('save.deleted', { slot: destination }) }
     } catch { return { ok: false, text: msg('save.deleteFailed') } }
+    finally { normalOperation = false }
   }
-  function exportSave(): SavedGame { return encodeSave(state.value) }
+  function exportSave(): SavedGame { return encodeSave(state.value, testing.value) }
+  async function enterTest(copy: boolean): Promise<Outcome> {
+    if (!developerBuild || !ready.value || testing.value || switchingTest.value || normalOperation) return testBlocked()
+    switchingTest.value = true
+    const snapshot = { state: structuredClone(state.value), slot: target, status: status.value }
+    try {
+      await writes
+      const archive = copy ? encodeSave(snapshot.state, true) : await testRepository.read(1)
+      if (!archive) return { ok: false, text: msg('dev.noTestSave') }
+      if (copy) await testRepository.write(1, archive)
+      normal = snapshot
+      testing.value = true
+      replace(archive.state, 1, true)
+      status.value = msg('dev.active')
+      return { ok: true, text: status.value }
+    } catch (error) { return { ok: false, text: errorText(error, 'dev.saveIsolation') } }
+    finally { switchingTest.value = false }
+  }
+  async function leaveTest(): Promise<Outcome> {
+    if (!testing.value || switchingTest.value || !normal) return testBlocked()
+    switchingTest.value = true
+    clearTimeout(timer)
+    try {
+      const saved = await persist(1, state.value, true)
+      if (!saved.ok) return saved
+      const original = normal
+      detachDebugRules(state.value)
+      replace(original.state, original.slot, false)
+      normal = undefined
+      testing.value = false
+      status.value = original.status
+      return { ok: true, text: msg('dev.normalRestored') }
+    } finally { switchingTest.value = false }
+  }
   function applyContent(content: Content): Outcome {
+    if (switchingTest.value || normalOperation) return testBlocked()
     const current = state.value
     const edited = structuredClone(current)
     edited.content = structuredClone(content)
@@ -146,7 +200,7 @@ export const useSession = defineStore('valley', () => {
       decodeSave(encodeSave(edited))
       startMainQuest(edited)
       if (edited.day === 1 && !Object.keys(edited.quests).some(id => content.quests.some(q => q.id === id && q.type === 'daily'))) dawnNarrative(edited)
-      replace(edited, target)
+      replace(edited, target, testing.value)
       dirty()
       return { ok: true, text: msg('editor.applySuccess') }
     } catch (error) { return { ok: false, text: errorText(error, 'editor.applyConflict') } }
@@ -155,5 +209,5 @@ export const useSession = defineStore('valley', () => {
     settings.value[key] = value
     try { localStorage.setItem('pcl-settings', JSON.stringify(settings.value)) } catch { /* optional preferences */ }
   }
-  return { valley, state, epoch, slot, ready, status, settings, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => repository.list() }
+  return { valley, state, epoch, slot, ready, status, settings, testing, switchingTest, enterTest, leaveTest, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => testing.value ? testRepository.list() : repository.list() }
 })

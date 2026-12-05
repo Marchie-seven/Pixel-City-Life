@@ -5,6 +5,7 @@ import { hash, noise } from '../world'
 import { climateWaters, seasonOf } from './calendar'
 import { cityStats, money, updateBag } from './economy'
 import { recordNotice } from './notices'
+import { debugEnabled, debugRules, stock } from './debugRules'
 
 const outcome = (ok: boolean, text: DisplayText): Outcome => ({ ok, text })
 export const metricKey = (metric: string, target?: string) => metric + (target ? ':' + target : '')
@@ -33,7 +34,8 @@ export function canApply(state: GameState, effects: Effect[]) {
   const energy = effects.reduce((total, effect) => total + (effect.energy ?? 0), 0)
   const assets: Record<string, number> = {}
   for (const effect of effects) for (const [id, change] of Object.entries(effect.items ?? {})) assets[id] = (assets[id] ?? 0) + change
-  return state.gold + gold >= 0 && state.player.energy + energy >= 0 && Object.entries(assets).every(([id, change]) => (state.bag[id] ?? 0) + change >= 0)
+  return (debugEnabled(state, 'gold') || state.gold + gold >= 0) && (debugEnabled(state, 'energy') || state.player.energy + energy >= 0)
+    && Object.entries(assets).every(([id, change]) => stock(state, id) + change >= 0)
 }
 export function applyEffects(state: GameState, effects: Effect[], duration = 2) {
   const beforePopulation = state.population
@@ -42,7 +44,7 @@ export function applyEffects(state: GameState, effects: Effect[], duration = 2) 
   for (const effect of effects) {
     gold += effect.gold ?? 0
     for (const [id, change] of Object.entries(effect.items ?? {})) items[id] = (items[id] ?? 0) + change
-    if (effect.energy) state.player.energy = Math.max(0, Math.min(100, state.player.energy + effect.energy))
+    if (effect.energy && (effect.energy > 0 || !debugEnabled(state, 'energy'))) state.player.energy = Math.max(0, Math.min(100, state.player.energy + effect.energy))
     if (effect.friendship) for (const [id, amount] of Object.entries(effect.friendship)) state.friendships[id] = Math.max(0, Math.min(100, (state.friendships[id] ?? 0) + amount))
     if (effect.satisfaction) state.satisfaction = Math.max(0, Math.min(100, state.satisfaction + effect.satisfaction))
     if (effect.population) state.population = Math.max(state.population > cityStats(state).housing ? state.population : 1, Math.min(cityStats(state).housing, state.population + effect.population))
@@ -99,9 +101,9 @@ export function announceReadyQuests(state: GameState) {
     recordNotice(state, 'ready', { subject: quest.id })
   }
 }
-export function claim(state: GameState, id: string, giver?: string): Outcome {
+export function claim(state: GameState, id: string, giver?: string, force = false): Outcome {
   const quest = state.content.quests.find(entry => entry.id === id)
-  if (!quest || !readyToSubmit(state, quest)) return outcome(false, msg('feedback.questObjectives'))
+  if (!quest || !(force && debugRules(state) && state.quests[id]?.status === 'active') && !readyToSubmit(state, quest)) return outcome(false, msg('feedback.questObjectives'))
   if (quest.giver && quest.giver !== giver) return outcome(false, msg('quest.returnTo', { name: label('npcs', quest.giver, 'name') }))
   if (!canApply(state, quest.reward)) return outcome(false, msg('feedback.questSupplies'))
   state.quests[id].status = 'complete'
@@ -115,12 +117,15 @@ export function claim(state: GameState, id: string, giver?: string): Outcome {
   recordNotice(state, 'quest', { subject: id })
   return outcome(true, msg('feedback.questCompleted', { name: label('quests', quest.id, 'name') }))
 }
-export function dawnNarrative(state: GameState) {
+export function refreshDailyQuest(state: GameState) {
   for (const quest of state.content.quests) if (quest.type === 'daily') delete state.quests[quest.id]
   const daily = dailyQuest(state)
   if (daily) accept(state, daily.id)
   startMainQuest(state)
   if (state.trackedQuest && state.quests[state.trackedQuest]?.status !== 'active') state.trackedQuest = null
+}
+export function dawnNarrative(state: GameState) {
+  refreshDailyQuest(state)
   state.activeEvents = state.activeEvents.filter(event => event.expires > state.day)
   state.priceEffects = state.priceEffects.filter(effect => effect.expires > state.day)
   if (state.day < 2) return
@@ -131,13 +136,18 @@ export function dawnNarrative(state: GameState) {
   const seed = hash(state.seed)
   const selected = eligible.filter(event => noise(state.day, hash(event.id), seed) < event.chance)
     .sort((a, b) => noise(state.day, hash(a.id) + 33, seed) - noise(state.day, hash(b.id) + 33, seed))[0]
-  if (selected) {
-    recordNotice(state, 'event', { subject: selected.id })
-    state.activeEvents.push({ id: selected.id, day: state.day, expires: state.day + selected.duration })
-    state.eventLog.push({ day: state.day, id: selected.id, text: selected.name })
-    state.eventLog = state.eventLog.slice(-60)
-    if (selected.start && canApply(state, selected.start)) applyEffects(state, selected.start, selected.duration)
-  }
+  if (selected) triggerEvent(state, selected.id)
+}
+export function triggerEvent(state: GameState, id: string): Outcome {
+  const event = state.content.events.find(entry => entry.id === id)
+  if (!event || state.activeEvents.some(active => active.id === id && active.expires > state.day)) return outcome(false, msg('feedback.eventExpired'))
+  state.activeEvents = state.activeEvents.filter(active => active.id !== id)
+  recordNotice(state, 'event', { subject: id })
+  state.activeEvents.push({ id, day: state.day, expires: state.day + event.duration })
+  state.eventLog.push({ day: state.day, id, text: event.name })
+  state.eventLog = state.eventLog.slice(-60)
+  if (event.start && canApply(state, event.start)) applyEffects(state, event.start, event.duration)
+  return outcome(true, label('events', id, 'name'))
 }
 export function selectEvent(state: GameState, id: string, index: number): Outcome {
   const active = state.activeEvents.find(event => event.id === id && event.choice === undefined && event.expires > state.day)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { debugEnabled } from '../game/systems/debugRules'
 import { artIcon } from '../game/art/icons'
 import { cancelResearch, queueResearch, technologies, technology } from '../game/systems/research'
 import { contentT, n, t } from '../i18n'
@@ -29,7 +30,7 @@ const queue = computed(() => { void props.tick; return props.state.research.queu
         <small v-if="def.requires.length">{{ t('living.sciencePrior', { name: def.requires.map(id => t('living.tech.' + id)).join(' · ') }) }}</small>
         <small v-for="building of state.content.buildings.filter(b => b.technology === def.id)" :key="building.id">{{ contentT(state.content, 'buildings', building.id, 'name') }}</small>
         <button v-if="state.research.unlocked.includes(def.id)" class="button" @click="emit('build')">{{ t('living.discovered') }}</button>
-        <button v-else class="button" :disabled="state.research.queue.includes(def.id) || state.research.points < def.cost || state.research.queue.length >= 3 || def.requires.some(id => !state.research.unlocked.includes(id))" @click="emit('action', queueResearch(state, def.id))">{{ t(state.research.queue.includes(def.id) ? 'living.researchWaiting' : 'living.startResearch') }}</button>
+        <button v-else class="button" :disabled="state.research.queue.includes(def.id) || !debugEnabled(state, 'science') && state.research.points < def.cost || state.research.queue.length >= 3 || def.requires.some(id => !state.research.unlocked.includes(id))" @click="emit('action', queueResearch(state, def.id))">{{ t(state.research.queue.includes(def.id) ? 'living.researchWaiting' : 'living.startResearch') }}</button>
       </article>
     </div>
   </div>

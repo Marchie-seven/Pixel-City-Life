@@ -1,5 +1,6 @@
 import type { Building, BuildingDef, GameState, Outcome, Resources } from '../../types/game'
 import { label, msg } from '../../types/localization'
+import { debugEnabled, stock, unlimitedItem } from './debugRules'
 
 export const stages = [
   { population: 1, buildings: 1, gold: 0, satisfaction: 0 },
@@ -10,12 +11,10 @@ export const stages = [
 ]
 export function findBuilding(state: GameState, kind: string) { return state.content.buildings.find(def => def.id === kind) }
 export function byCount(resources: Resources) { return Object.values(resources).reduce((sum, n) => sum + n, 0) }
-export function hasResources(bag: Resources, required: Resources) {
-  return Object.entries(required).every(([id, count]) => (bag[id] ?? 0) >= count)
-}
 export function updateBag(state: Pick<GameState, 'bag'>, changes: Resources) {
   for (const [id, amount] of Object.entries(changes)) {
-    state.bag[id] = Math.max(0, (state.bag[id] ?? 0) + amount)
+    if (amount < 0 && unlimitedItem(state, id)) continue
+    state.bag[id] = Math.max(0, Math.min(1e9, (state.bag[id] ?? 0) + amount))
     if (state.bag[id] === 0) delete state.bag[id]
   }
 }
@@ -23,10 +22,11 @@ export function removeResources(state: Pick<GameState, 'bag'>, resources: Resour
   updateBag(state, Object.fromEntries(Object.entries(resources).map(([id, amount]) => [id, -amount])))
 }
 export function money(state: GameState, delta: number) {
-  const applied = Math.max(-state.gold, Math.trunc(delta))
-  state.gold = Math.min(1_000_000_000, state.gold + applied)
-  if (applied > 0) state.dayIncome += applied
-  else state.dayExpenses -= applied
+  if (delta < 0 && debugEnabled(state, 'gold')) return
+  const applied = Math.min(1e9 - state.gold, Math.max(-state.gold, Math.trunc(delta)))
+  state.gold += applied
+  if (applied > 0) state.dayIncome = Math.min(1e9, state.dayIncome + applied)
+  else state.dayExpenses = Math.min(1e9, state.dayExpenses - applied)
 }
 export function cityStats(state: GameState) {
   let housing = 0, jobs = 0, amenities = 0, operating = 0, upkeep = 0, revenue = 0, power = 0
@@ -52,13 +52,16 @@ const spend = (state: GameState, price: number, materials: Resources) => {
   removeResources(state, materials)
 }
 export function costCheck(state: GameState, price: number, materials: Resources): Outcome {
-  if (state.gold < price) return { ok: false, text: msg('feedback.needGold', { price: msg('ui.gold', { count: price }) }) }
-  const missing = Object.entries(materials).filter(([id, amount]) => (state.bag[id] ?? 0) < amount)
+  if (state.gold < price && !debugEnabled(state, 'gold')) return { ok: false, text: msg('feedback.needGold', { price: msg('ui.gold', { count: price }) }) }
+  const missing = Object.entries(materials).filter(([id, amount]) => stock(state, id) < amount)
   return missing.length
     ? { ok: false, text: msg('feedback.needMaterials', { materials: missing.map(([id, amount]) => msg('ui.amount', { count: amount, name: label('items', id, 'name', state.content.items.find(item => item.id === id)?.name ?? id) })) }) }
     : { ok: true, text: '' }
 }
-export function buildCharge(state: GameState, def: BuildingDef) { spend(state, def.price, def.materials) }
+export function buildCostCheck(state: GameState, price: number, materials: Resources): Outcome {
+  return debugEnabled(state, 'freeBuild') ? { ok: true, text: '' } : costCheck(state, price, materials)
+}
+export function buildCharge(state: GameState, def: BuildingDef) { if (!debugEnabled(state, 'freeBuild')) spend(state, def.price, def.materials) }
 export function upgradeQuote(def: BuildingDef, level: number) {
   return { price: Math.round(def.price * (.6 + level * .15)), materials: Object.fromEntries(Object.entries(def.materials).map(([id, count]) => [id, Math.ceil(count * (.5 + level * .3))])) }
 }
@@ -66,9 +69,9 @@ export function upgrade(state: GameState, building: Building): Outcome {
   const def = findBuilding(state, building.kind)
   if (!def || def.art === 'road' || building.level >= 3) return { ok: false, text: msg('feedback.upgradeLimit') }
   const cost = upgradeQuote(def, building.level)
-  const check = costCheck(state, cost.price, cost.materials)
+  const check = buildCostCheck(state, cost.price, cost.materials)
   if (!check.ok) return check
-  spend(state, cost.price, cost.materials)
+  if (!debugEnabled(state, 'freeBuild')) spend(state, cost.price, cost.materials)
   building.level++
   building.condition = 100
   return { ok: true, text: msg('feedback.upgraded', { building: label('buildings', def.id, 'name'), level: building.level }) }
@@ -90,8 +93,8 @@ export function maxTrade(state: GameState, id: string, direction: 'buy' | 'sell'
   const price = prices(state, id)[direction]
   if (price <= 0) return 0
   return Math.max(0, Math.min(MAX_ORDER, direction === 'buy'
-    ? Math.min(stockOnHand(state, id), storage(state) - byCount(state.bag), Math.floor(state.gold / price))
-    : Math.min(state.bag[id] ?? 0, Math.floor((1_000_000_000 - state.gold) / price))))
+    ? Math.min(stockOnHand(state, id), storage(state) - byCount(state.bag), debugEnabled(state, 'gold') ? MAX_ORDER : Math.floor(state.gold / price))
+    : Math.min(stock(state, id), Math.floor((1_000_000_000 - state.gold) / price))))
 }
 export function trade(state: GameState, id: string, quantity: number, direction: 'buy' | 'sell'): Outcome {
   const price = prices(state, id)[direction]
@@ -100,12 +103,12 @@ export function trade(state: GameState, id: string, quantity: number, direction:
   if (direction === 'buy') {
     if (quantity > available) return { ok: false, text: msg('living.marketEmpty') }
     if (byCount(state.bag) + quantity > storage(state)) return { ok: false, text: msg('feedback.storageFull') }
-    if (state.gold < price * quantity) return { ok: false, text: msg('feedback.notEnoughGold') }
+    if (state.gold < price * quantity && !debugEnabled(state, 'gold')) return { ok: false, text: msg('feedback.notEnoughGold') }
     money(state, -price * quantity)
     updateBag(state, { [id]: quantity })
     state.marketStock[id] = available - quantity
   } else {
-    if ((state.bag[id] ?? 0) < quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
+    if (stock(state, id) < quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
     if (1_000_000_000 - state.gold < price * quantity) return { ok: false, text: msg('living.treasuryFull') }
     money(state, price * quantity)
     updateBag(state, { [id]: -quantity })
@@ -127,29 +130,31 @@ export const MIGRATION_SATISFACTION = 62
 export function forecastTown(state: GameState) {
   const stats = cityStats(state)
   const foodRequired = Math.max(1, Math.ceil(state.population / 3))
-  const availableFood = state.bag.food ?? 0
+  const availableFood = stock(state, 'food')
   const fed = availableFood >= foodRequired
   const inventory = { bag: { ...state.bag } }
-  updateBag(inventory, { food: -Math.min(foodRequired, availableFood) })
+  if (!unlimitedItem(state, 'food')) updateBag(inventory, { food: -Math.min(foodRequired, availableFood) })
   const staffing = stats.jobs ? .4 + .6 * stats.employed / stats.jobs : .4
   const capacity = storage(state)
   let sales = 0
   let idle = 0
+  const artisanSites = new Set(Object.values(state.residents).filter(person => person.profession === 'artisan').map(person => person.workplace))
   for (const building of state.buildings) {
     const def = findBuilding(state, building.kind)
     if (!def || building.condition <= 0) continue
-    const staffedIndustry = building.kind === 'sawmill' || building.kind === 'forge' || Object.values(state.residents).some(person => person.workplace === building.uid && person.profession === 'artisan')
+    const staffedIndustry = building.kind === 'sawmill' || building.kind === 'forge' || artisanSites.has(building.uid)
     if (staffedIndustry) { sales += def.revenue * building.level * building.condition / 100; continue }
     const input = Object.fromEntries(Object.entries(def.input).map(([id, count]) => [id, count * building.level]))
-    if (!hasResources(inventory.bag, input)) { idle++; continue }
+    if (!Object.entries(input).every(([id, count]) => stock(state, id, inventory.bag) >= count)) { idle++; continue }
+    const debits = Object.fromEntries(Object.entries(input).filter(([id]) => !unlimitedItem(state, id)))
     const output = Object.fromEntries(Object.entries(def.output).map(([id, count]) => [id, Math.floor(count * building.level * building.condition / 100)]))
-    if (byCount(output) && byCount(inventory.bag) + byCount(output) - byCount(input) > capacity) continue
-    removeResources(inventory, input)
+    if (byCount(output) && byCount(inventory.bag) + byCount(output) - byCount(debits) > capacity) continue
+    removeResources(inventory, debits)
     updateBag(inventory, output)
     sales += def.revenue * building.level * building.condition / 100
   }
   const income = Math.round(sales * staffing + state.population * (3 + state.satisfaction / 30) + (state.flags.includes('trade-contract') ? 42 : 0))
-  const paid = state.gold + income >= stats.upkeep
+  const paid = debugEnabled(state, 'gold') || state.gold + income >= stats.upkeep
   const target = Math.min(100, 48 + stats.amenities * 1.5 + stats.employment * .17 + (fed ? 9 : -19) + (paid ? 0 : -12))
   const satisfaction = Math.round(Math.max(0, Math.min(100, state.satisfaction + (target - state.satisfaction) * .24)))
   const housing = Math.max(0, stats.housing - state.population)
@@ -159,7 +164,7 @@ export function forecastTown(state: GameState) {
   if (!jobs) blocks.push('jobs')
   if (!fed) blocks.push('food')
   if (satisfaction < MIGRATION_SATISFACTION) blocks.push('satisfaction')
-  const arrivals = blocks.length ? 0 : Math.min(housing, jobs, satisfaction >= 80 ? 2 : 1)
+  const arrivals = blocks.length ? 0 : Math.min(housing, jobs, debugEnabled(state, 'migration') ? 10 : satisfaction >= 80 ? 2 : 1)
   return { stats, foodRequired, availableFood, fed, income, paid, satisfaction, housing, jobs, arrivals, blocks, idle, inventory: inventory.bag }
 }
 export function settle(state: GameState) {
@@ -171,6 +176,7 @@ export function settle(state: GameState) {
   state.satisfaction = forecast.satisfaction
   state.population += forecast.arrivals || (state.satisfaction < 35 && state.population > 2 ? -1 : 0)
   const stock = Object.fromEntries(['wood', 'stone', 'food', 'brick'].map(id => [id, state.bag[id] ?? 0]))
+  state.ledger = state.ledger.filter(row => row.day !== state.day)
   state.ledger.push({ day: state.day, income: state.dayIncome, expenses: state.dayExpenses, gold: state.gold, resources: stock, changes: Object.fromEntries(Object.entries(stock).map(([id, count]) => [id, count - (state.dayStock[id] ?? 0)])) })
   state.ledger = state.ledger.slice(-40)
   state.dayStock = stock

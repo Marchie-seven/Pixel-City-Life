@@ -18,13 +18,16 @@ describe('resident work and inventory', () => {
     expect(valley.tick(40000)).toBe(false)
     expect(state.residents).toEqual(frozen)
     valley.setSpeed(4)
+    let failure: { minute: number; id: string } | undefined
     for (let minute = 0; minute < 1440 * 7; minute++) {
       valley.tick(MINUTE_MS / 4)
       activity.add(state.residents.mira.activity)
       const performed = valley.actors.mira.tool
       if (performed) work.add(performed)
-      for (const actor of Object.values(valley.actors)) expect(canStand(valley.world, state, actor.x, actor.y)).toBe(true)
+      const blocked = Object.entries(valley.actors).find(([, actor]) => !canStand(valley.world, state, actor.x, actor.y))
+      if (blocked) { failure = { minute, id: blocked[0] }; break }
     }
+    expect(failure).toBeUndefined()
     expect([...work]).toEqual(expect.arrayContaining(['hoe', 'seeds', 'water', 'sickle']))
     expect([...activity]).toEqual(expect.arrayContaining(['work', 'meal', 'sleep', 'deliver']))
     expect(Object.keys(state.plots).length).toBeGreaterThan(bedCount)

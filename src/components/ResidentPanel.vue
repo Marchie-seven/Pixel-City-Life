@@ -9,7 +9,10 @@ const emit = defineEmits<{ action: [result: Outcome]; locate: [] }>()
 const state = computed(() => { void props.tick; return props.valley.state })
 const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
 const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
-const resident = computed(() => state.value.residents[selected.value])
+const resident = computed(() => { void props.tick; return state.value.residents[selected.value] })
+const currentAction = computed(() => { void props.tick; return props.valley.actors[selected.value]?.tool })
+const workplace = computed(() => { void props.tick; return state.value.buildings.find(building => building.uid === resident.value?.workplace) })
+const assignmentTarget = computed(() => { void props.tick; return props.valley.actors[selected.value]?.path.at(-1) })
 const home = computed(() => props.valley.residents.home(selected.value))
 const role = ref<Profession | ''>('')
 const siteId = ref('')
@@ -31,12 +34,15 @@ function assign() { emit('action', props.valley.residents.assign(selected.value,
         <h3>{{ contentT(state.content, 'npcs', npc.id, 'name') }}</h3>
         <small>{{ contentT(state.content, 'npcs', npc.id, 'job') }} · {{ t('living.activity.' + resident.activity) }}</small>
         <p>{{ contentT(state.content, 'npcs', npc.id, 'bio') }}</p>
+        <p v-if="resident.profession && workplace">{{ t('dev.assignedWork', { role: t('living.role.' + resident.profession), place: contentT(state.content, 'buildings', workplace.kind, 'name') }) }}</p>
+        <p v-if="currentAction">{{ t('dev.currentAction', { action: t('tool.' + currentAction) }) }}</p>
         <div class="resident-needs">
           <label v-for="metric of (['hunger', 'fatigue', 'satisfaction'] as const)" :key="metric">
             {{ t('living.' + metric) }} <meter :value="resident[metric]" min="0" max="100" /> {{ n(Math.round(resident[metric])) }}%
           </label>
         </div>
         <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} <span v-if="home"> · {{ t('living.homeAddress', { x: Math.floor(home.x), y: Math.floor(home.y) }) }}</span> · {{ t('living.shift', { start: gameClock(480), end: gameClock(1050) }) }}</p>
+        <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">
           <option value="">{{ t('living.unassignedRole') }}</option>

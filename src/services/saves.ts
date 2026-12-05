@@ -13,7 +13,7 @@ import { settlements } from '../game/systems/region'
 export const SAVE_VERSION = 3
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
-export interface SavedGame { version: number; state: GameState; savedAt: number }
+export interface SavedGame { version: number; state: GameState; savedAt: number; test?: true }
 type SaveRow = SavedGame & { slot: Slot }
 export interface SlotInfo { slot: Slot; savedAt?: number; name?: string; day?: number; error?: Message }
 
@@ -33,6 +33,7 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(version === 1 || version === 2 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
+  invariant(input.test === undefined || input.test === true, msg('dev.saveIsolation'))
   const state = input.state
   invariant(typeof state.name === 'string' && state.name.trim().length && state.name.length <= 42, 'name')
   invariant(typeof state.seed === 'string' && state.seed.trim().length && state.seed.length <= 80, 'seed')
@@ -118,11 +119,11 @@ export function decodeSave(input: unknown): SavedGame {
     && whole(data.day, 1, Number(state.day)) && whole(data.received, 0, 35) && whole(data.sent, 0, 35)
     && whole(data.aid, 0, Number(state.day)) && whole(data.festival, 0, Number(state.day)) && whole(data.study, 0, Number(state.day))
     && (data.contract === undefined || object(data.contract) && whole(data.contract.period, 0, Math.floor((Number(state.day) - 1) / 5)) && typeof data.contract.delivered === 'boolean')), 'regional')
-  return { version: SAVE_VERSION, state: { ...state, ...experience, content, residents, marketStock, research, rank, region, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+  return { version: SAVE_VERSION, ...(input.test ? { test: true as const } : {}), state: { ...state, ...experience, content, residents, marketStock, research, rank, region, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
 }
 
-export function encodeSave(state: GameState): SavedGame {
-  return { version: SAVE_VERSION, savedAt: Date.now(), state: structuredClone(state) }
+export function encodeSave(state: GameState, test = false): SavedGame {
+  return { version: SAVE_VERSION, ...(test ? { test: true } : {}), savedAt: Date.now(), state: structuredClone(state) }
 }
 
 export interface SaveRepository {
@@ -134,7 +135,11 @@ export interface SaveRepository {
 
 // Any future transport can implement this interface using the same versioned documents.
 export class IndexedSaveRepository implements SaveRepository {
-  constructor(private database = 'pixel-city-life') {}
+  constructor(private database = 'pixel-city-life', private test = false) {}
+  private check(save: SavedGame) {
+    invariant((save.test === true) === this.test, msg('dev.saveIsolation'))
+    return save
+  }
   private open() {
     return new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(this.database, 1)
@@ -161,17 +166,18 @@ export class IndexedSaveRepository implements SaveRepository {
       const row = saves.find(entry => entry.slot === slot)
       if (!row) return { slot }
       try {
-        const save = decodeSave(row)
+        const save = this.check(decodeSave(row))
         return { slot, name: save.state.name, day: save.state.day, savedAt: save.savedAt }
       } catch (error) { return { slot, error: errorText(error, 'save.unreadable') } }
     })
   }
   async read(slot: Slot) {
     const row = await this.run('readonly', store => store.get(slot))
-    return row ? decodeSave(row) : undefined
+    return row ? this.check(decodeSave(row)) : undefined
   }
   async write(slot: Slot, save: SavedGame) {
-    await this.run('readwrite', store => store.put({ slot, ...save }))
+    this.check(save)
+    await this.run('readwrite', store => store.put({ ...save, slot }))
   }
   async remove(slot: Slot) {
     await this.run('readwrite', store => store.delete(slot))
