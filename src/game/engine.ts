@@ -4,7 +4,10 @@ import type { Content, Direction, GameState, Interaction, Outcome, Point, Speed,
 import { climateWaters, forecast } from './systems/calendar'
 import { buildCharge, byCount, cityStats, costCheck, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade } from './systems/economy'
 import { farmAction, grow } from './systems/farming'
-import { applyEffects, canApply, count, dawnNarrative } from './systems/narrative'
+import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } from './systems/narrative'
+import { advanceClock, setClockSpeed } from './systems/clock'
+import { advanceTutorial, startTutorial } from './systems/tutorial'
+import { recordNotice } from './systems/notices'
 import { START, buildingAt, canStand, generateWorld, getTile, inBounds, key, nearbyPath, propAt, region, safePosition, solidProp, type World } from './world'
 
 export const DEFAULT_SEED = 'foxglove-1978'
@@ -27,9 +30,12 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
     stage: 0, reputation: 0, friendships: {}, counters: { explore: 1 }, quests: {}, flags: [],
     activeEvents: [], eventLog: [], ledger: [], dayIncome: 0, dayExpenses: 0, dayStock: { wood: 38, stone: 23, food: 14, brick: 0 },
     serial: 1, selectedCrop: content.crops[0]?.id ?? '', content: structuredClone(content), priceEffects: [], equippedTool: 'hand',
+    clockCarry: 0, resumeSpeed: 1, trackedQuest: null, notices: [],
+    tutorial: startTutorial({ counters: {} }),
   }
   for (const [x, y, growth] of STARTER_BEDS) state.plots[key(x, y)] = { x, y, crop: growth > 0 ? content.crops[0]?.id : undefined, watered: false, growth, planted: 1 }
   dawnNarrative(state)
+  state.trackedQuest = state.content.quests.find(quest => quest.type === 'main' && state.quests[quest.id]?.status === 'active')?.id ?? null
   return state
 }
 
@@ -40,7 +46,7 @@ export class Valley {
   actors: Record<string, Walker> = {}
   revision = 0
   moving = false
-  elapsed = 0
+  action?: { tool: Tool; target: Point }
   private lastSchedule = -1
 
   constructor(state: GameState) {
@@ -51,11 +57,16 @@ export class Valley {
   }
   refresh() {
     this.revision++
-    return promotion(this.state)
+    advanceTutorial(this.state)
+    announceReadyQuests(this.state)
+    const step = promotion(this.state)
+    if (step !== undefined) recordNotice(this.state, 'stage', { amount: step })
+    return step
   }
   move(dx: number, dy: number, delta: number) {
     const magnitude = Math.hypot(dx, dy)
     const player = this.state.player
+    const startX = Math.floor(player.x), startY = Math.floor(player.y)
     this.moving = false
     if (!magnitude) return
     const tile = getTile(this.world, Math.floor(player.x), Math.floor(player.y))
@@ -67,35 +78,40 @@ export class Valley {
     else player.direction = dy > 0 ? 'down' : 'up'
     if (canStand(this.world, this.state, nextX, player.y)) { this.moving ||= dx !== 0; player.x = nextX }
     if (canStand(this.world, this.state, player.x, nextY)) { this.moving ||= dy !== 0; player.y = nextY }
+    if (Math.floor(player.x) !== startX || Math.floor(player.y) !== startY) {
+      this.state.counters.movedCells = (this.state.counters.movedCells ?? 0) + 1
+      advanceTutorial(this.state)
+    }
     const cell = region(player.x, player.y)
     if (!this.state.discovered.includes(cell)) {
       this.state.discovered.push(cell)
       count(this.state, 'explore')
       this.revision++
+      announceReadyQuests(this.state)
     }
   }
   tick(delta: number) {
-    const speed = this.state.speed
-    if (!speed) return false
-    this.elapsed += delta * speed
-    let changed = false
-    while (this.elapsed >= 235) {
-      this.elapsed -= 235
+    return advanceClock(this.state, delta, () => {
       this.state.minute++
       if (this.state.minute >= 1440) this.nextDay(false)
-      changed = true
-    }
-    this.updateSchedule()
-    this.walkActors(delta)
-    return changed
+      this.updateSchedule()
+    }, step => this.walkActors(step))
   }
   nextDay(rest = true) {
     const state = this.state
-    grow(state, state.day + 1)
-    settle(state)
+    if (!state.speed) return result(false, msg('feedback.resumeToSleep'))
+    state.clockCarry = 0
+    const ripe = grow(state, state.day + 1)
+    const finance = settle(state)
     state.day++
     state.minute = rest ? DAY_START : 0
     state.weather = forecast(state.seed, state.day)
+    if (finance.arrivals) recordNotice(state, 'migration', { amount: finance.arrivals })
+    if (!finance.paid) recordNotice(state, 'finance', { subject: 'unpaid' })
+    else if (finance.income < finance.stats.upkeep) recordNotice(state, 'finance', { subject: 'deficit', amount: finance.stats.upkeep - finance.income })
+    if (!finance.fed) recordNotice(state, 'supplies', { subject: 'food', amount: finance.foodRequired })
+    if (finance.idle) recordNotice(state, 'supplies', { subject: 'workshops', amount: finance.idle })
+    for (const [subject, amount] of Object.entries(ripe)) recordNotice(state, 'ripe', { subject, amount })
     state.player.energy = rest ? 100 : Math.min(100, state.player.energy + 55)
     for (const [where, until] of Object.entries(state.depleted)) {
       if (until > state.day) continue
@@ -167,12 +183,16 @@ export class Valley {
   }
   useTool(tool: Tool, point: Point) {
     const outcome = farmAction(this.world, this.state, tool, point)
-    if (outcome.ok) this.refresh()
+    if (outcome.ok) { this.action = { tool, target: point }; this.refresh() }
     return outcome
   }
   exchange(id: string, quantity: number, direction: 'buy' | 'sell') {
     const outcome = trade(this.state, id, quantity, direction)
-    if (outcome.ok) { count(this.state, 'trade', quantity, id); this.refresh() }
+    if (outcome.ok) {
+      count(this.state, 'trade', quantity, id)
+      if (direction === 'sell') this.state.counters.sold = (this.state.counters.sold ?? 0) + quantity
+      this.refresh()
+    }
     return outcome
   }
   eat(id: string) {
@@ -214,6 +234,9 @@ export class Valley {
   }
   meet(id: string) {
     if (!this.state.counters['visit:' + id]) count(this.state, 'visit', 1, id)
+    this.state.counters.talked = (this.state.counters.talked ?? 0) + 1
+    advanceTutorial(this.state)
+    announceReadyQuests(this.state)
   }
   near(): Interaction | undefined {
     const focus = this.state.player
@@ -239,7 +262,7 @@ export class Valley {
     const delta: Record<Direction, Point> = { down: { x: 0, y: .85 }, up: { x: 0, y: -.85 }, left: { x: -.85, y: 0 }, right: { x: .85, y: 0 } }
     return { x: Math.floor(player.x + delta[player.direction].x), y: Math.floor(player.y + delta[player.direction].y) }
   }
-  setSpeed(speed: Speed) { this.state.speed = speed }
+  setSpeed(speed: Speed) { setClockSpeed(this.state, speed) }
   private updateSchedule(reset = false) {
     const state = this.state
     const block = state.minute < 420 ? 0 : state.minute < 660 ? 1 : state.minute < 920 ? 2 : state.minute < 1140 ? 3 : 0
@@ -270,5 +293,3 @@ export class Valley {
     }
   }
 }
-
-

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, ChevronRight, ClipboardList, Gift, Sparkles } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
+import { ChevronRight, ClipboardList, Compass, Gift, Sparkles } from 'lucide-vue-next'
 import type { GameState, Outcome, QuestDef } from '../types/game'
-import { accept, available, claim, dailyQuest, progress, selectEvent } from '../game/systems/narrative'
+import { accept, available, claim, dailyQuest, readyToSubmit, selectEvent } from '../game/systems/narrative'
 import { defaultContent } from '../data/content'
 import { textFields } from '../data/content-strings'
 import { contentT, gold, t } from '../i18n'
-const props = defineProps<{ state: GameState; tick: number; initial: 'quests' | 'events' }>()
-const emit = defineEmits<{ result: [value: Outcome]; change: [] }>()
+import QuestDetails from './QuestDetails.vue'
+const props = defineProps<{ state: GameState; tick: number; initial: 'quests' | 'events'; focus?: string; hasLocation?: boolean }>()
+const emit = defineEmits<{ result: [value: Outcome]; change: []; track: [id: string | null]; locate: [id: string] }>()
 const tab = ref(props.initial)
 const filter = ref<'active' | 'available' | 'complete'>('active')
 const empty = { active: 'quest.emptyActive', available: 'quest.emptyAvailable', complete: 'quest.emptyComplete' }
@@ -23,7 +24,8 @@ const events = computed(() => {
     return def ? [{ active, def }] : []
   })
 })
-function done(quest: QuestDef) { return quest.objectives.every(obj => progress(props.state, quest, obj) >= obj.count) }
+const focused = ref<HTMLElement>()
+onMounted(() => { if (props.focus) focused.value?.querySelector('.quest-entry.focused')?.scrollIntoView({ block: 'nearest' }) })
 function report(value: Outcome) { if (value.ok) emit('change'); emit('result', value) }
 function rewardText(quest: QuestDef) {
   const amount = quest.reward.reduce((sum, effect) => sum + (effect.gold ?? 0), 0)
@@ -41,20 +43,28 @@ function chronicle(entry: GameState['eventLog'][number]) {
 </script>
 <template>
   <div class="button-row panel-tabs"><button class="button" :class="{ primary: tab === 'quests' }" @click="tab = 'quests'"><ClipboardList :size="16" /> {{ t('quest.list') }}</button><button class="button" :class="{ primary: tab === 'events' }" @click="tab = 'events'"><Sparkles :size="16" /> {{ t('hud.news') }}</button></div>
-  <div v-if="tab === 'quests'">
+  <div v-if="tab === 'quests'" ref="focused">
     <div class="segmented"><button v-for="value in (['active', 'available', 'complete'] as const)" :key="value" :class="{ selected: filter === value }" @click="filter = value">{{ t('quest.' + value) }}</button></div>
-    <section v-for="quest in entries" :key="quest.id" class="quest-entry">
+    <section v-for="quest in entries" :key="quest.id" class="quest-entry" :class="{ focused: focus === quest.id, tracked: state.trackedQuest === quest.id }">
       <div class="subheading">
-        <h3>{{ contentT(state.content, 'quests', quest.id, 'name') }}</h3>
+        <h3 v-if="filter === 'active'"><button class="quest-title" :aria-pressed="state.trackedQuest === quest.id" @click="emit('track', quest.id)">
+          <Compass :size="16" /> {{ contentT(state.content, 'quests', quest.id, 'name') }}
+        </button></h3>
+        <h3 v-else>{{ contentT(state.content, 'quests', quest.id, 'name') }}</h3>
         <span class="soft-tag">{{ quest.type === 'daily' && dailyQuest(state)?.id === quest.id ? t('quest.today', { type: t('quest.daily') }) : t('quest.' + quest.type) }}</span>
       </div>
       <p>{{ contentT(state.content, 'quests', quest.id, 'description') }}</p>
-      <div v-for="(obj, index) in quest.objectives" :key="index" class="quest-objective">
-        <span class="check-box" :class="{ done: (filter === 'complete' || progress(state, quest, obj) >= obj.count) }"><Check v-if="filter === 'complete' || progress(state, quest, obj) >= obj.count" :size="12" /></span>
-        {{ contentT(state.content, 'quests', quest.id, 'objectives.' + index + '.text') }}
-        <span class="count">{{ t('ui.progress', { count: filter === 'complete' ? obj.count : Math.min(obj.count, progress(state, quest, obj)), total: obj.count }) }}</span>
+      <QuestDetails :state="state" :quest="quest" />
+      <div v-if="filter === 'active'" class="button-row">
+        <button v-if="state.trackedQuest !== quest.id" class="button" @click="emit('track', quest.id)"><Compass :size="15" /> {{ t('quest.track') }}</button>
+        <template v-else>
+          <button class="button" @click="emit('track', null)">{{ t('quest.untrack') }}</button>
+          <button v-if="hasLocation" class="button" @click="emit('locate', quest.id)">{{ t('quest.locate') }}</button>
+        </template>
+        <button v-if="!quest.giver" class="button" :class="{ primary: readyToSubmit(state, quest) }" :disabled="!readyToSubmit(state, quest)" @click="report(claim(state, quest.id))"><Gift :size="15" /> {{ rewardText(quest) }}</button>
+        <button v-else-if="readyToSubmit(state, quest)" class="button primary" @click="emit('locate', quest.id)">{{ t('quest.submitOnMap') }}</button>
       </div>
-      <button v-if="filter === 'active'" class="button" :class="{ primary: done(quest) }" :disabled="!done(quest)" @click="report(claim(state, quest.id))"><Gift :size="15" /> {{ rewardText(quest) }}</button>
+      <p v-if="filter === 'active' && quest.giver && readyToSubmit(state, quest)" class="quest-return">{{ t('quest.returnTo', { name: contentT(state.content, 'npcs', quest.giver, 'name') }) }}</p>
       <template v-if="filter === 'available'">
         <span v-if="quest.giver" class="quest-giver">{{ t('quest.speak', { name: contentT(state.content, 'npcs', quest.giver, 'name') }) }}</span>
         <button v-else class="button primary" @click="report(accept(state, quest.id))">{{ t('quest.accept') }} <ChevronRight :size="15" /></button>
@@ -73,4 +83,3 @@ function chronicle(entry: GameState['eventLog'][number]) {
     <div v-if="state.eventLog.length" class="event-history"><h3>{{ t('event.chronicle') }}</h3><p v-for="(entry, index) in state.eventLog.slice(-8).reverse()" :key="index"><span>{{ t('ui.day', { day: entry.day }) }}</span> {{ chronicle(entry) }}</p></div>
   </div>
 </template>
-

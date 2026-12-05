@@ -2,8 +2,9 @@ import type { GameState } from '../types/game'
 import { errorText, LocalizedError, msg, type Message } from '../types/localization'
 import { MAP_SIZE, key, REGIONS } from '../game/world'
 import { finite, object, resourceMap, validateContent, whole } from './content'
+import { MINUTE_MS } from '../game/systems/clock'
 
-export const SAVE_VERSION = 1
+export const SAVE_VERSION = 2
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
 export interface SavedGame { version: number; state: GameState; savedAt: number }
@@ -23,7 +24,7 @@ const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && val
 export function decodeSave(input: unknown): SavedGame {
   invariant(object(input), 'document')
   const version = input.version
-  invariant(version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
+  invariant(version === 1 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
   const state = input.state
@@ -68,7 +69,25 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(Array.isArray(state.priceEffects) && state.priceEffects.every(effect => object(effect) && finite(effect.multiplier, .25, 3) && whole(effect.expires, 1)), 'prices')
   const tool = state.equippedTool ?? 'hand'
   invariant(typeof tool === 'string' && ['hand', 'hoe', 'seeds', 'water', 'sickle', 'axe', 'pick'].includes(tool), 'tool')
-  return { version, state: { ...state, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+  const experience = version === 1 ? {
+    clockCarry: 0, resumeSpeed: state.speed || 1,
+    trackedQuest: content.quests.find(quest => {
+      const progress = object(state.quests) ? state.quests[quest.id] : undefined
+      return quest.type === 'main' && object(progress) && progress.status === 'active'
+    })?.id ?? null,
+    tutorial: { status: 'skipped', step: 0, baseline: {} }, notices: [],
+  } : state
+  invariant(finite(experience.clockCarry, 0, MINUTE_MS) && experience.clockCarry < MINUTE_MS && [1, 2, 4].includes(Number(experience.resumeSpeed)) && typeof experience.resumeSpeed === 'number', 'calendar')
+  invariant(experience.trackedQuest === null || typeof experience.trackedQuest === 'string' && questIds.has(experience.trackedQuest), 'quests')
+  const tutorial = experience.tutorial
+  invariant(object(tutorial) && ['active', 'complete', 'skipped'].includes(String(tutorial.status)) && whole(tutorial.step, 0, 10) && valuesFit(tutorial.baseline, value => whole(value)), 'tutorial')
+  const notices = experience.notices
+  invariant(Array.isArray(notices) && notices.length <= 72 && notices.every(notice => object(notice)
+    && whole(notice.day, 1) && whole(notice.minute, 0, 1439)
+    && ['migration', 'stage', 'quest', 'ready', 'ripe', 'supplies', 'finance', 'event'].includes(String(notice.kind))
+    && (notice.subject === undefined || typeof notice.subject === 'string' && notice.subject.length <= 48)
+    && (notice.amount === undefined || whole(notice.amount))), 'notices')
+  return { version: SAVE_VERSION, state: { ...state, ...experience, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
 }
 
 export function encodeSave(state: GameState): SavedGame {
@@ -136,6 +155,3 @@ export function downloadJSON(filename: string, value: unknown) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
-
-
-

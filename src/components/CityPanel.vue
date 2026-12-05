@@ -4,7 +4,10 @@ import { contentT, gold, n, t } from '../i18n'
 import { Activity, ArrowDownRight, ArrowUpRight, Check, Coins, Heart, House, Users } from 'lucide-vue-next'
 import type { GameState } from '../types/game'
 import { cityStats, stages } from '../game/systems/economy'
+import type { AdviceAction } from '../game/systems/advisor'
+import TownCouncil from './TownCouncil.vue'
 const props = defineProps<{ state: GameState; tick: number; ledger: boolean }>()
+const emit = defineEmits<{ navigate: [action: AdviceAction] }>()
 const stats = computed(() => { void props.tick; return cityStats(props.state) })
 const range = ref<'cash' | 'resources'>('cash')
 const resource = ref('food')
@@ -20,11 +23,14 @@ const today = computed(() => { void props.tick; return [props.state.dayIncome, p
       <div><Heart :size="18" /><small>{{ t('city.satisfaction') }}</small><strong>{{ state.satisfaction }}%</strong></div>
       <div><House :size="18" /><small>{{ t('city.buildings') }}</small><strong>{{ stats.operating }}</strong></div>
     </div>
-    <div class="subheading"><h3>{{ t('city.stages') }}</h3><span class="soft-tag">{{ t('stage.' + state.stage) }}</span></div>
-    <div class="stage-list"><div v-for="(step, i) in stages" :key="i" :class="{ current: i === state.stage }">
-      <span class="stage-marker"><Check v-if="i < state.stage" :size="15" /><template v-else>{{ i + 1 }}</template></span>
-      <span><strong>{{ t('stage.' + i) }}</strong><small>{{ t('city.requirements', { population: n(step.population), buildings: n(step.buildings), gold: gold(step.gold), satisfaction: step.satisfaction }) }}</small></span>
-    </div></div>
+    <TownCouncil :state="state" :tick="tick" @navigate="emit('navigate', $event)" />
+    <details class="town-directory">
+      <summary>{{ t('city.stages') }} · {{ t('stage.' + state.stage) }}</summary>
+      <div class="stage-list"><div v-for="(step, i) in stages" :key="i" :class="{ current: i === state.stage }">
+        <span class="stage-marker"><Check v-if="i < state.stage" :size="15" /><template v-else>{{ i + 1 }}</template></span>
+        <span><strong>{{ t('stage.' + i) }}</strong><small>{{ t('city.requirements', { population: n(step.population), buildings: n(step.buildings), gold: gold(step.gold), satisfaction: step.satisfaction }) }}</small></span>
+      </div></div>
+    </details>
     <div class="subheading"><h3>{{ t('city.neighbours') }}</h3><span>{{ t('city.profiles', { count: state.content.npcs.length }) }}</span></div>
     <div class="profile-grid"><article v-for="npc in state.content.npcs" :key="npc.id" :style="{ '--npc-color': npc.color }">
       <div><strong>{{ contentT(state.content, 'npcs', npc.id, 'name') }}</strong><small>{{ t('city.profile', { job: contentT(state.content, 'npcs', npc.id, 'job'), personality: contentT(state.content, 'npcs', npc.id, 'personality') }) }}</small></div>
@@ -57,4 +63,3 @@ const today = computed(() => { void props.tick; return [props.state.dayIncome, p
     </table>
   </div>
 </template>
-

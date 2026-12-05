@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import {
   ArrowRight, Backpack, Bell, BookOpen, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, Cloud, CloudRain,
   CodeXml, Coins, Compass, Expand, FolderOpen, Grid2X2, Hammer, Heart, House, Leaf, LocateFixed, Map as MapIcon,
-  Minus, Moon, Pause, Play, Plus, Settings2, Snowflake, Sprout, Sun, Users, Volume2, X, Zap,
+  Minus, Moon, PanelRightClose, PanelRightOpen, Pause, Play, Plus, Settings2, Snowflake, Sparkles, Sprout, Sun, Users, Volume2, X, Zap,
 } from 'lucide-vue-next'
 import WorldCanvas from './components/WorldCanvas.vue'
 import LocalePicker from './components/LocalePicker.vue'
@@ -16,19 +16,27 @@ import SavePanel from './components/SavePanel.vue'
 import ContentEditor from './components/ContentEditor.vue'
 import CityPanel from './components/CityPanel.vue'
 import JournalPanel from './components/JournalPanel.vue'
+import QuestDetails from './components/QuestDetails.vue'
+import TownInbox from './components/TownInbox.vue'
+import GuidePanel from './components/GuidePanel.vue'
+import TutorialStrip from './components/TutorialStrip.vue'
 import { useSession } from './stores/session'
 import { ValleyAudio } from './services/audio'
 import { artIcon, tools } from './game/art/icons'
 import { actorSprite, buildingSprite } from './game/art/sprites'
 import { dayOfSeason, seasonOf, yearOf } from './game/systems/calendar'
-import { byCount, cityStats, findBuilding, prices, storage, upgradeQuote } from './game/systems/economy'
-import { accept, available, progress } from './game/systems/narrative'
+import { byCount, cityStats, costCheck, findBuilding, prices, stages, storage, upgradeQuote } from './game/systems/economy'
+import { accept, available, claim, progress, readyToSubmit } from './game/systems/narrative'
+import { trackedTargets, type EdgeMarker, type QuestMarker } from './game/systems/questGuide'
+import { advanceTutorial, startTutorial, tutorialSteps } from './game/systems/tutorial'
+import { recordNotice } from './game/systems/notices'
+import { noticeText } from './game/systems/noticeText'
 import type { SceneHooks } from './game/scenes/ValleyScene'
 import { buildingAt, propAt } from './game/world'
 import type { BuildingDef, Content, Interaction, Outcome, Point, Speed, Tool } from './types/game'
 
-type Panel = '' | 'menu' | 'bag' | 'build' | 'shop' | 'journal' | 'events' | 'city' | 'ledger' | 'saves' | 'settings' | 'map' | 'editor' | 'help' | 'dialogue' | 'manage' | 'rest'
-const helpActions = ['walk', 'interact', 'tool', 'panel', 'zoom', 'menu'] as const
+type Panel = '' | 'menu' | 'bag' | 'build' | 'shop' | 'journal' | 'events' | 'city' | 'ledger' | 'saves' | 'settings' | 'map' | 'editor' | 'help' | 'dialogue' | 'manage' | 'rest' | 'inbox'
+import { version } from '../package.json'
 const game = useSession()
 const { state, valley, epoch, ready, status, settings } = storeToRefs(game)
 const panel = ref<Panel>('')
@@ -41,11 +49,18 @@ const reply = ref<DisplayText>()
 const detail = ref('')
 const demolish = ref(false)
 const miniTick = ref(0)
+const questMarkers = ref<QuestMarker[]>([])
+const directionHint = ref<EdgeMarker>()
+const unreadNotices = ref(0)
+const journalFocus = ref('')
+const guideSection = ref('controls')
+const declined = ref<string[]>([])
 const frameRate = ref(0)
 const tradeType = ref<'buy' | 'sell'>('buy')
 const tradeQuantity = ref(1)
 const shopFilter = ref('')
 const toast = ref<Outcome>()
+const rewardToast = computed(() => typeof toast.value?.text === 'object' && 'key' in toast.value.text && toast.value.text.key === 'feedback.questCompleted')
 const keys = new Set<string>()
 const audio = new ValleyAudio()
 const season = computed(() => seasonOf(state.value.day))
@@ -56,8 +71,7 @@ const valleyName = computed(() => settlementName(state.value.name))
 const currentStage = computed(() => t('stage.' + state.value.stage))
 const seasonLabel = computed(() => t('season.' + season.value))
 watchEffect(() => { document.title = t('meta.title', { name: valleyName.value }) })
-const activeQuest = computed(() => state.value.content.quests.find(q => q.type === 'main' && state.value.quests[q.id]?.status === 'active')
-  ?? state.value.content.quests.find(q => state.value.quests[q.id]?.status === 'active'))
+const activeQuest = computed(() => state.value.content.quests.find(q => q.id === state.value.trackedQuest && state.value.quests[q.id]?.status === 'active'))
 const newsCount = computed(() => state.value.activeEvents.filter(event => event.choice === undefined).length)
 const seasonDay = computed(() => dayOfSeason(state.value.day))
 const weatherIcon = computed(() => ({ Clear: Sun, Cloudy: Cloud, Rain: CloudRain, Snow: Snowflake })[state.value.weather])
@@ -70,13 +84,22 @@ const dialogueLine = computed(() => {
     ? ct('stories', current.id, 'followUp.line')
     : current.lines.map((_, index) => ct('stories', current.id, 'lines.' + index)).join(locale.value === 'zh-CN' ? '' : ' ')
 })
-const sideQuests = computed(() => state.value.content.quests.filter(quest => quest.giver === npc.value?.id && available(state.value, quest)))
+const sideQuests = computed(() => state.value.content.quests.filter(quest => quest.giver === npc.value?.id && !declined.value.includes(quest.id)
+  && (available(state.value, quest) || state.value.quests[quest.id]?.status === 'active')))
 const building = computed(() => { void miniTick.value; return state.value.buildings.find(b => b.uid === detail.value) })
 const buildingDef = computed(() => building.value && findBuilding(state.value, building.value.kind))
 const upgradeCost = computed(() => buildingDef.value && building.value ? upgradeQuote(buildingDef.value, building.value.level) : undefined)
-const modalHeading = computed(() => panel.value === 'dialogue' && npc.value ? ct('npcs', npc.value.id, 'name') : panel.value === 'manage' && buildingDef.value ? ct('buildings', buildingDef.value.id, 'name') : t('p.' + (panel.value || 'menu')))
+function constructionHint(def: BuildingDef) {
+  if (def.stage > state.value.stage) {
+    const goal = stages[def.stage]
+    return t('city.requirements', { population: n(goal.population), buildings: n(goal.buildings), gold: gold(goal.gold), satisfaction: goal.satisfaction })
+  }
+  const checked = costCheck(state.value, def.price, def.materials)
+  return checked.ok ? ct('buildings', def.id, 'description') : translate(checked.text)
+}
+const modalHeading = computed(() => panel.value === 'dialogue' && npc.value ? ct('npcs', npc.value.id, 'name') : panel.value === 'manage' && buildingDef.value ? ct('buildings', buildingDef.value.id, 'name') : t(panel.value === 'inbox' ? 'notice.title' : 'p.' + (panel.value || 'menu')))
 const art = new Map<string, string>()
-const avatar = computed(() => npc.value ? actorSprite('down', 0, npc.value.color).toDataURL() : '')
+const avatar = computed(() => npc.value ? actorSprite('down', 0, npc.value.color, false, npc.value.id).toDataURL() : '')
 const inventory = computed(() => state.value.content.items.filter(item => state.value.bag[item.id] > 0))
 const storeItems = computed(() => state.value.content.items.filter(item => prices(state.value, item.id)[tradeType.value] > 0
   && (tradeType.value === 'buy' || state.value.bag[item.id] > 0) && [item.name, ...locales.map(language => contentT(state.value.content, 'items', item.id, 'name', undefined, language))].some(name => name.toLocaleLowerCase().includes(shopFilter.value.trim().toLocaleLowerCase()))))
@@ -86,6 +109,8 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 let autosave: ReturnType<typeof setInterval> | undefined
 let lastMinute = -1
 let lastDay = -1
+let latestNotice = ''
+let latestTutorial = ''
 
 function displayArt(def: BuildingDef, level = 1) {
   const key = [def.art, def.width, def.height, level].join('-')
@@ -97,9 +122,13 @@ function formatMaterials(resources: Record<string, number>) {
   return Object.entries(resources).map(([id, count]) => t('ui.amount', { count: n(count), name: ct('items', id, 'name') || id })).join(' · ')
 }
 function report(value: Outcome, dirty = false) {
-  if (value.ok && dirty) game.dirty()
+  const code = typeof value.text === 'object' && 'key' in value.text ? value.text.key : ''
+  const emptySupplies = !value.ok && ['feedback.needMaterials', 'feedback.moreSeeds', 'feedback.storageFull'].includes(code)
+  if (emptySupplies) recordNotice(state.value, 'supplies')
+  if (value.ok && dirty || emptySupplies) game.dirty()
   toast.value = value
-  audio.ping(value.ok)
+  if (rewardToast.value) audio.reward()
+  else audio.ping(value.ok)
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toast.value = undefined }, 3200)
 }
@@ -107,8 +136,38 @@ function show(next: Panel) {
   keys.clear()
   panel.value = next
   if (next === 'shop') { tradeType.value = 'buy'; tradeQuantity.value = 1; shopFilter.value = '' }
+  if (next === 'inbox') unreadNotices.value = 0
+  if (next === 'city' && state.value.tutorial.status === 'active' && tutorialSteps[state.value.tutorial.step]?.id === 'town') {
+    state.value.counters.townViewed = (state.value.counters.townViewed ?? 0) + 1
+    advanceTutorial(state.value)
+    game.dirty()
+  }
 }
 function close() { show('') }
+function openGuide(section = 'controls') { guideSection.value = section; show('help') }
+function openJournal(id = '') { journalFocus.value = id; show('journal') }
+function trackQuest(id: string | null) {
+  state.value.trackedQuest = id && state.value.quests[id]?.status === 'active' ? id : null
+  questMarkers.value = trackedTargets(state.value, valley.value.world, valley.value.actors)
+  directionHint.value = undefined
+  game.dirty()
+}
+function locateQuest(id: string) { trackQuest(id); show('map') }
+function tutorial(status: 'active' | 'skipped') {
+  state.value.tutorial = startTutorial(state.value, status)
+  if (status === 'active') { game.updateSetting('tips', true); close() }
+  game.dirty()
+}
+function questOffer(id: string) {
+  const result = accept(state.value, id)
+  if (result.ok) { trackQuest(id); valley.value.refresh() }
+  report(result, true)
+}
+function turnIn(id: string) {
+  const result = claim(state.value, id, talkId.value)
+  if (result.ok) valley.value.refresh()
+  report(result, true)
+}
 function chooseTool(next: Tool) { state.value.equippedTool = next; game.dirty(); cancelBuild(); close() }
 function chooseBuild(id: string) {
   blueprint.value = id
@@ -125,6 +184,7 @@ function talk(id: string) {
   if (!state.value.content.npcs.some(entry => entry.id === id)) return
   cancelBuild()
   talkId.value = id
+  declined.value = []
   reply.value = undefined
   valley.value.meet(id)
   game.dirty()
@@ -175,7 +235,11 @@ function useFacing() {
   else useTile(valley.value.faceTile())
 }
 function seedTool(id: string) { state.value.selectedCrop = id; chooseTool('seeds'); game.dirty() }
-function rest() { close(); report(valley.value.nextDay(), true) }
+function rest() {
+  const result = valley.value.nextDay()
+  if (result.ok) close()
+  report(result, true)
+}
 function fullscreen() {
   try {
     const transition = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
@@ -184,7 +248,7 @@ function fullscreen() {
 }
 function keyDown(event: KeyboardEvent) {
   audio.start()
-  if (event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return
+  if (event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName))) return
   const key = event.key.toLowerCase()
   if (panel.value) return
   if (['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
@@ -195,21 +259,23 @@ function keyDown(event: KeyboardEvent) {
   else if (key === 'e') useFacing()
   else if (key === 'b') show('build')
   else if (key === 'i') show('bag')
-  else if (key === 'j') show('journal')
+  else if (key === 'j') openJournal()
   else if (key === 'm') show('map')
   else if (key === 'escape') {
     if (blueprint.value || managing.value) cancelBuild()
     else show('menu')
-  } else if (key === ' ' && !(event.target instanceof HTMLButtonElement)) {
-    event.preventDefault(); changeSpeed(state.value.speed ? 0 : 1)
+  } else if (event.code === 'Space' && (!(event.target instanceof HTMLButtonElement) || event.target.closest('.time-buttons'))) {
+    event.preventDefault(); changeSpeed(state.value.speed ? 0 : state.value.resumeSpeed)
   }
 }
 function keyUp(event: KeyboardEvent) { keys.delete(event.key.toLowerCase()) }
 function blur() { keys.clear() }
 function unlockAudio() { audio.start() }
 function rememberVisibility() { if (document.visibilityState === 'hidden') { keys.clear(); void game.save() } }
-function reportView(next: Interaction | undefined, fps: number) {
+function reportView(next: Interaction | undefined, fps: number, markers: QuestMarker[], direction?: EdgeMarker) {
   miniTick.value++
+  if (markers.length || questMarkers.value.length) questMarkers.value = markers
+  directionHint.value = direction
   if (Math.abs(frameRate.value - fps) > 2) frameRate.value = Math.round(fps)
   if (target.value?.id !== next?.id) target.value = next
   if (lastMinute !== state.value.minute || lastDay !== state.value.day) {
@@ -218,15 +284,35 @@ function reportView(next: Interaction | undefined, fps: number) {
     lastMinute = state.value.minute
     lastDay = state.value.day
   }
+  const notice = state.value.notices.at(-1)
+  const noticeKey = notice ? JSON.stringify(notice) : ''
+  if (noticeKey !== latestNotice) {
+    if (notice && panel.value !== 'inbox') unreadNotices.value = Math.min(72, unreadNotices.value + 1)
+    if (notice && !toast.value && !panel.value && notice.kind !== 'supplies') report({ ok: notice.kind !== 'finance', text: noticeText(notice) })
+    latestNotice = noticeKey
+  }
+  const tutorialKey = state.value.tutorial.status + ':' + state.value.tutorial.step
+  if (tutorialKey !== latestTutorial) {
+    if (latestTutorial) game.dirty()
+    latestTutorial = tutorialKey
+  }
 }
 const hooks = computed<SceneHooks>(() => ({
   valley: valley.value, use: useTile, zoom, view: reportView, translate, language: () => locale.value,
   input: () => ({ x: Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft')),
     y: Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup')) }),
-  mode: () => ({ tool: tool.value, building: blueprint.value, manage: managing.value, zoom: settings.value.zoom, suspended: !!panel.value }),
+  mode: () => ({ tool: tool.value, building: blueprint.value, manage: managing.value, zoom: settings.value.zoom, suspended: !!panel.value, quality: settings.value.quality }),
 }))
 watch(settings, next => audio.set(next), { deep: true, immediate: true })
-watch(epoch, cancelBuild)
+watch(epoch, () => {
+  cancelBuild()
+  questMarkers.value = []
+  directionHint.value = undefined
+  const notice = state.value.notices.at(-1)
+  latestNotice = notice ? JSON.stringify(notice) : ''
+  latestTutorial = state.value.tutorial.status + ':' + state.value.tutorial.step
+  unreadNotices.value = 0
+})
 onMounted(() => {
   window.addEventListener('keydown', keyDown)
   window.addEventListener('keyup', keyUp)
@@ -260,7 +346,7 @@ onUnmounted(() => {
         <nav class="nav-tabs" :aria-label="t('nav.menus')">
           <button :class="{ active: !panel || !['city', 'ledger', 'journal', 'events'].includes(panel) }" @click="close"><Compass :size="17" /> {{ t('nav.explore') }}</button>
           <button :class="{ active: panel === 'city' || panel === 'ledger' }" @click="show('city')"><House :size="17" /> {{ t('p.city') }}</button>
-          <button :class="{ active: panel === 'journal' || panel === 'events' }" @click="show('journal')"><BookOpen :size="17" /> {{ t('nav.journal') }}</button>
+          <button :class="{ active: panel === 'journal' || panel === 'events' }" @click="openJournal()"><BookOpen :size="17" /> {{ t('nav.journal') }}</button>
         </nav>
         <div class="header-actions">
           <LocalePicker />
@@ -280,28 +366,34 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <div class="game-layout">
+      <div class="game-layout" :class="{ 'rail-hidden': !settings.rail, onboard: settings.tips && state.tutorial.status === 'active' }">
         <section class="game-column" :aria-label="t('hud.gameTools')">
           <div class="map-frame" :class="{ 'build-mode': blueprint || managing }">
             <WorldCanvas v-if="ready" :key="epoch" :hooks="hooks" />
             <div v-else class="map-loading"><Sprout :size="24" /> {{ t('hud.loading') }}</div>
-            <div class="map-time">
+            <div class="map-time" :class="{ 'clock-stopped': !state.speed }">
               <component :is="weatherIcon" :size="23" role="img" :aria-label="t('weather.' + state.weather)" />
-              <div><span>{{ t('hud.date', { day: String(seasonDay).padStart(2, '0'), season: seasonLabel.toLocaleUpperCase(locale) }) }}</span><strong>{{ gameClock(state.minute) }}</strong></div>
+              <div><span>{{ t('hud.date', { day: String(seasonDay).padStart(2, '0'), season: seasonLabel.toLocaleUpperCase(locale) }) }}</span><strong>{{ gameClock(state.minute) }}</strong><small class="clock-state">{{ state.speed ? t('clock.running', { speed: state.speed }) : t('clock.paused') }}</small></div>
             </div>
             <div class="map-buttons">
               <button :title="t('hud.zoomIn')" :aria-label="t('hud.zoomIn')" @click="zoom(1)"><Plus :size="17" /></button>
               <button :title="t('hud.zoomOut')" :aria-label="t('hud.zoomOut')" @click="zoom(-1)"><Minus :size="17" /></button>
               <button :title="t('hud.fullscreen')" :aria-label="t('hud.fullscreen')" @click="fullscreen"><Expand :size="16" /></button>
+              <button :title="t(settings.rail ? 'hud.railHide' : 'hud.railShow')" :aria-label="t(settings.rail ? 'hud.railHide' : 'hud.railShow')" :aria-expanded="settings.rail" @click="game.updateSetting('rail', !settings.rail)"><component :is="settings.rail ? PanelRightClose : PanelRightOpen" :size="16" /></button>
             </div>
             <div v-if="blueprint || managing" class="map-mode">
               <Hammer :size="16" /><span>{{ managing ? t('build.inspect') : t('build.placing', { building: ct('buildings', blueprint, 'name') }) }}</span>
               <button :title="t('hud.exitBuild')" :aria-label="t('hud.exitBuild')" @click="cancelBuild"><X :size="16" /></button>
             </div>
             <div v-else-if="tool === 'hand' && target && !panel" class="interaction-hint"><kbd>E</kbd> {{ translate(target.name) }}</div>
+            <button v-if="directionHint && !panel" class="quest-arrow" :style="{ left: directionHint.x + '%', top: directionHint.y + '%' }"
+              :title="t('marker.arrow', { name: translate(directionHint.name), distance: t('marker.distance', { count: directionHint.distance }) })" @click="show('map')">
+              <span class="quest-needle" :style="{ transform: 'rotate(' + directionHint.angle + 'deg)' }" aria-hidden="true">➜</span>
+              {{ t('marker.distance', { count: directionHint.distance }) }}
+            </button>
             <div class="map-bottom">
               <span class="map-coords"><LocateFixed :size="13" /> {{ t('hud.coords', { x: coords[0], y: coords[1] }) }}</span>
-              <div class="time-buttons" :aria-label="t('hud.time')">
+              <div class="time-buttons" :aria-label="t('hud.time')" :title="t('clock.hint')">
                 <button :title="t('hud.pause')" :aria-label="t('hud.pause')" :aria-pressed="state.speed === 0" :class="{ active: state.speed === 0 }" @click="changeSpeed(0)"><Pause :size="13" /></button>
                 <button :title="t('hud.normalSpeed')" :aria-label="t('hud.normalSpeed')" :aria-pressed="state.speed === 1" :class="{ active: state.speed === 1 }" @click="changeSpeed(1)"><Play :size="13" /></button>
                 <button v-for="speed in ([2, 4] as const)" :key="speed" :aria-label="t('hud.speed', { speed })" :aria-pressed="state.speed === speed" :class="{ active: state.speed === speed }" @click="changeSpeed(speed)">{{ t('hud.multiply', { speed }) }}</button>
@@ -320,13 +412,15 @@ onUnmounted(() => {
               <button class="button primary belt-build" @click="show('build')"><Hammer :size="17" /> <span>{{ t('build.build') }}</span> <kbd>B</kbd></button>
             </div>
           </div>
+          <TutorialStrip v-if="settings.tips" :status="state.tutorial.status" :step-index="state.tutorial.step" @help="openGuide" @hide="game.updateSetting('tips', false)" />
         </section>
 
-        <aside class="side-rail" :aria-label="t('hud.overview')">
+        <aside v-show="settings.rail" class="side-rail" :aria-label="t('hud.overview')">
           <section class="side-card minimap-card">
             <div class="card-title"><h2><MapIcon :size="17" /> {{ t('hud.valleyMap') }}</h2><button class="card-icon" :title="t('hud.openMap')" :aria-label="t('hud.openMap')" @click="show('map')"><Expand :size="16" /></button></div>
-            <button class="minimap-button" :title="t('hud.openSurvey')" @click="show('map')"><MiniMap :valley="valley" :tick="miniTick" /><span class="north-mark">{{ t('ui.north') }}</span></button>
+            <button class="minimap-button" :title="t('hud.openSurvey')" @click="show('map')"><MiniMap :valley="valley" :tick="miniTick" :markers="questMarkers" /><span class="north-mark">{{ t('ui.north') }}</span></button>
             <div class="map-caption"><span><i class="map-pin" /> {{ t('hud.you') }}</span><span>{{ t('hud.sectors', { count: state.discovered.length, total: 256 }) }}</span></div>
+            <div v-if="questMarkers.length" class="map-caption quest-legend"><span><i class="map-pin" /> {{ t('marker.legend') }}</span><strong>{{ translate(questMarkers[0].name) }}</strong></div>
           </section>
 
           <section class="side-card town-card">
@@ -338,46 +432,58 @@ onUnmounted(() => {
           </section>
 
           <section class="side-card journal-card">
-            <div class="card-title"><h2><BookOpen :size="17" /> {{ t('p.journal') }}</h2><button class="card-icon" :title="t('hud.openJournal')" :aria-label="t('hud.openJournal')" @click="show('journal')"><ChevronRight :size="17" /></button></div>
+            <div class="card-title"><h2><BookOpen :size="17" /> {{ t('p.journal') }}</h2><button class="card-icon" :title="t('hud.openJournal')" :aria-label="t('hud.openJournal')" @click="openJournal()"><ChevronRight :size="17" /></button></div>
             <template v-if="activeQuest">
-              <div class="quest-preview"><span class="soft-tag">{{ t(activeQuest.type === 'main' ? 'quest.main' : 'quest.pinned') }}</span><h3>{{ ct('quests', activeQuest.id, 'name') }}</h3>
+              <div class="quest-preview"><span class="soft-tag">{{ t(readyToSubmit(state, activeQuest) ? 'quest.ready' : 'quest.tracking') }}</span><h3>{{ ct('quests', activeQuest.id, 'name') }}</h3>
               <div v-for="(obj, index) in activeQuest.objectives" :key="index" class="quest-objective">
                 <span class="check-box" :class="{ done: progress(state, activeQuest, obj) >= obj.count }"><Check v-if="progress(state, activeQuest, obj) >= obj.count" :size="12" /></span>
                 {{ ct('quests', activeQuest.id, 'objectives.' + index + '.text') }} <span class="count">{{ Math.min(obj.count, progress(state, activeQuest, obj)) }}/{{ obj.count }}</span>
-              </div></div>
+              </div>
+              <button v-if="questMarkers.length" class="ledger-link quest-locate" @click="locateQuest(activeQuest.id)"><LocateFixed :size="14" /> {{ t('quest.locate') }}</button>
+              <button v-else class="ledger-link quest-locate" @click="openJournal(activeQuest.id)"><BookOpen :size="14" /> {{ t(readyToSubmit(state, activeQuest) ? 'quest.readyJournal' : 'quest.noFixedHint') }}</button>
+              </div>
             </template>
-            <p v-else class="quiet">{{ t('hud.emptyQuest') }}</p>
+            <p v-else class="quiet">{{ t('quest.freeTracking') }}</p>
           </section>
         </aside>
       </div>
 
       <footer class="game-footer">
-        <div class="footer-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> {{ t('hud.move') }}</span><i /><span><kbd>E</kbd> {{ t('hud.interact') }}</span><i /><button @click="show('help')"><CircleHelp :size="15" /> {{ t('hud.guide') }}</button></div>
+        <div class="footer-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> {{ t('hud.move') }}</span><i /><span><kbd>E</kbd> {{ t('hud.interact') }}</span><i /><button @click="openGuide()"><CircleHelp :size="15" /> {{ t('hud.guide') }}</button></div>
         <div class="footer-status">
           <button class="news-link" @click="show('events')"><Bell :size="15" /> {{ t('hud.news') }}<span v-if="newsCount" class="notify">{{ newsCount }}</span></button>
+          <button class="inbox-link" :title="t('notice.open')" :aria-label="t('notice.title')" @click="show('inbox')"><Sparkles :size="15" /> {{ t('notice.title') }}<span v-if="unreadNotices" class="notify">{{ unreadNotices }}</span></button>
           <span class="save-status" :title="translate(status)"><i /> {{ translate(status) }}</span>
-          <span class="version">v0.1.0</span>
+          <span class="version">v{{ version }}</span>
         </div>
       </footer>
     </main>
 
-    <div v-if="toast" class="toast" :class="{ bad: !toast.ok }" role="status"><Check v-if="toast.ok" :size="18" /><CircleHelp v-else :size="18" /><span>{{ translate(toast.text) }}</span></div>
+    <div v-if="toast" class="toast" :class="{ bad: !toast.ok, reward: rewardToast }" role="status"><Sparkles v-if="rewardToast" :size="19" /><Check v-else-if="toast.ok" :size="18" /><CircleHelp v-else :size="18" /><span>{{ translate(toast.text) }}</span></div>
 
-    <ModalFrame v-if="panel" :key="panel" :title="modalHeading" :label="t('panel.' + panel)" :wide="['build', 'city', 'ledger', 'editor', 'shop'].includes(panel)" @close="close">
+    <ModalFrame v-if="panel" :key="panel" :title="modalHeading" :label="t(panel === 'inbox' ? 'panel.events' : 'panel.' + panel)" :wide="['build', 'city', 'ledger', 'editor', 'shop'].includes(panel)" @close="close">
       <div v-if="panel === 'menu'" class="main-menu">
         <img :src="'./assets/valley.png'" alt="" />
         <h3>{{ valleyName }}</h3><p>{{ t('menu.date', { season: seasonLabel, day: seasonDay, year: yearOf(state.day) }) }}</p>
-        <div class="choice-list"><button class="button primary" @click="close"><Play :size="17" /> {{ t('menu.continue') }}</button><button class="button" @click="show('saves')"><FolderOpen :size="17" /> {{ t('menu.saves') }}</button><button class="button" @click="show('settings')"><Settings2 :size="17" /> {{ t('p.settings') }}</button><button class="button" @click="show('help')"><CircleHelp :size="17" /> {{ t('hud.guide') }}</button></div>
+        <div class="choice-list"><button class="button primary" @click="close"><Play :size="17" /> {{ t('menu.continue') }}</button><button class="button" @click="show('saves')"><FolderOpen :size="17" /> {{ t('menu.saves') }}</button><button class="button" @click="show('settings')"><Settings2 :size="17" /> {{ t('p.settings') }}</button><button class="button" @click="openGuide()"><CircleHelp :size="17" /> {{ t('hud.guide') }}</button></div>
       </div>
 
       <SavePanel v-else-if="panel === 'saves'" @result="report" @close="close" />
       <ContentEditor v-else-if="panel === 'editor'" :content="state.content" @apply="(content: Content) => report(game.applyContent(content))" @result="report" />
-      <CityPanel v-else-if="panel === 'city' || panel === 'ledger'" :state="state" :tick="miniTick" :ledger="panel === 'ledger'" />
-      <JournalPanel v-else-if="panel === 'journal' || panel === 'events'" :state="state" :tick="miniTick" :initial="panel === 'events' ? 'events' : 'quests'" @result="report" @change="() => { valley.refresh(); game.dirty(); miniTick++ }" />
+      <CityPanel v-else-if="panel === 'city' || panel === 'ledger'" :state="state" :tick="valley.revision" :ledger="panel === 'ledger'" @navigate="action => action === 'help' ? openGuide('building') : show(action)" />
+      <JournalPanel v-else-if="panel === 'journal' || panel === 'events'" :state="state" :tick="miniTick" :initial="panel === 'events' ? 'events' : 'quests'" :focus="journalFocus" :has-location="!!questMarkers.length" @track="trackQuest" @locate="locateQuest" @result="report" @change="() => { valley.refresh(); game.dirty(); miniTick++ }" />
+      <TownInbox v-else-if="panel === 'inbox'" :state="state" :tick="miniTick" />
 
       <div v-else-if="panel === 'map'" class="survey">
-        <MiniMap :valley="valley" :tick="miniTick" full />
-        <div><h3>{{ valleyName }}</h3><p>{{ t('map.surveyed', { count: state.discovered.length, total: 256 }) }}</p><p>{{ t('map.position', { x: coords[0], y: coords[1] }) }}</p><span class="soft-tag">{{ t('map.seed', { seed: state.seed }) }}</span></div>
+        <MiniMap :valley="valley" :tick="miniTick" :markers="questMarkers" full />
+        <div><h3>{{ valleyName }}</h3><p>{{ t('map.surveyed', { count: state.discovered.length, total: 256 }) }}</p><p>{{ t('map.position', { x: coords[0], y: coords[1] }) }}</p><span class="soft-tag">{{ t('map.seed', { seed: state.seed }) }}</span>
+          <div v-if="activeQuest" class="survey-target">
+            <strong>{{ ct('quests', activeQuest.id, 'name') }}</strong>
+            <p v-if="questMarkers.length">{{ t('marker.legend') }} · {{ translate(questMarkers[0].name) }} · {{ t('map.position', { x: Math.floor(questMarkers[0].x), y: Math.floor(questMarkers[0].y) }) }}</p>
+            <p v-else>{{ t('quest.noMarker') }}</p>
+            <button class="button" @click="openJournal(activeQuest.id)">{{ t('quest.view') }}</button>
+          </div>
+        </div>
       </div>
 
       <div v-else-if="panel === 'settings'" class="settings-panel">
@@ -385,20 +491,22 @@ onUnmounted(() => {
         <label v-for="channel in (['music', 'ambient', 'effects'] as const)" :key="channel" class="volume-row"><span>{{ t('settings.' + channel) }}</span><input :value="settings[channel]" type="range" min="0" max="1" step=".01" @input="game.updateSetting(channel, Number(($event.target as HTMLInputElement).value))" /><output>{{ Math.round(settings[channel] * 100) }}%</output></label>
         <div class="subheading"><h3><Expand :size="18" /> {{ t('settings.display') }}</h3><span>{{ t('settings.fps', { count: frameRate }) }}</span></div>
         <div class="button-row"><button class="button" @click="fullscreen"><Expand :size="16" /> {{ t('hud.fullscreen') }}</button><button class="button" @click="game.updateSetting('zoom', 1)">{{ t('settings.resetZoom') }}</button></div>
+        <div class="experience-settings">
+          <label>{{ t('settings.quality') }}<select :value="settings.quality" @change="game.updateSetting('quality', ($event.target as HTMLSelectElement).value === 'lite' ? 'lite' : 'detailed')"><option value="detailed">{{ t('settings.detailed') }}</option><option value="lite">{{ t('settings.lite') }}</option></select></label>
+          <label class="check-setting"><input type="checkbox" :checked="settings.tips" @change="game.updateSetting('tips', ($event.target as HTMLInputElement).checked)" /> {{ t('settings.tips') }}</label>
+          <button class="button" @click="tutorial('active')">{{ t('tutorial.restart') }}</button>
+        </div>
         <div class="subheading"><h3><CodeXml :size="18" /> {{ t('settings.developer') }}</h3></div>
         <button class="button" @click="show('editor')">{{ t('settings.editor') }} <ArrowRight :size="16" /></button>
       </div>
 
-      <div v-else-if="panel === 'help'" class="help-panel">
-        <dl><div v-for="action in helpActions" :key="action"><dt>{{ t('guide.' + action + 'Keys') }}</dt><dd>{{ t('guide.' + action) }}</dd></div></dl>
-        <p>{{ t('guide.farming') }}</p>
-        <button class="button" @click="show('rest')"><Moon :size="16" /> {{ t('rest.endDay') }}</button>
-      </div>
+      <GuidePanel v-else-if="panel === 'help'" :tutorial="state.tutorial" :tips="settings.tips" :initial="guideSection" @rest="show('rest')" @restart="tutorial('active')" @skip="tutorial('skipped')" @tips="game.updateSetting('tips', true)" />
 
       <div v-else-if="panel === 'rest'" class="rest-panel">
         <span class="rest-icon"><Moon :size="30" /></span><h3>{{ t('rest.confirm') }}</h3>
         <p>{{ t('rest.details') }}</p>
-        <div class="button-row"><button class="button primary" @click="rest"><Moon :size="16" /> {{ t('rest.sleep') }}</button><button class="button" @click="close">{{ t('rest.keepExploring') }}</button></div>
+        <p v-if="!state.speed" class="notice">{{ t('feedback.resumeToSleep') }}</p>
+        <div class="button-row"><button v-if="!state.speed" class="button" @click="changeSpeed(state.resumeSpeed)"><Play :size="16" /> {{ t('clock.resume', { speed: state.resumeSpeed }) }}</button><button class="button primary" :disabled="!state.speed" @click="rest"><Moon :size="16" /> {{ t('rest.sleep') }}</button><button class="button" @click="close">{{ t('rest.keepExploring') }}</button></div>
       </div>
 
 
@@ -407,13 +515,26 @@ onUnmounted(() => {
         <blockquote>{{ reply ? translate(reply) : dialogueLine }}</blockquote>
         <div v-if="story && !reply" class="choice-list"><button v-for="(_, index) in story.choices" :key="index" class="button" @click="actDialogue(index)">{{ ct('stories', story.id, 'choices.' + index + '.text') }} <ChevronRight :size="16" /></button></div>
         <div v-if="sideQuests.length" class="subheading"><h3>{{ t('dialogue.requests') }}</h3></div>
-        <div v-for="quest in sideQuests" :key="quest.id" class="npc-quest"><strong>{{ ct('quests', quest.id, 'name') }}</strong><p>{{ ct('quests', quest.id, 'description') }}</p><button class="button" @click="report(accept(state, quest.id), true)">{{ t('dialogue.accept') }} <Plus :size="15" /></button></div>
+        <div v-for="quest in sideQuests" :key="quest.id" class="npc-quest">
+          <strong>{{ ct('quests', quest.id, 'name') }}</strong><p>{{ ct('quests', quest.id, 'description') }}</p>
+          <QuestDetails :state="state" :quest="quest" />
+          <div class="button-row">
+            <template v-if="!state.quests[quest.id]">
+              <button class="button primary" @click="questOffer(quest.id)">{{ t('dialogue.accept') }} <Plus :size="15" /></button>
+              <button class="button" @click="declined = [...declined, quest.id]">{{ t('quest.decline') }}</button>
+            </template>
+            <template v-else>
+              <button v-if="readyToSubmit(state, quest)" class="button primary" @click="turnIn(quest.id)">{{ t('quest.turnIn') }}</button>
+              <button class="button" @click="openJournal(quest.id)">{{ t('quest.view') }}</button>
+            </template>
+          </div>
+        </div>
         <button v-if="npc.id === 'nora'" class="button primary" @click="show('shop')"><Coins :size="16" /> {{ t('dialogue.market') }}</button>
       </div>
 
       <div v-else-if="panel === 'build'">
         <div class="build-toolbar"><span><Grid2X2 :size="16" /> {{ t('build.select') }}</span><button class="button" @click="managing = true; blueprint = ''; close()"><Hammer :size="16" /> {{ t('build.manage') }}</button></div>
-        <div class="blueprint-grid"><button v-for="def in state.content.buildings" :key="def.id" class="blueprint" :disabled="def.stage > state.stage" @click="chooseBuild(def.id)">
+        <div class="blueprint-grid"><button v-for="def in state.content.buildings" :key="def.id" class="blueprint" :disabled="def.stage > state.stage" :title="constructionHint(def)" @click="chooseBuild(def.id)">
           <div class="blueprint-picture"><img :src="displayArt(def)" alt="" /></div>
           <span class="blueprint-copy"><strong>{{ ct('buildings', def.id, 'name') }}</strong><small>{{ ct('buildings', def.id, 'description') }}</small><span v-if="def.stage > state.stage" class="soft-tag">{{ t('build.locked', { stage: t('stage.' + def.stage) }) }}</span><span v-else class="build-price">{{ gold(def.price) }} <i /> {{ formatMaterials(def.materials) }}</span></span>
         </button></div>
@@ -422,7 +543,7 @@ onUnmounted(() => {
       <div v-else-if="panel === 'manage' && building && buildingDef" class="manage-panel">
         <div class="dialogue-profile"><img :src="displayArt(buildingDef, building.level)" alt="" /><div><strong>{{ t('build.level', { level: building.level, condition: building.condition }) }}</strong><p>{{ ct('buildings', buildingDef.id, 'description') }}</p><small>{{ t('build.running', { upkeep: gold(buildingDef.upkeep * building.level), jobs: buildingDef.jobs * building.level, housing: buildingDef.housing * building.level }) }}</small></div></div>
         <div class="choice-list">
-          <button class="button" :disabled="building.level >= 3 || buildingDef.art === 'road'" @click="manage('upgrade')">{{ t('build.upgrade', { price: gold(upgradeCost?.price ?? 0) }) }} <small>{{ upgradeCost ? formatMaterials(upgradeCost.materials) : '' }}</small></button>
+          <button class="button" :disabled="building.level >= 3 || buildingDef.art === 'road'" :title="upgradeCost ? translate(costCheck(state, upgradeCost.price, upgradeCost.materials).text) || t('method.upgrade') : t('feedback.upgradeLimit')" @click="manage('upgrade')">{{ t('build.upgrade', { price: gold(upgradeCost?.price ?? 0) }) }} <small>{{ upgradeCost ? formatMaterials(upgradeCost.materials) : '' }}</small></button>
           <button class="button" :disabled="building.condition >= 100" @click="manage('repair')">{{ t('build.repair', { price: gold(Math.max(8, Math.ceil(buildingDef.price * (100 - building.condition) / 340))) }) }}</button>
           <button v-if="!building.original && !demolish" class="button danger" @click="demolish = true">{{ t('build.remove') }}</button>
           <div v-if="demolish" class="notice"><strong>{{ t('build.removeQuestion', { building: ct('buildings', buildingDef.id, 'name') }) }}</strong><button class="button danger" @click="manage('remove')">{{ t('build.confirmRemoval') }}</button><button class="button" @click="demolish = false">{{ t('ui.cancel') }}</button></div>
@@ -457,4 +578,3 @@ onUnmounted(() => {
     </ModalFrame>
   </div>
 </template>
-

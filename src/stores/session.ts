@@ -8,13 +8,15 @@ import { decodeSave, encodeSave, IndexedSaveRepository, type SavedGame, type Slo
 import type { Content, GameState, Outcome, Settings } from '../types/game'
 
 const repository = new IndexedSaveRepository()
-const defaults: Settings = { music: .36, ambient: .32, effects: .55, zoom: 1 }
+const defaults: Settings = { music: .36, ambient: .32, effects: .55, zoom: 1, quality: 'detailed', rail: true, tips: true }
 function getSettings(): Settings {
   try {
     const stored = JSON.parse(localStorage.getItem('pcl-settings') ?? '{}') as Partial<Settings>
     const values = { ...defaults }
     for (const key of ['music', 'ambient', 'effects'] as const) if (typeof stored[key] === 'number') values[key] = Math.min(1, Math.max(0, stored[key]))
     if (typeof stored.zoom === 'number') values.zoom = Math.min(1.55, Math.max(.62, stored.zoom))
+    if (stored.quality === 'lite') values.quality = 'lite'
+    for (const key of ['rail', 'tips'] as const) if (typeof stored[key] === 'boolean') values[key] = stored[key]
     return values
   } catch { return { ...defaults } }
 }
@@ -131,6 +133,7 @@ export const useSession = defineStore('valley', () => {
     edited.content = structuredClone(content)
     edited.selectedCrop = content.crops.some(c => c.id === current.selectedCrop) ? current.selectedCrop : content.crops[0].id
     edited.quests = Object.fromEntries(Object.entries(edited.quests).filter(([id]) => content.quests.some(q => q.id === id)))
+    if (edited.trackedQuest && !content.quests.some(quest => quest.id === edited.trackedQuest)) edited.trackedQuest = null
     edited.activeEvents = edited.activeEvents.filter(active => {
       const definition = content.events.find(event => event.id === active.id)
       return definition && (active.choice === undefined || active.choice < definition.choices.length)
@@ -150,4 +153,3 @@ export const useSession = defineStore('valley', () => {
   }
   return { valley, state, epoch, slot, ready, status, settings, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => repository.list() }
 })
-

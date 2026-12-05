@@ -3,6 +3,7 @@ export type Direction = 'down' | 'up' | 'left' | 'right'
 export type Season = 'Spring' | 'Summer' | 'Autumn' | 'Winter'
 export type Weather = 'Clear' | 'Cloudy' | 'Rain' | 'Snow'
 export type Speed = 0 | 1 | 2 | 4
+export type Quality = 'detailed' | 'lite'
 export type Tile = 'grass' | 'forest' | 'water' | 'sand' | 'road' | 'soil' | 'bridge'
 export type Resources = Record<string, number>
 export type Tool = 'hand' | 'hoe' | 'seeds' | 'water' | 'sickle' | 'axe' | 'pick'
@@ -31,7 +32,8 @@ export interface Effect {
   population?: number; energy?: number; flag?: string; weather?: Weather; water?: boolean; harvest?: number;
   condition?: number; price?: number
 }
-export interface Objective { metric: Metric | 'population' | 'gold' | 'stock'; target?: string; count: number; text: string }
+export type ObjectiveGuide = { kind: 'npc' | 'building'; id: string } | (Point & { kind: 'area' | 'resource' })
+export interface Objective { metric: Metric | 'population' | 'gold' | 'stock'; target?: string; count: number; text: string; guide?: ObjectiveGuide }
 export interface QuestDef {
   id: string; name: string; type: 'main' | 'side' | 'daily'; giver?: string; description: string;
   objectives: Objective[]; reward: Effect[]; requires?: Requirement; after?: string;
@@ -54,6 +56,9 @@ export interface LedgerRow {
   day: number; income: number; expenses: number; gold: number; resources: Resources; changes: Resources
 }
 export interface ActiveEvent { id: string; day: number; expires: number; choice?: number }
+export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 'supplies' | 'finance' | 'event'
+export interface TownNotice { day: number; minute: number; kind: NoticeKind; subject?: string; amount?: number }
+export interface TutorialState { status: 'active' | 'complete' | 'skipped'; step: number; baseline: Record<string, number> }
 export interface GameState {
   name: string; seed: string; player: Point & { direction: Direction; energy: number };
   day: number; minute: number; speed: Speed; weather: Weather; gold: number; bag: Resources;
@@ -64,10 +69,11 @@ export interface GameState {
   ledger: LedgerRow[]; dayIncome: number; dayExpenses: number; dayStock: Resources;
   serial: number; selectedCrop: string; content: Content; priceEffects: { multiplier: number; expires: number }[];
   equippedTool: Tool;
+  clockCarry: number; resumeSpeed: Exclude<Speed, 0>; trackedQuest: string | null;
+  tutorial: TutorialState; notices: TownNotice[];
 }
 export interface Outcome { ok: boolean; text: DisplayText }
 export interface Interaction { type: 'npc' | 'building' | 'tile'; id: string; name: DisplayText; x: number; y: number }
-export interface Settings { music: number; ambient: number; effects: number; zoom: number }
+export interface Settings { music: number; ambient: number; effects: number; zoom: number; quality: Quality; tips: boolean; rail: boolean }
 
 import type { ContentTranslations, DisplayText } from './localization'
-

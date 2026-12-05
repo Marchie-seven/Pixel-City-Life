@@ -1,6 +1,8 @@
-import type { BuildingArt, Direction } from '../../types/game'
+import type { BuildingArt } from '../../types/game'
 import type { PropKind } from '../world'
 import { canvas, oval, poly, rect, type Brush } from './pixels'
+import { buildingDetails } from './buildingDetails'
+export { actorSprite } from './actors'
 
 const spruce = [
   ['#355e44', '#47794b', '#598b50', '#73a45a', '#9bb468'],
@@ -18,7 +20,8 @@ export function propSprite(kind: PropKind, variant: number) {
   const [outline, shade, middle, light, glint] = spruce[variant % spruce.length]
   if (large) {
     const x = Math.round(node.width / 2), floor = node.height - 4, lift = smallTree ? 5 : 0
-    oval(g, '#3b574b55', x - 11, floor - 4, 25, 7)
+    oval(g, '#374d4052', x - 9, floor - 8, 26, 11)
+    oval(g, '#354b3b66', x - 8, floor - 4, 20, 7)
     rect(g, '#513e37', x - 2, floor - 9, 5, 9)
     rect(g, '#916953', x - 1, floor - 7, 2, 6)
     if (kind === 'pine') {
@@ -44,7 +47,13 @@ export function propSprite(kind: PropKind, variant: number) {
       oval(g, glint, x - 8, 8, 9, 5)
       for (const [px, py] of [[-8, 15], [-5, 17], [3, 13], [-2, 10], [-10, 19], [2, 19]]) rect(g, glint, x + px, py, 2, 1)
       rect(g, outline, x - 5, floor - 8, 4, 2)
+      for (const [px, py] of [[-6, 7], [-3, 10], [4, 14], [8, 19], [-7, 21]]) {
+        rect(g, light, x + px, py, 3, 1)
+        rect(g, glint, x + px + 1, py - 1, 1, 1)
+      }
     }
+    rect(g, '#b68b62', x - 2, floor - 6, 1, 5)
+    rect(g, '#78985c', x + 4, floor - 3, 3, 2)
     return node
   }
   if (kind === 'rock') {
@@ -117,6 +126,8 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     rect(g, '#c3a575', 4, 4, 17, 17)
     rect(g, '#d4b981', 5, 5, 15, 15)
     for (let i = 0; i < 5; i++) rect(g, i % 2 ? '#bfa271' : '#e3c791', 7 + i * 2, 7 + ((i * 5) % 11), 2, 1)
+    rect(g, '#a59067', 5, 16, 14, 1)
+    rect(g, '#e4c995', 6, 8, 13, 1)
     return node
   }
   if (art === 'park' || art === 'farm') {
@@ -151,6 +162,7 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
         rect(g, '#f3dc92', x + 4, y, 2, 2)
       }
     }
+    buildingDetails(g, art, left, right, center, ground, 11, level)
     return node
   }
 
@@ -159,10 +171,13 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
   const bodyTop = art === 'apartment' ? 18 : h - (art === 'market' ? 24 : 26)
   const wall = art === 'clinic' || art === 'hall' ? '#e0d7b8' : art === 'workshop' ? '#c9a97c' : '#e1c399'
   const wallShadow = art === 'warehouse' ? '#9f8058' : '#aa8769'
+  poly(g, '#354f3d48', [[left + 1, ground - 10], [right, ground - 10], [w - 1, ground - 4], [w - 1, ground + 1], [left + 2, ground + 1], [left - 1, ground - 3]])
   oval(g, '#3f564957', left - 2, ground - 8, right - left + 9, 12)
   rect(g, '#574b40', left, bodyTop, right - left, ground - bodyTop)
   rect(g, wallShadow, left + 1, bodyTop + 2, right - left - 2, ground - bodyTop - 2)
   rect(g, wall, left + 2, bodyTop + 3, right - left - 8, ground - bodyTop - 5)
+  rect(g, '#796d60', left + 1, ground - 3, right - left - 2, 3)
+  for (let x = left + 2; x < right - 2; x += 5) rect(g, '#a89673', x, ground - 3, 3, 1)
   for (let y = bodyTop + 5; y < ground - 3; y += 4) {
     rect(g, '#86654c55', left + 2, y, right - left - 8, 1)
     rect(g, '#f7d7a755', left + 3, y + 1, right - left - 10, 1)
@@ -222,6 +237,7 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     poly(g, level === 2 ? '#e2b476' : '#c98b8b', [[right - 5, bodyTop - 10], [right + 2, bodyTop - 8], [right - 5, bodyTop - 5]])
   }
   if (art === 'workshop') rect(g, light, left + 4, ground - 5, 4, 3)
+  buildingDetails(g, art, left, right, center, ground, bodyTop, level)
   return node
 }
 function fence(g: Brush, left: number, right: number, y: number) {
@@ -281,42 +297,3 @@ export function cropSprite(color: string, growth: number, watered: boolean) {
   }
   return node
 }
-
-export function actorSprite(direction: Direction, step: number, shirt: string, player = false) {
-  const node = canvas(16, 22)
-  const g = node.getContext('2d')!
-  const bob = step === 1 || step === 3 ? 1 : 0
-  const floor = 19
-  oval(g, '#2d493e6b', 2, 17, 13, 4)
-  const feet = step === 1 ? [2, 0] : step === 3 ? [0, 2] : [0, 0]
-  rect(g, '#3d474d', 5, floor - 5 - bob, 3, 4)
-  rect(g, '#3d474d', 9, floor - 5 - bob, 3, 4)
-  rect(g, '#493f39', 4, floor - 1 - feet[0], 4, 2)
-  rect(g, '#493f39', 9, floor - 1 - feet[1], 4, 2)
-  rect(g, '#414f49', 3, 8 - bob, 10, 7)
-  rect(g, shirt, 4, 8 - bob, 8, 6)
-  rect(g, '#dda882', 3, 11 - bob, 2, 4)
-  rect(g, '#dda882', 12, 11 - bob, 2, 4)
-  rect(g, '#4c423c', 4, 2 - bob, 9, 7)
-  rect(g, '#e8b48b', 5, 4 - bob, 7, 5)
-  rect(g, player ? '#be784e' : '#765748', 4, 1 - bob, 9, 4)
-  rect(g, player ? '#e7bc7a' : '#a68060', 5, 1 - bob, 7, 1)
-  if (direction === 'up') {
-    rect(g, '#725240', 5, 4 - bob, 7, 4)
-    if (player) {
-      rect(g, '#745643', 5, 9 - bob, 7, 5)
-      rect(g, '#c39a6a', 6, 9 - bob, 5, 4)
-    }
-  } else if (direction === 'left' || direction === 'right') {
-    const side = direction === 'left' ? 5 : 11, far = direction === 'left' ? 11 : 5
-    rect(g, '#4b433c', side, 6 - bob, 1, 1)
-    rect(g, '#92694c', far, 5 - bob, 2, 3)
-    if (player) rect(g, '#cb875e', far, 10 - bob, 2, 4)
-  } else {
-    rect(g, '#54463e', 6, 6 - bob, 1, 1)
-    rect(g, '#54463e', 10, 6 - bob, 1, 1)
-    if (player) rect(g, '#ddab69', 7, 9 - bob, 3, 2)
-  }
-  return node
-}
-

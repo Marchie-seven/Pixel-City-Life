@@ -70,10 +70,13 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
   return success(msg('feedback.harvested', { quantity: crop.yield, crop: label('crops', crop.id, 'name') }))
 }
 export function grow(state: GameState, tomorrow: number) {
+  const ripe: Record<string, number> = {}
   for (const plot of Object.values(state.plots)) {
     const crop = state.content.crops.find(def => def.id === plot.crop)
     if (crop && crop.seasons.includes(seasonOf(state.day))) {
+      const previousGrowth = plot.growth
       if (plot.watered && state.weather !== 'Snow') plot.growth = Math.min(crop.days, plot.growth + 1)
+      if (previousGrowth < crop.days && plot.growth >= crop.days) ripe[crop.id] = (ripe[crop.id] ?? 0) + 1
       if (plot.growth < crop.days && !crop.seasons.includes(seasonOf(tomorrow))) {
         delete plot.crop
         plot.growth = 0
@@ -84,5 +87,5 @@ export function grow(state: GameState, tomorrow: number) {
     }
     plot.watered = false
   }
+  return ripe
 }
-

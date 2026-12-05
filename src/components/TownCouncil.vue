@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { Check, ChevronRight, Compass, Home, Landmark, Sprout } from 'lucide-vue-next'
+import { contentT, gold, n, t, text } from '../i18n'
+import type { GameState } from '../types/game'
+import { councilReport, townPerks, type AdviceAction } from '../game/systems/advisor'
+import { MIGRATION_SATISFACTION } from '../game/systems/economy'
+const props = defineProps<{ state: GameState; tick: number }>()
+const emit = defineEmits<{ navigate: [action: AdviceAction] }>()
+const report = computed(() => { void props.tick; return councilReport(props.state) })
+const measure = (value: number, key: string) => key === 'gold' ? gold(value) : key === 'satisfaction' ? t('ui.percent', { count: value }) : n(value)
+</script>
+<template>
+  <section class="council-sheet council-growth">
+    <div class="subheading"><h3><Landmark :size="18" /> {{ t('town.next') }}</h3><strong v-if="report.requirements.length" class="soft-tag">{{ t('stage.' + (state.stage + 1)) }}</strong></div>
+    <p v-if="!report.requirements.length">{{ t('town.max') }}</p>
+    <div v-else class="growth-grid">
+      <article v-for="goal in report.requirements" :key="goal.key" class="growth-metric" :class="{ met: goal.current >= goal.goal }">
+        <div><strong>{{ t('town.' + goal.key) }}</strong><span v-if="goal.current >= goal.goal"><Check :size="13" /> {{ t('town.met') }}</span><span v-else>{{ t('town.remaining', { count: measure(goal.goal - goal.current, goal.key) }) }}</span></div>
+        <progress :value="Math.min(goal.current, goal.goal)" :max="goal.goal" :aria-label="t('town.' + goal.key)" />
+        <small>{{ t('town.stageState', { current: measure(goal.current, goal.key), goal: measure(goal.goal, goal.key) }) }}</small>
+      </article>
+    </div>
+    <div v-if="report.requirements.length" class="council-unlocks">
+      <strong><Sprout :size="15" /> {{ t('town.unlocks') }}</strong>
+      <div class="button-row"><span v-for="def in report.unlocks" :key="def.id" class="soft-tag">{{ contentT(state.content, 'buildings', def.id, 'name') }}</span></div>
+      <p>{{ t('town.perk.' + townPerks[state.stage + 1]) }}</p>
+    </div>
+  </section>
+  <section class="council-sheet">
+    <div class="subheading"><h3><Home :size="18" /> {{ t('town.migration') }}</h3></div>
+    <p>{{ t('town.migrationRule', { goal: MIGRATION_SATISFACTION }) }}</p>
+    <dl class="migration-facts">
+      <div><dt>{{ t('town.freeHomes') }}</dt><dd>{{ report.housing }}</dd></div>
+      <div><dt>{{ t('town.freeJobs') }}</dt><dd>{{ report.jobs }} / {{ report.stats.jobs }}</dd></div>
+      <div><dt>{{ t('town.provisions') }}</dt><dd>{{ report.availableFood }} / {{ report.foodRequired }}</dd></div>
+      <div><dt>{{ t('town.expectedMood') }}</dt><dd>{{ report.satisfaction }}%</dd></div>
+    </dl>
+    <p class="migration-summary" :class="{ blocked: report.blocks.length }">{{ report.blocks.length ? t('town.blocked') : t('town.arrivals', { count: report.arrivals }) }}</p>
+    <ul v-if="report.blocks.length" class="migration-blocks"><li v-for="issue in report.blocks" :key="issue">{{ t('town.block.' + issue) }}</li></ul>
+  </section>
+  <section class="council-sheet">
+    <div class="subheading"><h3><Compass :size="18" /> {{ t('advisor.title') }}</h3></div>
+    <div v-if="report.advice.length" class="advisor-list">
+      <article v-for="advice in report.advice" :key="advice.text.key">
+        <p>{{ text(advice.text, state.content) }}</p>
+        <button class="button" @click="emit('navigate', advice.action)">{{ t('advisor.' + advice.action) }} <ChevronRight :size="14" /></button>
+      </article>
+    </div>
+    <p v-else>{{ t('advisor.clear') }}</p>
+  </section>
+</template>

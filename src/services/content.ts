@@ -55,6 +55,13 @@ export function validateContent(input: unknown): { data?: Content; issues: Messa
   const choice = shape({ text: string, reply: string, effects: optional(arrayOf(effect, 16)) })
   const objective = (value: unknown) => {
     if (!shape({ metric: among(metrics), count: range(1, 10000000), text: string, target: optional(isId) })(value)) return false
+    if (object(value) && value.guide !== undefined) {
+      const guide = value.guide
+      if (!object(guide)) return false
+      if (guide.kind === 'npc' || guide.kind === 'building') {
+        if (!reference(guide.kind === 'npc' ? 'npcs' : 'buildings')(guide.id)) return false
+      } else if (!['area', 'resource'].includes(String(guide.kind)) || !point(guide)) return false
+    }
     const { metric, target } = value as { metric: string; target?: string }
     if (!target) return true
     const category = { plant: 'crops', harvest: 'crops', build: 'buildings', upgrade: 'buildings', visit: 'npcs', trade: 'items', stock: 'items', gather: 'items' }[metric]
@@ -107,5 +114,3 @@ export function validateContent(input: unknown): { data?: Content; issues: Messa
   }
   return issues.length ? { issues } : { data, issues }
 }
-
-

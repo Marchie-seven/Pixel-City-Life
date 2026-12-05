@@ -3,6 +3,7 @@ import { label, msg, type DisplayText } from '../../types/localization'
 import { hash, noise } from '../world'
 import { climateWaters, seasonOf } from './calendar'
 import { cityStats, money, updateBag } from './economy'
+import { recordNotice } from './notices'
 
 const outcome = (ok: boolean, text: DisplayText): Outcome => ({ ok, text })
 export const metricKey = (metric: string, target?: string) => metric + (target ? ':' + target : '')
@@ -34,6 +35,7 @@ export function canApply(state: GameState, effects: Effect[]) {
   return state.gold + gold >= 0 && state.player.energy + energy >= 0 && Object.entries(assets).every(([id, change]) => (state.bag[id] ?? 0) + change >= 0)
 }
 export function applyEffects(state: GameState, effects: Effect[], duration = 2) {
+  const beforePopulation = state.population
   const items: Record<string, number> = {}
   let gold = 0
   for (const effect of effects) {
@@ -55,6 +57,7 @@ export function applyEffects(state: GameState, effects: Effect[], duration = 2) 
   }
   money(state, gold)
   updateBag(state, items)
+  if (state.population > beforePopulation) recordNotice(state, 'migration', { amount: state.population - beforePopulation })
 }
 export function dailyQuest(state: GameState) {
   const choices = state.content.quests.filter(q => q.type === 'daily' && meets(state, q.requires))
@@ -82,14 +85,31 @@ export function progress(state: GameState, quest: QuestDef, objective: Objective
   const k = metricKey(objective.metric, objective.target)
   return Math.max(0, (state.counters[k] ?? 0) - (state.quests[quest.id]?.start[k] ?? 0))
 }
-export function claim(state: GameState, id: string): Outcome {
+export function readyToSubmit(state: GameState, quest: QuestDef) {
+  return state.quests[quest.id]?.status === 'active' && quest.objectives.every(obj => progress(state, quest, obj) >= obj.count)
+}
+export function announceReadyQuests(state: GameState) {
+  for (const quest of state.content.quests) {
+    if (!readyToSubmit(state, quest)) continue
+    const key = 'ready:' + quest.id
+    if (state.counters[key] === state.quests[quest.id].day) continue
+    state.counters[key] = state.quests[quest.id].day
+    recordNotice(state, 'ready', { subject: quest.id })
+  }
+}
+export function claim(state: GameState, id: string, giver?: string): Outcome {
   const quest = state.content.quests.find(entry => entry.id === id)
-  if (!quest || state.quests[id]?.status !== 'active' || !quest.objectives.every(obj => progress(state, quest, obj) >= obj.count)) return outcome(false, msg('feedback.questObjectives'))
+  if (!quest || !readyToSubmit(state, quest)) return outcome(false, msg('feedback.questObjectives'))
+  if (quest.giver && quest.giver !== giver) return outcome(false, msg('quest.returnTo', { name: label('npcs', quest.giver, 'name') }))
   if (!canApply(state, quest.reward)) return outcome(false, msg('feedback.questSupplies'))
   state.quests[id].status = 'complete'
   state.reputation++
   applyEffects(state, quest.reward)
   startMainQuest(state)
+  if (state.trackedQuest === id) {
+    state.trackedQuest = state.content.quests.find(def => def.type === 'main' && state.quests[def.id]?.status === 'active')?.id ?? null
+  }
+  recordNotice(state, 'quest', { subject: id })
   return outcome(true, msg('feedback.questCompleted', { name: label('quests', quest.id, 'name') }))
 }
 export function dawnNarrative(state: GameState) {
@@ -97,6 +117,7 @@ export function dawnNarrative(state: GameState) {
   const daily = dailyQuest(state)
   if (daily) accept(state, daily.id)
   startMainQuest(state)
+  if (state.trackedQuest && state.quests[state.trackedQuest]?.status !== 'active') state.trackedQuest = null
   state.activeEvents = state.activeEvents.filter(event => event.expires > state.day)
   state.priceEffects = state.priceEffects.filter(effect => effect.expires > state.day)
   if (state.day < 2) return
@@ -108,6 +129,7 @@ export function dawnNarrative(state: GameState) {
   const selected = eligible.filter(event => noise(state.day, hash(event.id), seed) < event.chance)
     .sort((a, b) => noise(state.day, hash(a.id) + 33, seed) - noise(state.day, hash(b.id) + 33, seed))[0]
   if (selected) {
+    recordNotice(state, 'event', { subject: selected.id })
     state.activeEvents.push({ id: selected.id, day: state.day, expires: state.day + selected.duration })
     state.eventLog.push({ day: state.day, id: selected.id, text: selected.name })
     state.eventLog = state.eventLog.slice(-60)
@@ -126,4 +148,3 @@ export function selectEvent(state: GameState, id: string, index: number): Outcom
   state.eventLog.push({ day: state.day, id, text: option.reply })
   return outcome(true, label('events', id, 'choices.' + index + '.reply', option.reply))
 }
-

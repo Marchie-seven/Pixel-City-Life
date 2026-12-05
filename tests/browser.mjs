@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
+import { fieldTrip } from './field-trip.mjs'
 
 const external = process.env.PCL_URL
 const port = process.env.PCL_PORT ?? '5183'
@@ -121,12 +122,57 @@ try {
   await setLanguage('en-US')
   await expect(page.getByRole('heading', { name: 'Foxglove Valley' })).toBeVisible()
   await expect(page.locator('.world-canvas canvas')).toHaveAttribute('data-i18n-original', 'yes')
-  assert.deepEqual(await saved(page), checkpoint)
+  assert.deepEqual((await saved(page)).state, checkpoint.state)
   await expect(page.locator('.save-status')).toContainText('Autosave up to date')
   assert.equal(checkpoint.state.gold, 5000)
   await expect(button('Pause time')).toHaveAttribute('aria-pressed', 'true')
-  await page.screenshot({ path: 'test-results/valley-preview.png' })
+  await page.screenshot({ path: 'test-results/v0.1.2-day-en.png' })
   console.log('PASS · Chinese by default, live switches from all three requested entrances, localized HUD and main panels, unchanged canvas and save')
+
+  const clockMinute = async () => {
+    const [hour, minute, period] = (await page.locator('.map-time strong').innerText()).trim().split(/[:\s]+/)
+    return (Number(hour) % 12 + (period === 'PM' ? 12 : 0)) * 60 + Number(minute)
+  }
+  const measured = []
+  for (const [speed, name] of [[1, 'Normal speed'], [2, '2 times speed'], [4, '4 times speed']]) {
+    await button(name).click()
+    await expect(page.locator('.clock-state')).toContainText(speed + '×')
+    const before = await clockMinute()
+    await sleep(1500)
+    measured.push((await clockMinute()) - before)
+  }
+  assert.ok(measured[0] >= 3 && measured[1] > measured[0] && measured[2] > measured[1], JSON.stringify(measured))
+  await page.keyboard.press('Space')
+  await expect(page.locator('.clock-state')).toContainText('Time paused')
+  const stoppedAt = await clockMinute()
+  await page.locator('.belt-bag').click()
+  await expect(modal()).toHaveAttribute('aria-label', 'Backpack')
+  await close()
+  await sleep(900)
+  assert.equal(await clockMinute(), stoppedAt)
+  await button('Pause time').focus()
+  await page.keyboard.press('Space')
+  await expect(button('4 times speed')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(clockMinute).toBeGreaterThan(stoppedAt)
+  await button('Pause time').click()
+  console.log('PASS · real time advances at 1×, 2× and 4× (' + measured.join('/') + ' simulated minutes), pause and Space resume preserve speed')
+
+  const questPixel = () => page.locator('.minimap-card canvas').evaluate(canvas => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] === 237 && pixels[i + 1] === 184 && pixels[i + 2] === 110) return true
+    return false
+  })
+  await expect.poll(questPixel).toBe(true)
+  await button('Journal').click()
+  await button('Stop tracking', modal()).click()
+  await expect.poll(questPixel).toBe(false)
+  await button('Putting Down Roots', modal()).click()
+  await expect.poll(questPixel).toBe(true)
+  await button('Locate on map', modal()).click()
+  await expect(modal()).toHaveAttribute('aria-label', 'Valley Survey')
+  await expect(modal()).toContainText('Starter garden')
+  await close()
+  console.log('PASS · quest tracking, game target, minimap pixel marker, locate and untrack')
   const worldCanvas = page.locator('.world-canvas canvas')
   const atTile = async (x, y, player = { x: 63.5, y: 63.75 }) => {
     const frame = await worldCanvas.boundingBox()
@@ -182,7 +228,11 @@ try {
   const endDay = async () => {
     await button('Field guide').click()
     await button('End the day', modal()).click()
+    const sleepButton = button('Sleep until morning', modal())
+    await expect(sleepButton).toBeDisabled()
+    await modal().getByRole('button', { name: /^Resume / }).click()
     await button('Sleep until morning', modal()).click()
+    await button('Pause time').click()
   }
   await waterBeds()
   await endDay()
@@ -230,6 +280,9 @@ try {
   await setLanguage('en-US', modalLocale())
   await button('Accept quest', modal()).click()
   await toast('Counter Service')
+  await expect(modal()).toContainText('Trade 6 items')
+  await expect(modal()).toContainText('Rewards')
+  await expect(button('View quest progress', modal())).toBeVisible()
   await button('Browse the market', modal()).click()
   await expect(modal()).toHaveAttribute('aria-label', 'Valley Market')
   await setLanguage('zh-CN', modalLocale())
@@ -238,8 +291,22 @@ try {
   await setLanguage('en-US', modalLocale())
   await modal().getByRole('button', { name: 'sell', exact: true }).click()
   await modal().getByRole('searchbox').fill('Turnip')
+  await modal().getByLabel('Quantity').selectOption('5')
+  await modal().locator('.market-list article').filter({ has: page.getByText('Turnip', { exact: true }) }).getByRole('button').click()
+  await toast('Sold 5 × Turnip')
+  await modal().getByLabel('Quantity').selectOption('1')
   await modal().locator('.market-list article').filter({ has: page.getByText('Turnip', { exact: true }) }).getByRole('button').click()
   await toast('Sold 1 × Turnip')
+  await close()
+  await expect(page.locator('.quest-preview')).toContainText('Ready to turn in')
+  await page.keyboard.press('e')
+  await button('Turn in and claim reward', modal()).click()
+  await toast('Completed: Counter Service')
+  await expect(button('Turn in and claim reward', modal())).toHaveCount(0)
+  await close()
+  await button('Valley inbox').click()
+  await expect(modal()).toContainText('Completed Counter Service')
+  await expect(modal()).toContainText('moved into town')
   await close()
   await button('Open world map').click()
   await expect(modal().locator('canvas')).toBeVisible()
@@ -276,7 +343,7 @@ try {
   const download = page.waitForEvent('download')
   await button('Export current', modal()).click()
   const archive = JSON.parse(await readFile(await (await download).path(), 'utf8'))
-  assert.equal(archive.version, 1)
+  assert.equal(archive.version, 2)
   assert.equal(archive.state.content.buildings.find(b => b.id === 'cottage').description, cottage.description)
   assert.equal(archive.state.content.translations['zh-CN']['buildings.cottage.description'], customDescription)
   assert.equal(archive.state.locale, undefined)
@@ -287,9 +354,11 @@ try {
   await expect(page.locator('.save-status')).toContainText('Progress restored')
   await expect(button('Axe')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.map-time')).toContainText('DAY 03')
-  assert.equal((await saved(page)).state.bag.turnip, 8)
+  assert.equal((await saved(page)).state.bag.turnip, 3)
   await button('Saves').click()
   await modal().getByRole('button', { name: /02 Empty slot/ }).click()
+  await modal().getByLabel('Settlement name').press('Space')
+  await expect(modal().getByLabel('Settlement name')).toHaveValue(' ')
   await modal().getByLabel('Settlement name').fill('Alder Ferry')
   await modal().getByLabel('Map seed').fill('alder-ferry-browser')
   await button('New game', modal()).click()
@@ -334,9 +403,16 @@ try {
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 })
+  await button('Hide sidebar').click()
+  await expect(page.locator('.side-rail')).toBeHidden()
+  await button('Show sidebar').click()
+  await expect(page.locator('.side-rail')).toBeVisible()
   await button('Settings').click()
   await expect(modal().getByRole('heading', { name: 'Settings' })).toBeVisible()
   const fps = Number((await modal().getByText(/^[0-9]+ FPS$/).innerText()).split(' ')[0])
+  await modal().getByLabel('Ambient effects').selectOption('lite')
+  await expect(modal().getByLabel('Ambient effects')).toHaveValue('lite')
+  await modal().getByLabel('Ambient effects').selectOption('detailed')
   if (await page.evaluate(() => document.fullscreenEnabled)) {
     await button('Toggle fullscreen', modal()).click()
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
@@ -378,10 +454,18 @@ try {
     await legacy.reload()
     await expect(legacy.locator('html')).toHaveAttribute('lang', 'en-US')
     await expect(legacy.locator('.save-status')).toContainText('Progress restored')
-    assert.deepEqual((await saved(legacy, 2)).state, original.state)
+    await expect(legacy.locator('.tutorial-strip')).toHaveCount(0)
+    await button('Saves', legacy).click()
+    await button('Save current', legacy.getByRole('dialog')).click()
+    await expect.poll(async () => (await saved(legacy, 2)).version).toBe(2)
+    const migrated = (await saved(legacy, 2)).state
+    for (const key of Object.keys(original.state)) assert.deepEqual(migrated[key], original.state[key], 'legacy ' + key)
+    assert.equal(migrated.tutorial.status, 'skipped')
     await legacy.close()
     console.log('PASS · original v0.1.0 IndexedDB save and historical events survive switching and a reload with identical game state')
   }
+  await page.close()
+  await fieldTrip(browser, base, Number(process.env.PCL_SOAK_SECONDS ?? 0))
 } catch (error) {
   const firstContext = browser?.contexts()[0]
   if (firstContext?.pages()[0]) await firstContext.pages()[0].screenshot({ path: 'test-results/browser-failure.png' }).catch(() => {})
@@ -390,4 +474,3 @@ try {
   await browser?.close()
   server?.kill()
 }
-
