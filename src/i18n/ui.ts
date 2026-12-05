@@ -139,13 +139,13 @@ guide.walk|在河谷中移动。|Walk around the valley.
 guide.interactKeys|E / 鼠标点击|E / click
 guide.interact|与近处目标互动，或对某一格使用手中的工具。|Interact nearby or use the equipped tool on a tile.
 guide.toolKeys|T / 1–7|T / 1–7
-guide.tool|切换工具栏里的工具。|Equip a tool from the belt.
+guide.tool|打开工具轮盘，或用数字键直接选用工具。|Open the tool wheel or equip a tool with the number keys.
 guide.panelKeys|I / B / J / M|I / B / J / M
 guide.panel|打开背包、建造、日志或地图。|Backpack, construction, journal and map.
 guide.zoomKeys|鼠标滚轮|Mouse wheel
 guide.zoom|缩放地图。|Zoom the map.
 guide.menuKeys|空格 / Esc / F1|Space / Esc / F1
-guide.menu|暂停时间，或打开菜单、关闭面板。|Pause the clock or open the menu or close a panel.
+guide.menu|暂停时间、打开或关闭菜单，或打开游玩指南。|Pause the clock, open or close the menu, or view the field guide.
 guide.farming|开垦空地，播种后记得浇水。浇过水的作物会在清晨生长。用镰刀收割成熟作物，用斧头和镐采集材料。你可以回小屋休息，也可以到集市卖收成、买种子。|Till open earth, then plant and water seeds. A watered crop grows at dawn. Use the sickle on ripe crops, or equip the axe and pick to gather supplies. The original cottage offers a bed. The market buys your harvest and sells seasonal seeds.
 rest.endDay|结束今天|End the day
 rest.confirm|今天就到这里吗？|Turn in for the night?

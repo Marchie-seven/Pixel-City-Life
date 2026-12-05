@@ -69,6 +69,16 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
   plot.growth = 0
   return success(msg('feedback.harvested', { quantity: crop.yield, crop: label('crops', crop.id, 'name') }))
 }
+export function irrigateWells(state: GameState) {
+  for (const well of state.buildings.filter(b => b.kind === 'well' && b.condition > 0)) {
+    const radius = 3 + well.level
+    for (let y = well.y - radius; y <= well.y + radius; y++) for (let x = well.x - radius; x <= well.x + radius; x++) {
+      if (Math.abs(x - well.x) + Math.abs(y - well.y) > radius) continue
+      const plot = state.plots[key(x, y)]
+      if (plot?.crop) plot.watered = true
+    }
+  }
+}
 export function grow(state: GameState, tomorrow: number) {
   const ripe: Record<string, number> = {}
   for (const plot of Object.values(state.plots)) {

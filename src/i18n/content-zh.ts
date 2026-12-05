@@ -103,5 +103,20 @@ const events = [
 for (const [id, name, description, first, firstReply, second, secondReply] of events) {
   add('events', id, { name, description, 'choices.0.text': first, 'choices.0.reply': firstReply, 'choices.1.text': second, 'choices.1.reply': secondReply })
 }
+for (const [id, name, description] of [
+  ['well', '石井', '午夜作物生长前为附近田地浇水。'],
+  ['stone-house', '石屋', '可供六位居民居住的石砌住宅。'],
+  ['sawmill', '锯木厂', '工匠把木材加工成可交易、可用于建造的板材。'],
+  ['forge', '冶炼厂', '工匠消耗石材和木质燃料，产出锻造配件。'],
+  ['stone-road', '石板路', '为居民和运输提供快速、耐用的道路。'],
+  ['transport-depot', '运输站', '为运输工提供岗位，每级增加 220 件仓储容量。'],
+  ['trade-center', '贸易中心', '改善区域贸易报价，并增加商人岗位。'],
+  ['library', '图书馆', '每天产生科技点，并聘用教师和研究员。'],
+  ['windmill', '风车', '正常运转时每级最高降低 12 金币的每日运营成本。'],
+  ['fire-station', '消防站', '减轻事件对建筑造成的损伤，并提升公共服务水平。'],
+]) add('buildings', id, { name, description })
+add('items', 'lumber', { name: '板材', description: '研制高级建筑使用的加工木料。' })
+add('items', 'hardware', { name: '锻造配件', description: '消耗石材和燃料生产的耐用配件。' })
+
 export const chineseContent: Readonly<Record<string, string>> = chinese
 

@@ -6,6 +6,9 @@ import { MINUTE_MS } from '../game/systems/clock'
 
 import { worldTypes } from '../game/generation'
 import { activities, professions } from '../game/systems/residents'
+import { withLivingContent } from '../data/living-content'
+import { initialResearch, technology } from '../game/systems/research'
+import { settlements } from '../game/systems/region'
 
 export const SAVE_VERSION = 3
 export const SLOTS = [1, 2, 3] as const
@@ -37,7 +40,7 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(whole(state.day, 1, 1000000) && whole(state.minute, 0, 1439) && [0, 1, 2, 4].includes(Number(state.speed)) && typeof state.speed === 'number' && ['Clear', 'Cloudy', 'Rain', 'Snow'].includes(String(state.weather)), 'calendar')
   const validated = validateContent(state.content)
   invariant(validated.data, validated.issues[0] ?? 'content')
-  const content = validated.data
+  const content = state.research === undefined ? withLivingContent(validated.data) : validated.data
   const itemIds = new Set(content.items.map(item => item.id))
   const cropIds = new Set(content.crops.map(crop => crop.id))
   const buildingDefs = new Map(content.buildings.map(building => [building.id, building]))
@@ -87,7 +90,7 @@ export function decodeSave(input: unknown): SavedGame {
   const notices = experience.notices
   invariant(Array.isArray(notices) && notices.length <= 72 && notices.every(notice => object(notice)
     && whole(notice.day, 1) && whole(notice.minute, 0, 1439)
-    && ['migration', 'stage', 'quest', 'ready', 'ripe', 'supplies', 'finance', 'event'].includes(String(notice.kind))
+    && ['migration', 'stage', 'quest', 'ready', 'ripe', 'supplies', 'finance', 'event', 'research', 'appointment', 'regional'].includes(String(notice.kind))
     && (notice.subject === undefined || typeof notice.subject === 'string' && notice.subject.length <= 48)
     && (notice.amount === undefined || whole(notice.amount))), 'notices')
   const map = version < 3 ? { worldVersion: 1, worldType: 'valley', pins: [] } : state
@@ -103,7 +106,19 @@ export function decodeSave(input: unknown): SavedGame {
     && activities.some(activity => activity === person.activity) && finite(person.hunger, 0, 100)
     && finite(person.fatigue, 0, 100) && finite(person.satisfaction, 0, 100) && resourceMap(person.cargo)
     && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop)), 'residents')
-  return { version: SAVE_VERSION, state: { ...state, ...experience, residents, marketStock, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+  const research = state.research ?? initialResearch()
+  invariant(object(research) && whole(research.points, 0, 10000) && Array.isArray(research.unlocked) && Array.isArray(research.queue) && research.queue.length <= 3
+    && [...research.unlocked, ...research.queue].every(id => !!technology(id))
+    && new Set([...research.unlocked, ...research.queue]).size === research.unlocked.length + research.queue.length
+    && whole(research.elapsed, 0, Math.max(0, (technology(research.queue[0])?.minutes ?? 1) - 1)), 'research')
+  const rank = state.rank ?? 0, region = state.region ?? {}
+  invariant(whole(rank, 0, 5), 'research')
+  invariant(object(region) && Object.entries(region).every(([id, data]) => settlements.some(town => town.id === id)
+    && object(data) && whole(data.relation, 0, 100) && whole(data.shipments, 0, 1000000)
+    && whole(data.day, 1, Number(state.day)) && whole(data.received, 0, 35) && whole(data.sent, 0, 35)
+    && whole(data.aid, 0, Number(state.day)) && whole(data.festival, 0, Number(state.day)) && whole(data.study, 0, Number(state.day))
+    && (data.contract === undefined || object(data.contract) && whole(data.contract.period, 0, Math.floor((Number(state.day) - 1) / 5)) && typeof data.contract.delivered === 'boolean')), 'regional')
+  return { version: SAVE_VERSION, state: { ...state, ...experience, content, residents, marketStock, research, rank, region, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
 }
 
 export function encodeSave(state: GameState): SavedGame {

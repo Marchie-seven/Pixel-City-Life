@@ -3,6 +3,9 @@ import { label, msg } from '../../types/localization'
 
 export function noticeText(notice: TownNotice) {
   const { kind, subject, amount } = notice
+  if (kind === 'research') return msg('living.researchDone', { name: msg('living.tech.' + subject) })
+  if (kind === 'appointment') return msg('living.rankSuccess', { name: msg('living.rank.' + subject) })
+  if (kind === 'regional') return msg(amount === 1 ? 'living.marketFestivalNotice' : amount === 2 ? 'living.contractNotice' : 'living.regionNotice', { name: msg('living.town.' + subject) })
   if (kind === 'stage') return msg('notice.stage', { stage: msg('stage.' + amount) })
   if (kind === 'event' && subject) return msg('notice.event', { name: label('events', subject, 'name', undefined) })
   if ((kind === 'quest' || kind === 'ready') && subject) return msg('notice.' + kind, { name: label('quests', subject, 'name') })

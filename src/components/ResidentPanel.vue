@@ -10,6 +10,7 @@ const state = computed(() => { void props.tick; return props.valley.state })
 const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
 const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
 const resident = computed(() => state.value.residents[selected.value])
+const home = computed(() => props.valley.residents.home(selected.value))
 const role = ref<Profession | ''>('')
 const siteId = ref('')
 const sites = computed(() => role.value ? jobSites(state.value, role.value) : [])
@@ -35,7 +36,7 @@ function assign() { emit('action', props.valley.residents.assign(selected.value,
             {{ t('living.' + metric) }} <meter :value="resident[metric]" min="0" max="100" /> {{ n(Math.round(resident[metric])) }}%
           </label>
         </div>
-        <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} · {{ t('living.shift', { start: gameClock(480), end: gameClock(1050) }) }}</p>
+        <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} <span v-if="home"> · {{ t('living.homeAddress', { x: Math.floor(home.x), y: Math.floor(home.y) }) }}</span> · {{ t('living.shift', { start: gameClock(480), end: gameClock(1050) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">
           <option value="">{{ t('living.unassignedRole') }}</option>

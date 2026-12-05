@@ -1,3 +1,4 @@
+import { addResearch } from './research'
 import type { Effect, GameState, Metric, Objective, Outcome, QuestDef, Requirement } from '../../types/game'
 import { label, msg, type DisplayText } from '../../types/localization'
 import { hash, noise } from '../world'
@@ -51,7 +52,8 @@ export function applyEffects(state: GameState, effects: Effect[], duration = 2) 
     if (effect.harvest) for (const plot of Object.values(state.plots)) if (plot.watered && plot.crop) plot.growth += effect.harvest
     if (effect.condition) {
       const building = effect.condition < 0 ? state.buildings.find(b => b.condition > 40) : state.buildings.find(b => b.condition < 100)
-      if (building) building.condition = Math.max(20, Math.min(100, building.condition + effect.condition))
+      const protectedTown = effect.condition < 0 && state.buildings.some(b => b.kind === 'fire-station' && b.condition > 0)
+      if (building) building.condition = Math.max(20, Math.min(100, building.condition + (protectedTown ? Math.ceil(effect.condition / 2) : effect.condition)))
     }
     if (effect.price) state.priceEffects.push({ multiplier: effect.price, expires: state.day + duration })
   }
@@ -104,6 +106,7 @@ export function claim(state: GameState, id: string, giver?: string): Outcome {
   if (!canApply(state, quest.reward)) return outcome(false, msg('feedback.questSupplies'))
   state.quests[id].status = 'complete'
   state.reputation++
+  if (quest.type === 'main') addResearch(state, 3)
   applyEffects(state, quest.reward)
   startMainQuest(state)
   if (state.trackedQuest === id) {

@@ -1,5 +1,5 @@
 import type { GameState, Point } from '../types/game'
-import { getTile, inBounds, isBlocked, MAP_SIZE, type World } from './world'
+import { buildingAt, getTile, inBounds, isBlocked, MAP_SIZE, type World } from './world'
 
 const neighbors = [[0, -1], [-1, 0], [1, 0], [0, 1]]
 const center = (index: number): Point => ({ x: index % MAP_SIZE + .5, y: Math.floor(index / MAP_SIZE) + .5 })
@@ -74,7 +74,9 @@ export class Navigation {
         const nx = x + dx, ny = y + dy
         if (isBlocked(world, state, nx, ny)) continue
         const next = ny * MAP_SIZE + nx, tile = getTile(world, nx, ny)
-        const score = cost + (tile === 'road' || tile === 'bridge' ? 1 : 2)
+        const built = buildingAt(state, nx, ny)
+        const onRoad = tile === 'road' || tile === 'bridge' || built && state.content.buildings.some(def => def.id === built.kind && def.art === 'road')
+        const score = cost + (onRoad ? 1 : 2)
         if (visited[next] === run && costs[next] <= score) continue
         visited[next] = run
         costs[next] = score

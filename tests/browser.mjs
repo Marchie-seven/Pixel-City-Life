@@ -459,10 +459,16 @@ try {
     await button('Save current', legacy.getByRole('dialog')).click()
     await expect.poll(async () => (await saved(legacy, 2)).version).toBe(3)
     const migrated = (await saved(legacy, 2)).state
-    for (const key of Object.keys(original.state)) assert.deepEqual(migrated[key], original.state[key], 'legacy ' + key)
+    for (const key of Object.keys(original.state).filter(key => key !== 'content')) assert.deepEqual(migrated[key], original.state[key], 'legacy ' + key)
+    for (const [category, entries] of Object.entries(original.state.content)) {
+      if (Array.isArray(entries)) for (const entry of entries) assert.deepEqual(migrated.content[category].find(value => value.id === entry.id), entry, 'legacy ' + category + ' ' + entry.id)
+      else assert.deepEqual(migrated.content[category], entries, 'legacy ' + category)
+    }
+    assert.equal(migrated.worldVersion, 1)
+    assert.ok(migrated.content.buildings.some(def => def.id === 'well'))
     assert.equal(migrated.tutorial.status, 'skipped')
     await legacy.close()
-    console.log('PASS · original v0.1.0 IndexedDB save and historical events survive switching and a reload with identical game state')
+    console.log('PASS · original v0.1.0 IndexedDB save and historical events survive switching and reload with their original progress and G1 geography')
   }
   await page.close()
   await fieldTrip(browser, base, Number(process.env.PCL_SOAK_SECONDS ?? 0))

@@ -5,7 +5,7 @@ import { gameClock, t, text } from '../i18n'
 import { label, msg } from '../types/localization'
 import { noticeText } from '../game/systems/noticeText'
 defineProps<{ state: GameState; tick: number }>()
-const icons = { stage: Star, quest: Check, ready: Check, migration: Home, ripe: Sprout, supplies: Package, finance: Coins, event: CloudRain }
+const icons = { stage: Star, quest: Check, ready: Check, migration: Home, ripe: Sprout, supplies: Package, finance: Coins, event: CloudRain, research: Sprout, appointment: Star, regional: Package }
 </script>
 <template>
   <div v-if="!state.notices.length" class="empty-box">{{ t('notice.empty') }}</div>
@@ -15,8 +15,8 @@ const icons = { stage: Star, quest: Check, ready: Check, migration: Home, ripe: 
       <div>
         <strong>{{ text(noticeText(notice), state.content) }}</strong>
         <small>{{ t('ui.day', { day: notice.day }) }} · {{ gameClock(notice.minute) }}</small>
-        <p v-if="notice.kind === 'stage' && state.content.buildings.some(def => def.stage === notice.amount)">
-          {{ text(msg('notice.unlocks', { names: state.content.buildings.filter(def => def.stage === notice.amount).map(def => label('buildings', def.id, 'name')) }), state.content) }}
+        <p v-if="notice.kind === 'stage' && state.content.buildings.some(def => def.stage === notice.amount && (!def.technology || state.research.unlocked.includes(def.technology)))">
+          {{ text(msg('notice.unlocks', { names: state.content.buildings.filter(def => def.stage === notice.amount && (!def.technology || state.research.unlocked.includes(def.technology))).map(def => label('buildings', def.id, 'name')) }), state.content) }}
         </p>
       </div>
     </li>

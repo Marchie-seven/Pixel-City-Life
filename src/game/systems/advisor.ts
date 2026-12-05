@@ -30,6 +30,6 @@ export function councilReport(state: GameState) {
   }), action: 'help' })
   if (next && stats.operating < next.buildings && blocks.length === 0) advice.push({ text: msg('advisor.buildings', { count: next.buildings - stats.operating }), action: 'build' })
   if (next && !advice.length && state.population < next.population) advice.push({ text: msg('advisor.wait', { count: arrivals }), action: 'help' })
-  const unlocks = state.content.buildings.filter(def => def.stage === state.stage + 1)
+  const unlocks = state.content.buildings.filter(def => def.stage === state.stage + 1 && (!def.technology || state.research.unlocked.includes(def.technology)))
   return { forecast, stats, housing, jobs, satisfaction, arrivals, foodRequired, availableFood, blocks, advice, requirements, unlocks }
 }

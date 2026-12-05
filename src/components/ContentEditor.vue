@@ -33,7 +33,7 @@ const parsed = computed(() => jsonObject(json.value))
 const translated = computed(() => jsonObject(translationJson.value))
 const selectedBuilding = computed(() => {
   const b = draft.value.buildings.find(b => b.id === selected.value)
-  return category.value === 'buildings' && b ? buildingSprite(b.art, b.width, b.height).toDataURL() : ''
+  return category.value === 'buildings' && b ? buildingSprite(b.art, b.width, b.height, 1, b.id).toDataURL() : ''
 })
 function loadTranslations() {
   const fields = textFields(category.value, selectedRow.value)

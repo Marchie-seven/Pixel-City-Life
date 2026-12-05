@@ -11,7 +11,7 @@ import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
 import { getTile, key, MAP_SIZE, noise, propAt, TILE_SIZE, type Prop } from '../world'
 
-export interface Mode { tool: Tool; building: string; manage: boolean; zoom: number; suspended: boolean; quality: Quality }
+export interface Mode { tool: Tool; building: string; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; quality: Quality }
 export interface SceneHooks {
   valley: Valley
   mode: () => Mode
@@ -88,7 +88,7 @@ export class ValleyScene extends Phaser.Scene {
     const { valley } = this.hooks
     const input = mode.suspended || mode.building || mode.manage ? { x: 0, y: 0 } : this.hooks.input()
     valley.move(input.x, input.y, delta)
-    if (!mode.suspended) valley.tick(delta)
+    if (!mode.suspended || mode.livePanel) valley.tick(delta)
     const player = valley.state.player
     this.player.setPosition(Math.round(player.x * TILE_SIZE), Math.round(player.y * TILE_SIZE))
       .setTexture(this.actorTexture(player.direction, valley.moving ? Math.floor(time / 108) % 4 : time % 4200 < 115 ? 4 : 0, '#748f91', true))
@@ -183,7 +183,7 @@ export class ValleyScene extends Phaser.Scene {
     for (const b of state.buildings) {
       const def = findBuilding(state, b.kind)
       if (!def || b.x + def.width < fromX || b.y + def.height < fromY || b.x > toX || b.y > toY) continue
-      const texture = this.texture('building-' + def.art + '-' + def.width + '-' + def.height + '-' + b.level, () => buildingSprite(def.art, def.width, def.height, b.level))
+      const texture = this.texture('building-' + def.id + '-' + def.art + '-' + def.width + '-' + def.height + '-' + b.level, () => buildingSprite(def.art, def.width, def.height, b.level, def.id))
       const y = (b.y + def.height) * TILE_SIZE
       const isPath = def.art === 'road'
       place('b-' + b.uid, texture, (b.x + def.width / 2) * TILE_SIZE, y - (isPath ? 0 : 1), def.walkable ? -20 : y, isPath ? .77 : .94)
@@ -263,7 +263,7 @@ export class ValleyScene extends Phaser.Scene {
     this.cursor.fillStyle(color, .21).fillRect(x * 16, y * 16, w * 16, h * 16)
     this.cursor.lineStyle(1, color, .95).strokeRect(x * 16, y * 16, w * 16, h * 16)
     if (def) {
-      const sprite = this.texture('ghost-' + def.id, () => buildingSprite(def.art, def.width, def.height))
+      const sprite = this.texture('ghost-' + def.id, () => buildingSprite(def.art, def.width, def.height, 1, def.id))
       this.ghost ??= this.add.image(0, 0, sprite).setOrigin(.5, .94).setDepth(11002)
       this.ghost.setTexture(sprite).setVisible(true).setPosition((x + w / 2) * 16, (y + h) * 16 - 1).setAlpha(.56)
     }

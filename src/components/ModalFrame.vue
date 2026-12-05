@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { X } from 'lucide-vue-next'
 import { t } from '../i18n'
 import LocalePicker from './LocalePicker.vue'
-const props = defineProps<{ title: string; label?: string; wide?: boolean }>()
+const props = defineProps<{ title: string; label?: string; wide?: boolean; fullMap?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const frame = ref<HTMLElement>()
 let before: HTMLElement | null
@@ -26,7 +26,7 @@ onUnmounted(() => { document.removeEventListener('keydown', keydown, true); befo
 <template>
   <Teleport to="body">
     <div class="modal-backdrop" @pointerdown.self="emit('close')">
-      <section ref="frame" role="dialog" aria-modal="true" :aria-label="props.title" tabindex="-1" class="modal-panel" :class="{ wide }">
+      <section ref="frame" role="dialog" aria-modal="true" :aria-label="props.title" tabindex="-1" class="modal-panel" :class="{ wide, 'full-map-panel': fullMap }">
         <header class="modal-header">
           <div><div v-if="label" class="eyebrow">{{ label }}</div><h2>{{ title }}</h2></div>
           <div class="modal-actions">

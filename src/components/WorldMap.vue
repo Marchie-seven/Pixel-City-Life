@@ -7,7 +7,7 @@ import { chartTerrain, drawStructures, glyph, layers, mapInk, SCALE, type Layer 
 import { contentT, t, text } from '../i18n'
 import { key, MAP_SIZE, REGIONS, region, START } from '../game/world'
 import { villagePoint } from '../game/generation'
-const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[] }>()
+const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[]; focusQuest?: boolean }>()
 const emit = defineEmits<{ change: [] }>()
 const canvas = ref<HTMLCanvasElement>()
 const zoom = ref(1), pan = ref<Point>({ x: 64, y: 64 })
@@ -116,7 +116,12 @@ function up(e: PointerEvent) {
     emit('change'); draw()
   } else navigate(point)
 }
-onMounted(draw)
+onMounted(() => {
+  const target = props.focusQuest ? visiblePlaces.value.find(p => p.layer === 'quests') : undefined
+  if (target) locate(target)
+  else if (props.valley.destination) { zoom.value = 2; center(props.valley.destination.point); draw() }
+  else draw()
+})
 watch(() => [visiblePlaces.value, zoom.value, pan.value, fog.value], draw, { flush: 'post' })
 </script>
 <template>

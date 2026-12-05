@@ -117,11 +117,47 @@ const moss: Roof = ['#375b4e', '#487566', '#5f8a73', '#78a187']
 const slate: Roof = ['#465667', '#596f86', '#70869a', '#879bae']
 const gold: Roof = ['#6f563e', '#997747', '#b99556', '#ceaa6b']
 
-export function buildingSprite(art: BuildingArt, width: number, height: number, level = 1) {
+export function buildingSprite(art: BuildingArt, width: number, height: number, level = 1, kind = '') {
   const w = Math.max(18, width * 16 + 10), h = Math.max(19, height * 16 + 15)
   const node = canvas(w, h)
   const g = node.getContext('2d')!
   const left = 5, right = w - 5, center = Math.floor(w / 2), ground = h - 3
+  if (kind === 'stone-road') {
+    rect(g, '#625b50', 4, 4, 17, 17)
+    for (let row = 0; row < 4; row++) for (let column = 0; column < 4; column++) {
+      const x = 5 + column * 4, y = 5 + row * 4
+      rect(g, row % 2 === column % 2 ? '#aca394' : '#9a9586', x, y, 3, 3)
+      rect(g, '#c4baa1', x, y, 3, 1)
+    }
+    return node
+  }
+  if (kind === 'well') {
+    oval(g, '#304f3d55', 3, ground - 10, 20, 10)
+    oval(g, '#706d61', 4, ground - 14, 18, 11)
+    oval(g, '#b0a891', 5, ground - 16, 16, 11)
+    oval(g, '#47727b', 8, ground - 14, 10, 6)
+    rect(g, '#715747', 6, ground - 23, 2, 15); rect(g, '#715747', 18, ground - 23, 2, 15)
+    poly(g, '#5b5646', [[3, ground - 21], [10, ground - 28], [18, ground - 28], [23, ground - 21]])
+    rect(g, '#b18b5c', 6, ground - 23, 14, 2)
+    rect(g, '#e3b77c', 10, ground - 27, 8, 1)
+    return node
+  }
+  if (kind === 'windmill') {
+    const y = 17
+    oval(g, '#3c524744', 5, ground - 7, w - 7, 9)
+    poly(g, '#746859', [[center - 5, y], [center + 6, y], [center + 11, ground], [center - 10, ground]])
+    poly(g, '#dfce9e', [[center - 4, y + 1], [center + 4, y + 1], [center + 7, ground - 1], [center - 9, ground - 1]])
+    rect(g, '#685448', center - 3, ground - 9, 6, 8)
+    roof(g, center - 9, center + 10, 4, y + 2, moss)
+    for (let i = 1; i <= 14; i++) {
+      rect(g, '#6d5b50', center + i, y - i, 2, 3); rect(g, '#e3d7b4', center + i, y - i - 2, 3, 2)
+      rect(g, '#6d5b50', center - i, y + i, 2, 3); rect(g, '#e3d7b4', center - i - 2, y + i + 1, 3, 2)
+      rect(g, '#6d5b50', center - i, y - i, 2, 2); rect(g, '#f0e2bc', center - i - 2, y - i + 1, 3, 2)
+      rect(g, '#6d5b50', center + i, y + i, 2, 2); rect(g, '#f0e2bc', center + i + 1, y + i - 2, 3, 2)
+    }
+    rect(g, '#493e33', center - 2, y - 2, 5, 5)
+    return node
+  }
   if (art === 'road') {
     rect(g, '#c3a575', 4, 4, 17, 17)
     rect(g, '#d4b981', 5, 5, 15, 15)
@@ -166,10 +202,10 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     return node
   }
 
-  const palette = art === 'market' ? moss : art === 'workshop' || art === 'warehouse' ? gold : ['apartment', 'clinic', 'hall'].includes(art) ? slate : brick
+  const palette = kind === 'stone-house' ? slate : kind === 'fire-station' ? brick : kind === 'library' ? moss : art === 'market' ? moss : art === 'workshop' || art === 'warehouse' ? gold : ['apartment', 'clinic', 'hall'].includes(art) ? slate : brick
   const [, shade, mid, light] = palette
   const bodyTop = art === 'apartment' ? 18 : h - (art === 'market' ? 24 : 26)
-  const wall = art === 'clinic' || art === 'hall' ? '#e0d7b8' : art === 'workshop' ? '#c9a97c' : '#e1c399'
+  const wall = kind === 'stone-house' ? '#b8b5a3' : art === 'clinic' || art === 'hall' ? '#e0d7b8' : art === 'workshop' ? '#c9a97c' : '#e1c399'
   const wallShadow = art === 'warehouse' ? '#9f8058' : '#aa8769'
   poly(g, '#354f3d48', [[left + 1, ground - 10], [right, ground - 10], [w - 1, ground - 4], [w - 1, ground + 1], [left + 2, ground + 1], [left - 1, ground - 3]])
   oval(g, '#3f564957', left - 2, ground - 8, right - left + 9, 12)
@@ -237,6 +273,11 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     poly(g, level === 2 ? '#e2b476' : '#c98b8b', [[right - 5, bodyTop - 10], [right + 2, bodyTop - 8], [right - 5, bodyTop - 5]])
   }
   if (art === 'workshop') rect(g, light, left + 4, ground - 5, 4, 3)
+  if (kind === 'sawmill') {
+    for (let n = 0; n < 4; n++) { rect(g, '#846341', right - 18, ground - 7 + n * 2, 15, 2); rect(g, '#d0ad71', right - 17, ground - 7 + n * 2, 12, 1) }
+  } else if (kind === 'forge') {
+    rect(g, '#5a5052', left + 2, ground - 9, 11, 8); rect(g, '#bf5643', left + 4, ground - 8, 7, 5); rect(g, '#efb462', left + 6, ground - 6, 3, 2)
+  }
   buildingDetails(g, art, left, right, center, ground, bodyTop, level)
   return node
 }

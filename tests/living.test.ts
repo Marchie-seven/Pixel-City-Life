@@ -32,6 +32,17 @@ describe('versioned world generation', () => {
     expect([...samples[2].props.values()].filter(v => v.kind === 'rock').length).toBeGreaterThan(450)
   })
 
+  it('keeps the public village and a trail reachable across seed samples', () => {
+    for (const type of worldTypes) for (let index = 0; index < 6; index++) {
+      const seed = 'roundtrip-' + index + '-' + type
+      const valley = new Valley(createState(undefined, seed, undefined, 2, type))
+      const origin = valley.state.player
+      expect(valley.navigation.route(origin, villagePoint(seed, 2, { x: 53, y: 63 }), 1).length).toBeGreaterThan(0)
+      expect(valley.navigation.route(origin, villagePoint(seed, 2, { x: 60, y: 66 })).length).toBeGreaterThan(0)
+      expect(valley.navigation.route(origin, villagePoint(seed, 2, { x: 71, y: 62 })).length).toBeGreaterThan(0)
+    }
+  })
+
   it('pins legacy saves to their original geography and isolates new saves', () => {
     const old = encodeSave(createState('Legacy', 'foxglove-1978'))
     const { worldVersion: _version, worldType: _type, pins: _pins, ...legacy } = old.state

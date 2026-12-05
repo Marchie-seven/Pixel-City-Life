@@ -29,7 +29,7 @@ export function money(state: GameState, delta: number) {
   else state.dayExpenses -= applied
 }
 export function cityStats(state: GameState) {
-  let housing = 0, jobs = 0, amenities = 0, operating = 0, upkeep = 0, revenue = 0
+  let housing = 0, jobs = 0, amenities = 0, operating = 0, upkeep = 0, revenue = 0, power = 0
   for (const building of state.buildings) {
     const def = findBuilding(state, building.kind)
     if (!def) continue
@@ -38,10 +38,11 @@ export function cityStats(state: GameState) {
     amenities += def.amenity * building.level * building.condition / 100
     if (def.art !== 'road') operating++
     upkeep += def.upkeep * building.level
+    if (building.kind === 'windmill') power += Math.floor(12 * building.level * building.condition / 100)
     revenue += def.revenue * building.level * building.condition / 100
   }
   const employed = Math.min(state.population, jobs)
-  return { housing, jobs, amenities, operating, upkeep, revenue: Math.round(revenue), employed, employment: state.population ? Math.round(employed / state.population * 100) : 0 }
+  return { housing, jobs, amenities, operating, upkeep: Math.max(0, upkeep - power), revenue: Math.round(revenue), employed, employment: state.population ? Math.round(employed / state.population * 100) : 0 }
 }
 export function storage(state: GameState) {
   return 280 + state.buildings.filter(b => findBuilding(state, b.kind)?.art === 'warehouse').reduce((sum, b) => sum + b.level * 220, 0)
@@ -137,6 +138,8 @@ export function forecastTown(state: GameState) {
   for (const building of state.buildings) {
     const def = findBuilding(state, building.kind)
     if (!def || building.condition <= 0) continue
+    const staffedIndustry = building.kind === 'sawmill' || building.kind === 'forge' || Object.values(state.residents).some(person => person.workplace === building.uid && person.profession === 'artisan')
+    if (staffedIndustry) { sales += def.revenue * building.level * building.condition / 100; continue }
     const input = Object.fromEntries(Object.entries(def.input).map(([id, count]) => [id, count * building.level]))
     if (!hasResources(inventory.bag, input)) { idle++; continue }
     const output = Object.fromEntries(Object.entries(def.output).map(([id, count]) => [id, Math.floor(count * building.level * building.condition / 100)]))

@@ -1,3 +1,4 @@
+import { Navigation } from './pathfinding'
 import type { Building, GameState, Point, Tile } from '../types/game'
 
 export const MAP_SIZE = 128
@@ -144,29 +145,5 @@ export function safePosition(world: World, state: GameState, point: Point): Poin
   return { ...START }
 }
 export function nearbyPath(world: World, state: GameState, start: Point, end: Point): Point[] {
-  const goal = safePosition(world, state, end)
-  const beginning = safePosition(world, state, start)
-  const queue = [{ x: Math.floor(beginning.x), y: Math.floor(beginning.y) }]
-  const endKey = key(Math.floor(goal.x), Math.floor(goal.y))
-  const origin = key(queue[0].x, queue[0].y)
-  const parent = new Map<string, Point | null>([[origin, null]])
-  for (let index = 0; index < queue.length; index++) {
-    const here = queue[index]
-    if (key(here.x, here.y) === endKey) {
-      const path = [here]
-      let previous = parent.get(endKey)
-      while (previous) { path.push(previous); previous = parent.get(key(previous.x, previous.y)) }
-      return path.reverse().map(point => ({ x: point.x + .5, y: point.y + .5 }))
-    }
-    for (const direction of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) {
-      const next = { x: here.x + direction.x, y: here.y + direction.y }
-      const k = key(next.x, next.y)
-      if (parent.has(k) || isBlocked(world, state, next.x, next.y)) continue
-      parent.set(k, here)
-      queue.push(next)
-    }
-  }
-  return [beginning]
+  return new Navigation(world, state).route(start, end, 3)
 }
-
-

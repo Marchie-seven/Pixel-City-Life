@@ -15,9 +15,10 @@ async function readCurrent(page) {
   }))
 }
 
-export async function fieldTrip(browser, base, soakSeconds = 0) {
+export async function fieldTrip(browser, base, soakSeconds = 0, generated = false) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   const failures = []
+  let dx = 0, dy = 0
   page.on('pageerror', error => failures.push(error.message))
   const button = (name, area = page) => area.getByRole('button', { name, exact: true })
   const panel = page.getByRole('dialog')
@@ -35,8 +36,8 @@ export async function fieldTrip(browser, base, soakSeconds = 0) {
     const box = await world.boundingBox()
     const scale = Math.min(2.35, Math.max(1.25, box.width / 430))
     await page.mouse.click(
-      box.x + box.width / 2 + ((x + .5) * 16 - Math.round(player.x * 16)) * scale,
-      box.y + box.height / 2 + ((y + .5) * 16 - Math.round(player.y * 16)) * scale,
+      box.x + box.width / 2 + ((x + dx + .5) * 16 - Math.round(player.x * 16)) * scale,
+      box.y + box.height / 2 + ((y + dy + .5) * 16 - Math.round(player.y * 16)) * scale,
     )
   }
   const save = async () => {
@@ -67,6 +68,20 @@ export async function fieldTrip(browser, base, soakSeconds = 0) {
     await world.waitFor()
     await page.locator('.header-actions .locale-picker select').selectOption('en-US')
     await stop()
+    if (generated) {
+      await button('Saves').click()
+      await page.locator('.slot-row').nth(1).click()
+      const form = page.locator('.new-game')
+      await form.locator('input').nth(1).fill('foxglove-1978')
+      await form.locator('select').selectOption('valley')
+      await button('New game', form).click()
+      await expect(panel).toHaveCount(0)
+      await stop()
+      const start = (await save()).state
+      assert.equal(start.worldVersion, 2)
+      dx = Math.floor(start.player.x) - 63
+      dy = Math.floor(start.player.y) - 63
+    }
     await stage('Take a walk')
     await hold('d', () => expect(page.locator('.interaction-hint')).toContainText('Nora Reed'))
     await stage('Meet a neighbour')
@@ -76,7 +91,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0) {
     await expect(panel.getByText('Counter Service')).toHaveCount(0)
     await close()
     await stage('Gather materials')
-    await hold('a', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0])).toBeLessThan(64))
+    await hold('a', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0])).toBeLessThan(64 + dx))
     const { state: before } = await save()
     const position = before.player
     await page.keyboard.press('7')
@@ -104,9 +119,15 @@ export async function fieldTrip(browser, base, soakSeconds = 0) {
     await toast('Harvested 3')
     await stage('Sell a good')
     await page.keyboard.press('1')
-    await hold('d', () => expect(page.locator('.interaction-hint')).toContainText('Nora Reed'))
-    await page.keyboard.press('e')
-    await button('Browse the market', panel).click()
+    if (generated) {
+      await hold('d', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0])).toBeGreaterThanOrEqual(66 + dx))
+      await hold('w', () => expect(page.locator('.interaction-hint')).toContainText('Market Stall'))
+      await page.keyboard.press('e')
+    } else {
+      await hold('d', () => expect(page.locator('.interaction-hint')).toContainText('Nora Reed'))
+      await page.keyboard.press('e')
+      await button('Browse the market', panel).click()
+    }
     await button('sell', panel).click()
     await panel.locator('.market-list article').filter({ has: page.getByText('Turnip', { exact: true }) }).getByRole('button').click()
     await toast('Sold 1 × Turnip')
@@ -118,7 +139,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0) {
     await expect(panel).toContainText('Projected satisfaction')
     await expect(panel).toContainText('Town adviser')
     await expect(panel).toContainText('Add 1 qualifying buildings')
-    await page.screenshot({ path: 'test-results/v0.1.2-council-en.png' })
+    await page.screenshot({ path: generated ? 'test-results/v020-tutorial-council.png' : 'test-results/v0.1.2-council-en.png' })
     await panel.getByRole('button', { name: 'Open blueprints' }).first().click()
     await panel.getByRole('button', { name: /^Pocket Park/ }).click()
     await atTile(64, 64, nearMarket.player)
@@ -135,6 +156,10 @@ export async function fieldTrip(browser, base, soakSeconds = 0) {
     await expect(panel).toContainText('New blueprints')
     await expect(panel).toContainText('plots of Turnip are ripe')
     await close()
+    if (generated) {
+      console.log('PASS · complete 10-step tutorial in a procedurally generated G2 world')
+      return
+    }
     console.log('PASS · complete 10-step tutorial by keyboard and map interaction, decline, harvesting, actual sale, advisor action, promotion and notices')
 
     await button('Settings').click()

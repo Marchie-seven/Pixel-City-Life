@@ -3,7 +3,7 @@ import { label, msg, type DisplayText } from '../types/localization'
 import type { Content, Direction, GameState, Interaction, Outcome, Point, Speed, Tool } from '../types/game'
 import { climateWaters, forecast } from './systems/calendar'
 import { buildCharge, byCount, cityStats, costCheck, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade } from './systems/economy'
-import { farmAction, grow } from './systems/farming'
+import { farmAction, grow, irrigateWells } from './systems/farming'
 import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } from './systems/narrative'
 import { advanceClock, setClockSpeed } from './systems/clock'
 import { advanceTutorial, startTutorial } from './systems/tutorial'
@@ -13,6 +13,8 @@ import { START, buildingAt, canStand, getTile, inBounds, key, propAt, region, sa
 import { villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
 import { Navigation } from './pathfinding'
 import { ResidentLife } from './systems/residents'
+import { dawnRegion } from './systems/region'
+import { hasTechnology, initialResearch, researchMinute, scholarIncome } from './systems/research'
 
 export const DEFAULT_SEED = 'foxglove-1978'
 export const DAY_START = 8 * 60
@@ -23,7 +25,7 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
   const anchor = (point: Point) => villagePoint(seed, worldVersion, point)
   const start = anchor(START)
   const state: GameState = {
-    name, seed, worldVersion, worldType, pins: [], residents: {}, marketStock: {}, player: { ...start, direction: 'down', energy: 100 },
+    name, seed, worldVersion, worldType, pins: [], residents: {}, marketStock: {}, research: initialResearch(), rank: 0, region: {}, player: { ...start, direction: 'down', energy: 100 },
     day: 1, minute: DAY_START, speed: 1, weather: 'Clear', gold: 5000,
     bag: { wood: 38, stone: 23, food: 14, 'turnip-seed': 9, 'bean-seed': 4 },
     buildings: [
@@ -121,6 +123,7 @@ export class Valley {
       this.state.minute++
       if (this.state.minute >= 1440) this.nextDay(false)
       this.residents.update()
+      researchMinute(this.state)
     }, step => this.residents.walk(step))
     if (this.residents.revision !== revision) this.refresh()
     return changed
@@ -129,7 +132,9 @@ export class Valley {
     const state = this.state
     if (!state.speed) return result(false, msg('feedback.resumeToSleep'))
     state.clockCarry = 0
+    irrigateWells(state)
     const ripe = grow(state, state.day + 1)
+    scholarIncome(state)
     const finance = settle(state)
     state.day++
     state.marketStock = {}
@@ -150,6 +155,7 @@ export class Valley {
     }
     climateWaters(state)
     dawnNarrative(state)
+    dawnRegion(state)
     this.refresh()
     this.residents.rebuild()
     return result(true, msg('feedback.newDay', { day: state.day, weather: msg('weather.' + state.weather) }))
@@ -159,6 +165,7 @@ export class Valley {
     const def = findBuilding(state, kind)
     if (!def) return result(false, msg('feedback.unknownBlueprint'))
     if (state.stage < def.stage) return result(false, msg('feedback.blueprintLocked'))
+    if (def.technology && !hasTechnology(state, def.technology)) return result(false, msg('living.buildResearch', { technology: msg('living.tech.' + def.technology) }))
     for (let py = y; py < y + def.height; py++) for (let px = x; px < x + def.width; px++) {
       if (!inBounds(px, py) || !['grass', 'forest', 'soil'].includes(getTile(this.world, px, py))) return result(false, msg('feedback.buildGround'))
       if (buildingAt(state, px, py) || state.plots[key(px, py)]) return result(false, msg('feedback.buildOccupied'))
@@ -236,7 +243,7 @@ export class Valley {
     const state = this.state
     const building = state.buildings.find(entry => entry.uid === uid)
     const def = building && findBuilding(state, building.kind)
-    if (!building || building.condition < 40 || (service === 'care' ? def?.art !== 'clinic' : def?.art !== 'hall')) return result(false, msg('feedback.serviceUnavailable'))
+    if (!building || building.condition < 40 || (service === 'care' ? def?.art !== 'clinic' || def.id === 'fire-station' : def?.art !== 'hall')) return result(false, msg('feedback.serviceUnavailable'))
     const previous = state.counters['service:' + service] ?? 0
     const price = service === 'care' ? [{ gold: -55, energy: 60 }] : [{ gold: 210, items: { food: -6 }, satisfaction: 3 }]
     if (service === 'care' && state.player.energy >= 100) return result(false, msg('feedback.fullEnergy'))

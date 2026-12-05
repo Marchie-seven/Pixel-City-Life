@@ -5,6 +5,7 @@ import { villagePoint } from '../generation'
 import type { Navigation } from '../pathfinding'
 import { buildingAt, canStand, getTile, inBounds, key, propAt, safePosition, solidProp, type World } from '../world'
 import { seasonOf } from './calendar'
+import { addResearch } from './research'
 import { byCount, findBuilding, hasResources, money, removeResources, storage, updateBag } from './economy'
 
 export const professions = ['farmer', 'logger', 'miner', 'builder', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher'] as const
@@ -78,6 +79,10 @@ export class ResidentLife {
       this.actors[npc.id] = { x, y, direction: person.direction, walking: false, path: [], step: 0, schedule: shiftOf(state) }
     }
     this.update(true)
+  }
+  home(id: string) {
+    const npc = this.state.content.npcs.find(entry => entry.id === id)
+    return npc ? this.authored(npc, npc.home) : undefined
   }
   assign(id: string, profession: Profession | null, uid: string | null) {
     const person = Object.hasOwn(this.state.residents, id) && this.state.residents[id]
@@ -227,6 +232,7 @@ export class ResidentLife {
     const def = findBuilding(state, site.kind)!
     const elapsed = timeOf(state) - person.lastWork
     let point = this.sitePoint(site), resource: Point | undefined
+    let handoff: Resident | undefined
     if (profession === 'logger' || profession === 'miner') {
       const material = profession === 'logger' ? 'wood' : 'stone'
       const nearby = this.sources[material].filter(p => Math.abs(p.x - point.x) + Math.abs(p.y - point.y) <= 23 && propAt(world, state, p.x, p.y))
@@ -234,6 +240,9 @@ export class ResidentLife {
       resource = nearby.slice(0, 8).find(p => this.nav.route(actor, p, 1).length)
       if (!resource) { person.activity = 'waiting'; this.go(actor, point, 3); return }
       point = resource
+    } else if (profession === 'hauler') {
+      handoff = Object.values(state.residents).find(worker => worker !== person && worker.profession !== 'hauler' && byCount(worker.cargo) && Math.hypot(worker.x - point.x, worker.y - point.y) <= 14)
+      if (handoff) point = handoff
     } else if (profession === 'farmer') {
       const farm = this.farmTarget(site)
       if (!farm) { person.activity = 'waiting'; this.go(actor, point, 3); return }
@@ -256,8 +265,7 @@ export class ResidentLife {
       this.revision++
       actor.tool = item === 'wood' ? 'axe' : 'pick'
     } else if (profession === 'hauler') {
-      const source = Object.values(state.residents).find(worker => worker !== person && byCount(worker.cargo) && Math.hypot(worker.x - actor.x, worker.y - actor.y) <= 3)
-      if (source) { person.cargo = source.cargo; source.cargo = {} }
+      if (handoff && byCount(handoff.cargo) && Math.hypot(handoff.x - actor.x, handoff.y - actor.y) <= 2) { person.cargo = handoff.cargo; handoff.cargo = {} }
       else person.activity = 'waiting'
     } else if (profession === 'builder') {
       if (site.condition < 100 && (state.bag.wood ?? 0) > 0) { updateBag(state, { wood: -1 }); site.condition = Math.min(100, site.condition + 6) }
@@ -267,6 +275,7 @@ export class ResidentLife {
       else person.activity = 'waiting'
     } else if (profession === 'merchant') money(state, Math.min(5, Math.floor(def.revenue / 20)))
     else if (profession === 'teacher') person.satisfaction = Math.min(100, person.satisfaction + 2)
+    else if (profession === 'researcher') { addResearch(state, 1); actor.tool = 'hand' }
     person.lastWork = timeOf(state)
   }
   private farmTarget(site: Building) {

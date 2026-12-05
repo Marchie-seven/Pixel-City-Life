@@ -5,7 +5,7 @@ import type { TutorialState } from '../types/game'
 const props = defineProps<{ tutorial: TutorialState; tips: boolean; initial?: string }>()
 const emit = defineEmits<{ rest: []; restart: []; skip: []; tips: [] }>()
 const actions = ['walk', 'interact', 'tool', 'panel', 'zoom', 'menu'] as const
-const subjects = ['controls', 'farming', 'trade', 'building', 'quests', 'time'] as const
+const subjects = ['controls', 'farming', 'trade', 'building', 'quests', 'time', 'navigation', 'residents', 'research'] as const
 </script>
 <template>
   <div class="help-panel">
