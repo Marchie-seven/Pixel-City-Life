@@ -457,7 +457,7 @@ try {
     await expect(legacy.locator('.tutorial-strip')).toHaveCount(0)
     await button('Saves', legacy).click()
     await button('Save current', legacy.getByRole('dialog')).click()
-    await expect.poll(async () => (await saved(legacy, 2)).version).toBe(2)
+    await expect.poll(async () => (await saved(legacy, 2)).version).toBe(3)
     const migrated = (await saved(legacy, 2)).state
     for (const key of Object.keys(original.state)) assert.deepEqual(migrated[key], original.state[key], 'legacy ' + key)
     assert.equal(migrated.tutorial.status, 'skipped')

@@ -3,6 +3,7 @@ import { label, msg, type DisplayText } from '../../types/localization'
 import { propAt, TILE_SIZE, type World } from '../world'
 import { available, progress, readyToSubmit } from './narrative'
 import { findBuilding } from './economy'
+import { villagePoint } from '../generation'
 
 export interface QuestMarker extends Point {
   kind: 'npc' | 'building' | 'resource' | 'area'
@@ -56,9 +57,10 @@ export function trackedTargets(state: GameState, world: World, actors: Actors): 
       const def = first && findBuilding(state, first.kind)
       if (def) marker = { x: first.x + def.width / 2, y: first.y + def.height, kind: 'building', id: first.uid, name: label('buildings', def.id, 'name') }
     } else if (guide?.kind === 'area' || (!guide && ['roots', 'basket'].includes(quest.id))) {
-      marker = { x: guide?.kind === 'area' ? guide.x + .5 : 60.5, y: guide?.kind === 'area' ? guide.y + .5 : 66.5, kind: 'area', name: msg(guide ? 'marker.area' : 'marker.garden') }
+      const point = guide?.kind === 'area' ? { x: guide.x + .5, y: guide.y + .5 } : villagePoint(state.seed, state.worldVersion, { x: 60.5, y: 66.5 })
+      marker = { ...point, kind: 'area', name: msg(guide ? 'marker.area' : 'marker.garden') }
     } else if (guide?.kind === 'resource' || (!guide && quest.id === 'stone-survey')) {
-      const x = guide?.kind === 'resource' ? guide.x : 53, y = guide?.kind === 'resource' ? guide.y : 63
+      const { x, y } = guide?.kind === 'resource' ? guide : villagePoint(state.seed, state.worldVersion, { x: 53, y: 63 })
       const prop = propAt(world, state, x, y)
       const resources = { rock: 'stone', oak: 'wood', pine: 'wood', berry: 'berry' } as const
       const item = prop && resources[prop.kind as keyof typeof resources]

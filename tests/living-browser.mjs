@@ -1,0 +1,70 @@
+import { chromium, expect } from '@playwright/test'
+import { mkdir } from 'node:fs/promises'
+
+const base = process.env.PCL_URL ?? 'http://127.0.0.1:5173/'
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-proxy-server'] })
+const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+const errors = []
+page.on('pageerror', error => errors.push(error.message))
+await mkdir('test-results', { recursive: true })
+try {
+  await page.addInitScript(() => localStorage.setItem('pcl-locale', 'en-US'))
+  await page.goto(base)
+  await expect(page.locator('.map-frame canvas')).toBeVisible()
+  await page.getByRole('button', { name: 'Saves', exact: true }).first().click()
+  await page.locator('.slot-row').nth(1).click()
+  const form = page.locator('.new-game')
+  const seed = form.locator('input').nth(1)
+  const preview = page.locator('.world-preview')
+  await seed.fill('greenland')
+  await form.locator('select').selectOption('valley')
+  const read = () => preview.evaluate(c => c.toDataURL())
+  const first = await read()
+  await seed.fill('pine country')
+  await expect.poll(read).not.toBe(first)
+  await seed.fill('greenland')
+  await expect.poll(read).toBe(first)
+  await form.locator('select').selectOption('archipelago')
+  await expect.poll(read).not.toBe(first)
+  await form.locator('select').selectOption('valley')
+  await expect.poll(read).toBe(first)
+  await page.screenshot({ path: 'test-results/v020-preview.png' })
+  await form.getByRole('button').last().click()
+  await expect(form).toHaveCount(0)
+  await page.keyboard.press('m')
+  const chart = page.locator('.world-chart')
+  await expect(chart).toBeVisible()
+  await expect(chart).toContainText('greenland')
+  await expect(chart).toContainText('G2')
+  const previewTerrain = await chart.locator('canvas').evaluate(c => {
+    const g = c.getContext('2d')
+    return [...Array(8)].map((_, i) => Array.from(g.getImageData(14 + 17 * i, 8 + 7 * i, 1, 1).data))
+  })
+  const previewPixels = await page.evaluate(async ([image, pixels]) => {
+    const decoded = new Image()
+    decoded.src = image
+    await decoded.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 512
+    const g = canvas.getContext('2d')
+    g.drawImage(decoded, 0, 0)
+    return pixels.every((pixel, i) => String(pixel) === String([...g.getImageData(14 + 17 * i, 8 + 7 * i, 1, 1).data]))
+  }, [first, previewTerrain])
+  expect(previewPixels).toBe(true)
+  await chart.getByRole('button', { name: 'Find player' }).click()
+  await chart.getByRole('button', { name: 'Place pins' }).click()
+  await chart.locator('canvas').click({ position: { x: 158, y: 144 } })
+  await expect(chart).toContainText('Pin 1')
+  await page.screenshot({ path: 'test-results/v020-world-map.png' })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(4800)
+  await page.reload()
+  await expect(page.locator('.map-frame canvas')).toBeVisible()
+  await page.keyboard.press('m')
+  await expect(chart).toContainText('Pin 1')
+  expect(errors).toEqual([])
+  console.log('PASS: generated seed replay, different seeds and biomes, preview/world pixels, chart pins and reload')
+} finally {
+  await browser.close()
+}
+

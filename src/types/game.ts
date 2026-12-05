@@ -60,6 +60,7 @@ export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 's
 export interface TownNotice { day: number; minute: number; kind: NoticeKind; subject?: string; amount?: number }
 export interface TutorialState { status: 'active' | 'complete' | 'skipped'; step: number; baseline: Record<string, number> }
 export interface GameState {
+  worldVersion: import('../game/generation').WorldVersion; worldType: import('../game/generation').WorldType; pins: Point[];
   name: string; seed: string; player: Point & { direction: Direction; energy: number };
   day: number; minute: number; speed: Speed; weather: Weather; gold: number; bag: Resources;
   buildings: Building[]; plots: Record<string, Plot>; depleted: Record<string, number>; discovered: string[];

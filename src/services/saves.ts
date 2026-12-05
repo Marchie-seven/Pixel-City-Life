@@ -4,7 +4,9 @@ import { MAP_SIZE, key, REGIONS } from '../game/world'
 import { finite, object, resourceMap, validateContent, whole } from './content'
 import { MINUTE_MS } from '../game/systems/clock'
 
-export const SAVE_VERSION = 2
+import { worldTypes } from '../game/generation'
+
+export const SAVE_VERSION = 3
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
 export interface SavedGame { version: number; state: GameState; savedAt: number }
@@ -24,7 +26,7 @@ const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && val
 export function decodeSave(input: unknown): SavedGame {
   invariant(object(input), 'document')
   const version = input.version
-  invariant(version === 1 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
+  invariant(version === 1 || version === 2 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
   const state = input.state
@@ -87,7 +89,10 @@ export function decodeSave(input: unknown): SavedGame {
     && ['migration', 'stage', 'quest', 'ready', 'ripe', 'supplies', 'finance', 'event'].includes(String(notice.kind))
     && (notice.subject === undefined || typeof notice.subject === 'string' && notice.subject.length <= 48)
     && (notice.amount === undefined || whole(notice.amount))), 'notices')
-  return { version: SAVE_VERSION, state: { ...state, ...experience, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+  const map = version < 3 ? { worldVersion: 1, worldType: 'valley', pins: [] } : state
+  invariant((map.worldVersion === 1 || map.worldVersion === 2) && worldTypes.some(type => type === map.worldType)
+    && Array.isArray(map.pins) && map.pins.length <= 24 && map.pins.every(pin => position(pin)), 'exploration')
+  return { version: SAVE_VERSION, state: { ...state, ...experience, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
 }
 
 export function encodeSave(state: GameState): SavedGame {

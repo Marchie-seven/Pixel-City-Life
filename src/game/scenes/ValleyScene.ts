@@ -36,6 +36,8 @@ export class ValleyScene extends Phaser.Scene {
   private toolEffects!: Phaser.GameObjects.Graphics
   private cursor!: Phaser.GameObjects.Graphics
   private questLayer!: Phaser.GameObjects.Graphics
+  private routeLayer!: Phaser.GameObjects.Graphics
+  private drawnRoute?: Point[]
   private markers: QuestMarker[] = []
   private badges: QuestBadges = {}
   private ghost?: Sprite
@@ -67,6 +69,7 @@ export class ValleyScene extends Phaser.Scene {
     this.toolEffects = this.add.graphics().setDepth(11002)
     this.cursor = this.add.graphics().setDepth(11001)
     this.questLayer = this.add.graphics().setDepth(11004)
+    this.routeLayer = this.add.graphics().setDepth(10)
     this.input.on('pointermove', this.movePointer, this)
     this.input.on('pointerdown', this.clickPointer, this)
     this.input.on('wheel', this.wheel, this)
@@ -94,6 +97,11 @@ export class ValleyScene extends Phaser.Scene {
     const camera = this.cameras.main
     if (camera.zoom !== zoom) camera.setZoom(Math.abs(camera.zoom - zoom) < .01 ? zoom : Phaser.Math.Linear(camera.zoom, zoom, .22))
     this.syncWorld()
+    if (valley.route !== this.drawnRoute) {
+      this.drawnRoute = valley.route
+      this.routeLayer.clear().fillStyle(0xffedb5, .85)
+      for (const point of valley.route) this.routeLayer.fillRect(point.x * TILE_SIZE - 2, point.y * TILE_SIZE - 2, 4, 4)
+    }
     const simulationTime = (valley.state.day * 1440 + valley.state.minute) * MINUTE_MS + valley.state.clockCarry
     this.drawActors(simulationTime)
     if (time - this.lastOverlay > 70) {

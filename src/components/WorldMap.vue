@@ -1,0 +1,148 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import type { Valley } from '../game/engine'
+import type { Point } from '../types/game'
+import type { QuestMarker } from '../game/systems/questGuide'
+import { chartTerrain, drawStructures, glyph, layers, mapInk, SCALE, type Layer } from '../game/art/cartography'
+import { contentT, t, text } from '../i18n'
+import { key, MAP_SIZE, REGIONS, region, START } from '../game/world'
+import { villagePoint } from '../game/generation'
+const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[] }>()
+const emit = defineEmits<{ change: [] }>()
+const canvas = ref<HTMLCanvasElement>()
+const zoom = ref(1), pan = ref<Point>({ x: 64, y: 64 })
+const query = ref(''), fog = ref(false), placing = ref(false)
+const enabled = ref<Layer[]>([...layers])
+const destination = ref<Point>()
+const unreachable = ref(false)
+let drag: { start: Point; origin: Point; moved: boolean } | undefined
+const size = MAP_SIZE * SCALE
+type Place = { id: string; layer: Layer; name: string; point: Point; approach?: number }
+const resources = { rock: 'stone', oak: 'wood', pine: 'wood', berry: 'berry' } as const
+const resourcePlaces = computed(() => {
+  const found = new Map<string, Place>()
+  for (const prop of props.valley.world.props.values()) {
+    const item = resources[prop.kind as keyof typeof resources]
+    if (!item) continue
+    const id = item + ':' + key(Math.floor(prop.x / 16), Math.floor(prop.y / 16))
+    if (!found.has(id)) found.set(id, { id, layer: 'resources', point: { x: prop.x + .5, y: prop.y + .5 }, name: contentT(props.valley.state.content, 'items', item, 'name'), approach: 1 })
+  }
+  return [...found.values()]
+})
+const visiblePlaces = computed(() => {
+  void props.tick
+  const { state, actors } = props.valley
+  const places: Place[] = [
+    ...props.markers.map((marker, i): Place => ({ id: 'quest-' + i, layer: 'quests', point: marker, name: text(marker.name, state.content), approach: marker.kind === 'building' ? 2 : 1 })),
+    ...state.content.npcs.filter(npc => actors[npc.id]).map((npc): Place => ({ id: npc.id, layer: 'npcs', point: actors[npc.id], name: contentT(state.content, 'npcs', npc.id, 'name') })),
+    ...state.buildings.map((b): Place => ({ id: b.uid, layer: 'buildings', point: { x: b.x + .5, y: b.y + .5 }, name: contentT(state.content, 'buildings', b.kind, 'name'), approach: 4 })),
+    ...state.pins.map((pin, i): Place => ({ id: 'pin-' + i, layer: 'pins', point: { x: pin.x + .5, y: pin.y + .5 }, name: t('living.pinNumber', { number: i + 1 }) })),
+    ...resourcePlaces.value.filter(p => !(state.depleted[key(Math.floor(p.point.x), Math.floor(p.point.y))] > state.day)),
+  ]
+  return places.filter(p => enabled.value.includes(p.layer) && (!fog.value || state.discovered.includes(region(p.point.x, p.point.y))))
+})
+const results = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return visiblePlaces.value.filter(p => p.name.toLowerCase().includes(term)).slice(0, term ? 64 : 22)
+})
+function draw() {
+  const g = canvas.value?.getContext('2d')
+  if (!g) return
+  const { state, world, route } = props.valley
+  g.resetTransform()
+  g.fillStyle = '#263d38'; g.fillRect(0, 0, size, size)
+  g.imageSmoothingEnabled = false
+  g.translate(size / 2, size / 2); g.scale(zoom.value, zoom.value); g.translate(-pan.value.x * SCALE, -pan.value.y * SCALE)
+  g.drawImage(chartTerrain(world), 0, 0)
+  if (enabled.value.includes('buildings')) drawStructures(g, state)
+  if (fog.value) {
+    const visited = new Set(state.discovered)
+    g.fillStyle = '#1d3034ec'
+    for (let y = 0; y < REGIONS; y++) for (let x = 0; x < REGIONS; x++) if (!visited.has(key(x, y))) g.fillRect(x * 32, y * 32, 32, 32)
+  }
+  g.fillStyle = mapInk.route
+  for (const p of route) if (!fog.value || state.discovered.includes(region(p.x, p.y))) g.fillRect(Math.floor(p.x * SCALE) - 1, Math.floor(p.y * SCALE) - 1, 3, 3)
+  for (const p of visiblePlaces.value) if (p.layer !== 'buildings') glyph(g, Math.floor(p.point.x * SCALE), Math.floor(p.point.y * SCALE), mapInk[p.layer], p.layer === 'quests' ? 4 : 2)
+  const village = villagePoint(state.seed, state.worldVersion, START)
+  const regions = [
+    { x: village.x, y: village.y - 7, text: t('living.village') },
+    { x: 25, y: 19, text: t('living.northwest') }, { x: 102, y: 106, text: t('living.southeast') },
+  ]
+  g.font = 'bold 10px sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#304539'; g.fillStyle = '#f5e8b7'
+  for (const label of regions) {
+    if (fog.value && !state.discovered.includes(region(label.x, label.y))) continue
+    g.strokeText(label.text, label.x * SCALE, label.y * SCALE)
+    g.fillText(label.text, label.x * SCALE, label.y * SCALE)
+  }
+  glyph(g, Math.floor(state.player.x * SCALE), Math.floor(state.player.y * SCALE), '#fff0b4', 4)
+}
+function center(point: Point) { pan.value = { x: point.x, y: point.y } }
+function zoomBy(amount: number) { zoom.value = Math.max(1, Math.min(5, zoom.value + amount)); if (zoom.value === 1) center({ x: 64, y: 64 }) }
+function screenPoint(e: PointerEvent): Point {
+  const box = canvas.value!.getBoundingClientRect()
+  return { x: (e.clientX - box.x) * MAP_SIZE / box.width, y: (e.clientY - box.y) * MAP_SIZE / box.height }
+}
+function down(e: PointerEvent) {
+  if (e.button !== 0) return
+  canvas.value?.setPointerCapture(e.pointerId)
+  drag = { start: screenPoint(e), origin: pan.value, moved: false }
+}
+function move(e: PointerEvent) {
+  if (!drag) return
+  const screen = screenPoint(e), dx = screen.x - drag.start.x, dy = screen.y - drag.start.y
+  if (Math.hypot(dx, dy) > 1.2) drag.moved = true
+  if (drag.moved) center({ x: Math.max(0, Math.min(128, drag.origin.x - dx / zoom.value)), y: Math.max(0, Math.min(128, drag.origin.y - dy / zoom.value)) })
+}
+function navigate(point: Point, approach = 0) {
+  destination.value = point
+  unreachable.value = !props.valley.guide(point, approach)
+  draw()
+}
+function locate(place: Place) { zoom.value = Math.max(zoom.value, 2); center(place.point); navigate(place.point, place.approach) }
+function up(e: PointerEvent) {
+  if (!drag) return
+  const moved = drag.moved
+  drag = undefined
+  if (moved) return
+  const screen = screenPoint(e)
+  const point = { x: Math.floor(pan.value.x + (screen.x - 64) / zoom.value), y: Math.floor(pan.value.y + (screen.y - 64) / zoom.value) }
+  if (point.x < 0 || point.y < 0 || point.x >= MAP_SIZE || point.y >= MAP_SIZE) return
+  const { state } = props.valley
+  if (fog.value && !state.discovered.includes(region(point.x, point.y))) return
+  if (placing.value) {
+    const i = state.pins.findIndex(p => p.x === point.x && p.y === point.y)
+    if (i >= 0) state.pins.splice(i, 1)
+    else if (state.pins.length < 24) state.pins.push(point)
+    emit('change'); draw()
+  } else navigate(point)
+}
+onMounted(draw)
+watch(() => [visiblePlaces.value, zoom.value, pan.value, fog.value], draw, { flush: 'post' })
+</script>
+<template>
+  <div class="world-chart">
+    <div class="chart-drawing">
+      <canvas ref="canvas" :width="size" :height="size" :aria-label="t('panel.map')" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag = undefined" @wheel.prevent="zoomBy($event.deltaY < 0 ? .5 : -.5)" />
+      <div class="button-row">
+        <button class="button" :aria-label="t('living.zoomOut')" @click="zoomBy(-.5)">−</button>
+        <button class="button" :aria-label="t('living.zoomIn')" @click="zoomBy(.5)">+</button>
+        <button class="button" @click="zoom = Math.max(zoom, 2); center(valley.state.player)">{{ t('living.center') }}</button>
+        <button class="button" :aria-pressed="placing" @click="placing = !placing">{{ t('living.pinMode') }}</button>
+        <button v-if="destination || valley.destination" class="button" @click="destination = undefined; unreachable = false; valley.guide(); draw()">{{ t('living.clearRoute') }}</button>
+      </div>
+      <small role="status">{{ t(unreachable ? 'living.unreachable' : placing ? 'living.pinHint' : 'living.mapHint') }}</small>
+    </div>
+    <aside class="chart-tools">
+      <input v-model="query" type="search" :placeholder="t('living.search')" :aria-label="t('living.search')" />
+      <div class="chart-legend">
+        <label v-for="layer of layers" :key="layer"><input v-model="enabled" type="checkbox" :value="layer" /><i :style="{ background: mapInk[layer] }" />{{ t('living.layer.' + layer) }}</label>
+        <label><input v-model="fog" type="checkbox" />{{ t('living.fog') }}</label>
+      </div>
+      <div class="chart-results">
+        <button v-for="place of results" :key="place.id" class="button" @click="locate(place)"><i :style="{ background: mapInk[place.layer] }" /> {{ place.name }} <small>{{ Math.floor(place.point.x) }}, {{ Math.floor(place.point.y) }}</small></button>
+      </div>
+      <small>{{ t('map.seed', { seed: valley.state.seed }) }} · G{{ valley.state.worldVersion }}</small>
+    </aside>
+  </div>
+</template>
+

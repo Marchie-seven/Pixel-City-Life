@@ -20,6 +20,8 @@ function getSettings(): Settings {
     return values
   } catch { return { ...defaults } }
 }
+import { GENERATOR_VERSION, type WorldType } from '../game/generation'
+
 export const useSession = defineStore('valley', () => {
   const valley = shallowRef(markRaw(new Valley(createState())))
   const state = shallowRef(valley.value.state)
@@ -105,8 +107,8 @@ export const useSession = defineStore('valley', () => {
       return outcome
     } finally { slotChange = undefined }
   }
-  async function create(destination: Slot, name: string, seed: string): Promise<Outcome> {
-    return await writeAndOpen(destination, createState(name.trim().slice(0, 42) || DEFAULT_NAME, seed.trim().slice(0, 80) || undefined))
+  async function create(destination: Slot, name: string, seed: string, worldType: WorldType): Promise<Outcome> {
+    return await writeAndOpen(destination, createState(name.trim().slice(0, 42) || DEFAULT_NAME, seed.trim().slice(0, 80) || undefined, undefined, GENERATOR_VERSION, worldType))
   }
   async function saveAs(destination: Slot): Promise<Outcome> {
     return await writeAndOpen(destination, structuredClone(state.value))

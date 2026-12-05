@@ -571,3 +571,22 @@ body { background: radial-gradient(ellipse at 12% 4%, #fffae8 0, transparent 49%
   .tutorial-icon { width: 30px; height: 30px; }
   .tutorial-copy p { font-size: 11px; }
 }
+/* Living World cartography */
+.world-preview { width: min(100%, 285px); height: auto; display: block; image-rendering: pixelated; border: 3px solid #769171; border-radius: 6px; }
+.world-chart { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, .64fr); gap: 14px; align-items: start; }
+.chart-drawing canvas { aspect-ratio: 1; width: min(100%, 56vh); display: block; image-rendering: pixelated; touch-action: none; cursor: crosshair; border: 3px solid #697d64; border-radius: 6px; }
+.chart-drawing .button-row { margin: 8px 0; }
+.chart-tools, .chart-results { display: grid; gap: 5px; min-width: 0; }
+.chart-results { max-height: 38vh; overflow-y: auto; }
+.chart-results button { justify-content: start; text-align: start; }
+.chart-results small { margin-inline-start: auto; white-space: nowrap; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 5px 10px; margin-block: 5px; }
+.chart-legend label { display: inline-flex; align-items: center; gap: 5px; }
+.chart-legend i, .chart-results i { display: inline-block; width: 8px; height: 8px; flex: none; border: 1px solid #475641; }
+.chart-drawing [aria-pressed="true"] { outline: 2px solid #8c9764; }
+.survey-world .survey-target { margin-top: 10px; }
+@media (max-width: 600px) {
+  .world-chart { grid-template-columns: 1fr; }
+  .chart-drawing canvas { width: min(100%, 49vh); }
+  .chart-results { max-height: 24vh; }
+}

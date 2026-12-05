@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { saveDate, settlementName, t, text } from '../i18n'
 import { errorText, LocalizedError, msg } from '../types/localization'
-import { DEFAULT_SEED } from '../game/engine'
+import WorldPreview from './WorldPreview.vue'
+import { worldTypes, type WorldType } from '../game/generation'
 import { Download, FileUp, FolderOpen, Save, Sprout, Trash2 } from 'lucide-vue-next'
 import { useSession } from '../stores/session'
 import { downloadJSON, SLOTS, type Slot, type SlotInfo } from '../services/saves'
@@ -13,7 +14,10 @@ const game = useSession()
 const entries = ref<SlotInfo[]>(SLOTS.map(slot => ({ slot })))
 const selected = ref<Slot>(game.slot)
 const name = ref('')
-const seed = ref('')
+const fallback = freshSeed()
+const seed = ref(fallback)
+const worldType = ref<WorldType>('random')
+const previewSeed = computed(() => seed.value.trim() || fallback)
 const busy = ref(false)
 const file = ref<HTMLInputElement>()
 const confirm = ref<'new' | 'delete' | 'import' | 'copy'>()
@@ -35,7 +39,7 @@ async function execute(action: 'load' | 'new' | 'delete' | 'import' | 'save' | '
   const destination = selected.value
   let response: Outcome
   if (action === 'load') response = await game.load(destination)
-  else if (action === 'new') response = await game.create(destination, name.value, seed.value)
+  else if (action === 'new') response = await game.create(destination, name.value, previewSeed.value, worldType.value)
   else if (action === 'import') response = await game.importSave(destination, incoming.value)
   else if (action === 'delete') response = await game.remove(destination)
   else if (action === 'copy') response = await game.saveAs(destination)
@@ -56,8 +60,8 @@ async function readFile(event: Event) {
     await execute('import')
   } catch (error) { emit('result', { ok: false, text: errorText(error, 'save.readFileFailed') }) }
 }
-function randomSeed() {
-  seed.value = Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
+function freshSeed() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 </script>
 <template>
@@ -82,8 +86,10 @@ function randomSeed() {
       <div><h3>{{ t('save.start') }}</h3><p>{{ t('save.newSlot', { slot: selected }) }}</p></div>
       <div class="form-grid">
         <label>{{ t('save.name') }}<input v-model="name" maxlength="42" :placeholder="t('meta.valley')" /></label>
-        <label>{{ t('save.seed') }}<span class="input-row"><input v-model="seed" maxlength="80" :placeholder="DEFAULT_SEED" /><button class="button" type="button" @click="randomSeed">{{ t('save.random') }}</button></span></label>
+        <label>{{ t('save.seed') }}<span class="input-row"><input v-model="seed" maxlength="80"  :placeholder="fallback" /><button class="button" type="button" @click="seed = freshSeed()">{{ t('save.random') }}</button></span></label>
       </div>
+      <label>{{ t('living.worldType') }}<select v-model="worldType"><option v-for="type of worldTypes" :key="type" :value="type">{{ t('living.type.' + type) }}</option></select></label>
+      <WorldPreview :seed="previewSeed" :type="worldType" />
       <button class="button primary" :disabled="busy"><Sprout :size="16" /> {{ t('save.new') }}</button>
     </form>
     <div v-if="confirm" class="notice">

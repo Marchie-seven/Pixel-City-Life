@@ -11,6 +11,7 @@ import LocalePicker from './components/LocalePicker.vue'
 import { contentT, gameClock, gold, locale, n, settlementName, t, text } from './i18n'
 import { locales, msg, type ContentCategory, type DisplayText } from './types/localization'
 import MiniMap from './components/MiniMap.vue'
+import WorldMap from './components/WorldMap.vue'
 import ModalFrame from './components/ModalFrame.vue'
 import SavePanel from './components/SavePanel.vue'
 import ContentEditor from './components/ContentEditor.vue'
@@ -461,7 +462,7 @@ onUnmounted(() => {
 
     <div v-if="toast" class="toast" :class="{ bad: !toast.ok, reward: rewardToast }" role="status"><Sparkles v-if="rewardToast" :size="19" /><Check v-else-if="toast.ok" :size="18" /><CircleHelp v-else :size="18" /><span>{{ translate(toast.text) }}</span></div>
 
-    <ModalFrame v-if="panel" :key="panel" :title="modalHeading" :label="t(panel === 'inbox' ? 'panel.events' : 'panel.' + panel)" :wide="['build', 'city', 'ledger', 'editor', 'shop'].includes(panel)" @close="close">
+    <ModalFrame v-if="panel" :key="panel" :title="modalHeading" :label="t(panel === 'inbox' ? 'panel.events' : 'panel.' + panel)" :wide="['build', 'city', 'ledger', 'editor', 'shop', 'map'].includes(panel)" @close="close">
       <div v-if="panel === 'menu'" class="main-menu">
         <img :src="'./assets/valley.png'" alt="" />
         <h3>{{ valleyName }}</h3><p>{{ t('menu.date', { season: seasonLabel, day: seasonDay, year: yearOf(state.day) }) }}</p>
@@ -474,9 +475,9 @@ onUnmounted(() => {
       <JournalPanel v-else-if="panel === 'journal' || panel === 'events'" :state="state" :tick="miniTick" :initial="panel === 'events' ? 'events' : 'quests'" :focus="journalFocus" :has-location="!!questMarkers.length" @track="trackQuest" @locate="locateQuest" @result="report" @change="() => { valley.refresh(); game.dirty(); miniTick++ }" />
       <TownInbox v-else-if="panel === 'inbox'" :state="state" :tick="miniTick" />
 
-      <div v-else-if="panel === 'map'" class="survey">
-        <MiniMap :valley="valley" :tick="miniTick" :markers="questMarkers" full />
-        <div><h3>{{ valleyName }}</h3><p>{{ t('map.surveyed', { count: state.discovered.length, total: 256 }) }}</p><p>{{ t('map.position', { x: coords[0], y: coords[1] }) }}</p><span class="soft-tag">{{ t('map.seed', { seed: state.seed }) }}</span>
+      <div v-else-if="panel === 'map'" class="survey-world">
+        <WorldMap :valley="valley" :tick="miniTick" :markers="questMarkers" @change="game.dirty(); miniTick++" />
+        <div v-if="activeQuest">
           <div v-if="activeQuest" class="survey-target">
             <strong>{{ ct('quests', activeQuest.id, 'name') }}</strong>
             <p v-if="questMarkers.length">{{ t('marker.legend') }} · {{ translate(questMarkers[0].name) }} · {{ t('map.position', { x: Math.floor(questMarkers[0].x), y: Math.floor(questMarkers[0].y) }) }}</p>

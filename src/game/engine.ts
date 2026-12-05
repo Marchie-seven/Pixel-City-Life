@@ -8,16 +8,21 @@ import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } fro
 import { advanceClock, setClockSpeed } from './systems/clock'
 import { advanceTutorial, startTutorial } from './systems/tutorial'
 import { recordNotice } from './systems/notices'
-import { START, buildingAt, canStand, generateWorld, getTile, inBounds, key, nearbyPath, propAt, region, safePosition, solidProp, type World } from './world'
+import { START, buildingAt, canStand, getTile, inBounds, key, propAt, region, safePosition, solidProp, type World } from './world'
+
+import { villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
+import { Navigation } from './pathfinding'
 
 export const DEFAULT_SEED = 'foxglove-1978'
 export const DAY_START = 8 * 60
 const STARTER_BEDS = [[59, 66, 2], [60, 66, 1], [61, 66, 0], [59, 67, 2], [60, 67, 1], [61, 67, 0], [60, 68, 0]] as const
 const result = (ok: boolean, text: DisplayText): Outcome => ({ ok, text })
 
-export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = defaultContent): GameState {
+export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = defaultContent, worldVersion: WorldVersion = 1, worldType: WorldType = 'valley'): GameState {
+  const anchor = (point: Point) => villagePoint(seed, worldVersion, point)
+  const start = anchor(START)
   const state: GameState = {
-    name, seed, player: { ...START, direction: 'down', energy: 100 },
+    name, seed, worldVersion, worldType, pins: [], player: { ...start, direction: 'down', energy: 100 },
     day: 1, minute: DAY_START, speed: 1, weather: 'Clear', gold: 5000,
     bag: { wood: 38, stone: 23, food: 14, 'turnip-seed': 9, 'bean-seed': 4 },
     buildings: [
@@ -25,15 +30,18 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
       { uid: 'supply', kind: 'market', x: 66, y: 59, level: 1, condition: 100, original: true },
       { uid: 'cooperative', kind: 'farm', x: 54, y: 66, level: 1, condition: 100 },
       { uid: 'riverside', kind: 'cottage', x: 66, y: 65, level: 1, condition: 100 },
-    ].filter(entry => content.buildings.some(building => building.id === entry.kind)),
-    plots: {}, depleted: {}, discovered: [region(START.x, START.y)], population: 4, satisfaction: 72,
+    ].filter(entry => content.buildings.some(building => building.id === entry.kind)).map(entry => ({ ...entry, ...anchor(entry) })),
+    plots: {}, depleted: {}, discovered: [region(start.x, start.y)], population: 4, satisfaction: 72,
     stage: 0, reputation: 0, friendships: {}, counters: { explore: 1 }, quests: {}, flags: [],
     activeEvents: [], eventLog: [], ledger: [], dayIncome: 0, dayExpenses: 0, dayStock: { wood: 38, stone: 23, food: 14, brick: 0 },
     serial: 1, selectedCrop: content.crops[0]?.id ?? '', content: structuredClone(content), priceEffects: [], equippedTool: 'hand',
     clockCarry: 0, resumeSpeed: 1, trackedQuest: null, notices: [],
     tutorial: startTutorial({ counters: {} }),
   }
-  for (const [x, y, growth] of STARTER_BEDS) state.plots[key(x, y)] = { x, y, crop: growth > 0 ? content.crops[0]?.id : undefined, watered: false, growth, planted: 1 }
+  for (const [x, y, growth] of STARTER_BEDS) {
+    const bed = anchor({ x, y })
+    state.plots[key(bed.x, bed.y)] = { ...bed, crop: growth > 0 ? content.crops[0]?.id : undefined, watered: false, growth, planted: 1 }
+  }
   dawnNarrative(state)
   state.trackedQuest = state.content.quests.find(quest => quest.type === 'main' && state.quests[quest.id]?.status === 'active')?.id ?? null
   return state
@@ -43,6 +51,10 @@ interface Walker { x: number; y: number; direction: Direction; walking: boolean;
 export class Valley {
   readonly world: World
   readonly state: GameState
+  readonly navigation: Navigation
+  route: Point[] = []
+  destination?: { point: Point; approach: number }
+  private navigationKey = ''
   actors: Record<string, Walker> = {}
   revision = 0
   moving = false
@@ -51,17 +63,29 @@ export class Valley {
 
   constructor(state: GameState) {
     this.state = state
-    this.world = generateWorld(state.seed)
+    this.world = worldFor(state.seed, state.worldVersion, state.worldType)
+    this.navigation = new Navigation(this.world, state)
     Object.assign(state.player, safePosition(this.world, state, state.player))
     this.updateSchedule(true)
   }
   refresh() {
     this.revision++
+    const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y).join('/') + ':' + Object.keys(this.state.depleted).length
+    if (this.navigationKey !== topology) {
+      this.navigationKey = topology
+      this.navigation.invalidate()
+      if (this.destination) this.guide(this.destination.point, this.destination.approach)
+    }
     advanceTutorial(this.state)
     announceReadyQuests(this.state)
     const step = promotion(this.state)
     if (step !== undefined) recordNotice(this.state, 'stage', { amount: step })
     return step
+  }
+  guide(point?: Point, approach = 0) {
+    this.destination = point ? { point, approach } : undefined
+    this.route = point ? this.navigation.route(this.state.player, point, approach) : []
+    return this.route.length > 0
   }
   move(dx: number, dy: number, delta: number) {
     const magnitude = Math.hypot(dx, dy)
@@ -81,6 +105,7 @@ export class Valley {
     if (Math.floor(player.x) !== startX || Math.floor(player.y) !== startY) {
       this.state.counters.movedCells = (this.state.counters.movedCells ?? 0) + 1
       advanceTutorial(this.state)
+      if (this.destination) this.guide(this.destination.point, this.destination.approach)
     }
     const cell = region(player.x, player.y)
     if (!this.state.discovered.includes(cell)) {
@@ -270,12 +295,14 @@ export class Valley {
     this.lastSchedule = block
     for (const npc of state.content.npcs) {
       const wanted = block > 0 ? npc.route[(block - 1) % npc.route.length] ?? npc.home : npc.home
-      const goal = { x: wanted.x + .5, y: wanted.y + .5 }
+      const base = defaultContent.npcs.find(entry => entry.id === npc.id)
+      const authored = base && (base.home.x === wanted.x && base.home.y === wanted.y || base.route.some(point => point.x === wanted.x && point.y === wanted.y))
+      const point = authored ? villagePoint(state.seed, state.worldVersion, wanted) : wanted
+      const goal = { x: point.x + .5, y: point.y + .5 }
       const old = this.actors[npc.id]
       const origin = old ? { x: old.x, y: old.y } : safePosition(this.world, state, goal)
-      const path = nearbyPath(this.world, state, origin, goal)
-      const start = path[0] ?? origin
-      this.actors[npc.id] = { ...start, direction: old?.direction ?? 'down', walking: false, path, step: 1, schedule: block }
+      const path = this.navigation.route(origin, goal, 3)
+      this.actors[npc.id] = { ...origin, direction: old?.direction ?? 'down', walking: false, path, step: 0, schedule: block }
     }
     for (const id of Object.keys(this.actors)) if (!state.content.npcs.some(npc => npc.id === id)) delete this.actors[id]
   }
@@ -288,8 +315,11 @@ export class Valley {
       const distance = Math.hypot(dx, dy)
       const step = .0019 * delta
       actor.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up')
-      if (distance <= step) { actor.x = target.x; actor.y = target.y; actor.step++ }
-      else { actor.x += dx / distance * step; actor.y += dy / distance * step }
+      const ratio = distance <= step ? 1 : step / distance
+      const x = actor.x + dx * ratio, y = actor.y + dy * ratio
+      if (!canStand(this.world, this.state, x, y)) { actor.path = []; actor.walking = false; continue }
+      actor.x = x; actor.y = y
+      if (ratio === 1) actor.step++
     }
   }
 }
