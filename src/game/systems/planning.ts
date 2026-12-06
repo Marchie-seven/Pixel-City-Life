@@ -1,0 +1,148 @@
+import type { Building, BuildingDef, GameState, Outcome, Point, Resources } from '../../types/game'
+import { label, msg } from '../../types/localization'
+import type { Valley } from '../engine'
+import { buildingAt, getTile, inBounds, key, propAt, solidProp } from '../world'
+import { seasonOf } from './calendar'
+import { debugEnabled, stock } from './debugRules'
+import { buildCostCheck, findBuilding, money, removeResources, updateBag, upgradeQuote } from './economy'
+import { count } from './narrative'
+
+export type PlanMode = 'road' | 'till' | 'plant'
+export const PLAN_LIMIT = 96
+export const planResult = (ok: boolean, code: string): Outcome => ({ ok, text: msg('alpha.' + code) })
+export function pathSegment(from: Point, to: Point) {
+  let { x, y } = from
+  const dx = Math.abs(to.x - x), dy = Math.abs(to.y - y)
+  const stepX = Math.sign(to.x - x), stepY = Math.sign(to.y - y)
+  const cells: Point[] = [{ x, y }]
+  let a = 0, b = 0
+  while ((x !== to.x || y !== to.y) && cells.length < PLAN_LIMIT + 1) {
+    if (x !== to.x && (y === to.y || (a + .5) * dy <= (b + .5) * dx)) { x += stepX; a++ }
+    else { y += stepY; b++ }
+    cells.push({ x, y })
+  }
+  return cells
+}
+export function traceRoad(path: Point[], target: Point): Point[] {
+  const match = (point: Point) => point.x === target.x && point.y === target.y
+  const previous = path.findIndex(match)
+  if (previous >= 0) return path.slice(0, previous + 1)
+  const next = path.slice()
+  for (const cell of pathSegment(path[path.length - 1], target).slice(1)) {
+    const visited = next.findIndex(point => point.x === cell.x && point.y === cell.y)
+    if (visited >= 0) next.length = visited + 1
+    else if (next.length <= PLAN_LIMIT) next.push(cell)
+    else break
+  }
+  return next
+}
+export function rectangle(from: Point, to: Point) {
+  const cells: Point[] = []
+  for (let y = Math.min(from.y, to.y); y <= Math.max(from.y, to.y); y++)
+    for (let x = Math.min(from.x, to.x); x <= Math.max(from.x, to.x); x++) {
+      cells.push({ x, y })
+      if (cells.length > PLAN_LIMIT) return cells
+    }
+  return cells
+}
+function add(target: Resources, source: Resources, multiplier = 1) {
+  for (const [item, quantity] of Object.entries(source)) target[item] = (target[item] ?? 0) + quantity * multiplier
+}
+export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], kind = 'road') {
+  const { state, world } = valley
+  const cells = [...new Map(selection.map(point => [key(point.x, point.y), point])).values()]
+  const materials: Resources = {}
+  const def = mode === 'road' ? findBuilding(state, kind) : undefined
+  const crop = mode === 'plant' ? state.content.crops.find(entry => entry.id === state.selectedCrop) : undefined
+  const invalid: Point[] = []
+  const skipped = new Set<string>()
+  let failure: Outcome | undefined
+  for (const point of cells) {
+    const { x, y } = point
+    if (mode === 'road') {
+      const existing = buildingAt(state, x, y)
+      const tile = getTile(world, x, y)
+      if (tile === 'bridge' || existing?.kind === kind || kind !== 'stone-road' && (tile === 'road' || existing?.kind === 'stone-road')) {
+        skipped.add(key(x, y)); continue
+      }
+      const check = def?.art === 'road' && def.width === 1 && def.height === 1 ? valley.placement(kind, x, y, true) : planResult(false, 'planInvalid')
+      if (!check.ok) { invalid.push(point); failure ??= check }
+    } else {
+      const plot = state.plots[key(x, y)]
+      const prop = propAt(world, state, x, y)
+      if (!inBounds(x, y) || !['grass', 'soil', 'forest'].includes(getTile(world, x, y)) || buildingAt(state, x, y) || prop && solidProp(prop.kind)
+        || (mode === 'till' ? !!plot : !plot || !!plot.crop)) invalid.push(point)
+    }
+  }
+  const effective = mode === 'road' ? cells.filter(p => !skipped.has(key(p.x, p.y))) : cells
+  const cost = def && !debugEnabled(state, 'freeBuild') ? def.price * effective.length : 0
+  if (def && !debugEnabled(state, 'freeBuild')) add(materials, def.materials, effective.length)
+  if (crop) materials[crop.seed] = effective.length
+  const energy = mode === 'till' && !debugEnabled(state, 'energy') ? effective.length * 3 : 0
+  const outcome = cells.length > PLAN_LIMIT ? planResult(false, 'planTooLarge')
+    : !effective.length ? cells.length ? { ok: false, text: msg('district.roadAlready') } : planResult(false, 'planEmpty') : failure ?? (invalid.length ? planResult(false, 'planInvalid')
+    : mode === 'plant' && (!crop || !crop.seasons.includes(seasonOf(state.day))) ? planResult(false, 'planSeason')
+    : state.player.energy < energy ? { ok: false, text: msg('feedback.tired') }
+    : mode === 'road' ? buildCostCheck(state, cost, materials)
+    : Object.entries(materials).some(([id, amount]) => stock(state, id) < amount) ? { ok: false, text: msg('feedback.moreSeeds') } : planResult(true, 'planReady'))
+  return { effective, invalid, cost, materials, energy, outcome, crop }
+}
+export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind = 'road') {
+  const quote = quotePlan(valley, mode, points, kind)
+  if (!quote.outcome.ok) return quote.outcome
+  const state = valley.state
+  money(state, -quote.cost)
+  removeResources(state, quote.materials)
+  state.player.energy -= quote.energy
+  if (mode === 'road' && kind === 'stone-road') {
+    const paving = new Set(quote.effective.map(p => key(p.x, p.y)))
+    state.buildings = state.buildings.filter(b => b.kind !== 'road' || !paving.has(key(b.x, b.y)))
+  }
+  for (const p of quote.effective) {
+    const id = key(p.x, p.y)
+    if (mode === 'road') {
+      state.buildings.push({ ...p, uid: 'build-' + state.serial++, kind, level: 1, condition: 100 })
+      count(state, 'build', 1, kind)
+    } else if (mode === 'till') {
+      state.plots[id] = { ...p, growth: 0, watered: state.weather === 'Rain', planted: state.day }
+      count(state, 'till')
+    } else if (quote.crop) {
+      const crop = quote.crop
+      Object.assign(state.plots[id], { crop: crop.id, growth: debugEnabled(state, 'instantCrops') ? crop.days : 0, planted: state.day })
+      count(state, 'plant', 1, crop.id)
+    }
+  }
+  valley.refresh()
+  return { ok: true, text: msg('alpha.planApplied', { count: quote.effective.length }) }
+}
+
+export type BuildingBulk = 'upgrade' | 'repair' | 'remove'
+export const repairCost = (def: BuildingDef, building: Building) => Math.max(8, Math.ceil(def.price * (100 - building.condition) / 340))
+export function buildingBatch(state: GameState, ids: string[], action: BuildingBulk) {
+  const selected = new Set(ids)
+  const targets = state.buildings.flatMap(b => {
+    if (!selected.has(b.uid)) return []
+    const def = findBuilding(state, b.kind)
+    if (!def || (action === 'upgrade' ? b.level >= 3 || def.art === 'road' : action === 'repair' ? b.condition >= 100 : b.original)) return []
+    return [{ b, def }]
+  })
+  const materials: Resources = {}
+  let cost = 0
+  if (!debugEnabled(state, 'freeBuild')) for (const { b, def } of targets) {
+    if (action === 'upgrade') { const quote = upgradeQuote(def, b.level); cost += quote.price; add(materials, quote.materials) }
+    else if (action === 'repair') cost += repairCost(def, b)
+  }
+  return { targets, cost, materials, skipped: selected.size - targets.length,
+    outcome: targets.length ? buildCostCheck(state, cost, materials) : planResult(false, 'planEmpty') }
+}
+export function applyBuildingBatch(valley: Valley, ids: string[], action: BuildingBulk) {
+  const quote = buildingBatch(valley.state, ids, action)
+  if (!quote.outcome.ok) return quote.outcome
+  for (const { b } of quote.targets) valley.manage(b.uid, action, true)
+  valley.refresh()
+  valley.residents.rebuild()
+  return { ok: true, text: msg('alpha.planApplied', { count: quote.targets.length }) }
+}
+export function materialLabels(state: GameState, materials: Resources) {
+  return Object.entries(materials).map(([id, count]) => msg('ui.amount', { count, name: label('items', id, 'name', state.content.items.find(i => i.id === id)?.name) }))
+}

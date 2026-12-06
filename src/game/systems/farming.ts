@@ -3,6 +3,7 @@ import { label, msg, type DisplayText } from '../../types/localization'
 import { buildingAt, getTile, key, propAt, solidProp, type World } from '../world'
 import { seasonOf } from './calendar'
 import { byCount, storage, updateBag } from './economy'
+import { activePolicy } from './governance'
 import { count } from './narrative'
 import { debugEnabled, stock } from './debugRules'
 
@@ -23,13 +24,14 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
   if (Math.hypot(state.player.x - x - .5, state.player.y - y - .5) > 2.8) return fail(msg('feedback.closer'))
   if (tool === 'axe' || tool === 'pick' || (tool === 'hand' && prop?.kind === 'berry')) {
     const harvest = tool === 'axe' && (prop?.kind === 'pine' || prop?.kind === 'oak') ? { id: 'wood', quantity: 4, energy: 4, regrow: 3 }
-      : tool === 'pick' && prop?.kind === 'rock' ? { id: 'stone', quantity: 3, energy: 4, regrow: 3 }
+      : tool === 'pick' && prop?.kind === 'rock' ? { id: prop.mineral ?? 'stone', quantity: 3, energy: 4, regrow: prop.mineral ? 8 : 3 }
         : tool === 'hand' && prop?.kind === 'berry' ? { id: 'berry', quantity: 3, energy: 0, regrow: 2 } : undefined
     if (!harvest) return fail(tool === 'axe' ? msg('feedback.targetTree') : msg('feedback.targetRock'))
+    if (!state.content.items.some(item => item.id === harvest.id)) return fail(msg('district.unavailableMineral'))
     if (byCount(state.bag) + harvest.quantity > storage(state)) return fail(msg('feedback.storageFull'))
     if (!useEnergy(state, harvest.energy)) return fail(msg('feedback.tired'))
     state.depleted[pos] = state.day + harvest.regrow
-    updateBag(state, { [harvest.id]: harvest.quantity })
+    updateBag(state, { [harvest.id]: harvest.quantity }, 'production', 'player')
     count(state, 'gather', harvest.quantity, harvest.id)
     return success(msg('feedback.gathered', { quantity: harvest.quantity, item: label('items', harvest.id, 'name') }))
   }
@@ -65,7 +67,7 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
   const crop = state.content.crops.find(entry => entry.id === plot.crop)
   if (!crop || plot.growth < crop.days) return fail(msg('feedback.unripe'))
   if (byCount(state.bag) + crop.yield > storage(state)) return fail(msg('feedback.storageFull'))
-  updateBag(state, { [crop.product]: crop.yield })
+  updateBag(state, { [crop.product]: crop.yield }, 'production', 'player')
   count(state, 'harvest', 1, crop.id)
   delete plot.crop
   plot.growth = 0
@@ -87,7 +89,7 @@ export function grow(state: GameState, tomorrow: number) {
     const crop = state.content.crops.find(def => def.id === plot.crop)
     if (crop && crop.seasons.includes(seasonOf(state.day))) {
       const previousGrowth = plot.growth
-      if (plot.watered && state.weather !== 'Snow') plot.growth = Math.min(crop.days, plot.growth + 1)
+      if ((plot.watered || activePolicy(state, 'irrigation')) && state.weather !== 'Snow') plot.growth = Math.min(crop.days, plot.growth + 1)
       if (previousGrowth < crop.days && plot.growth >= crop.days) ripe[crop.id] = (ripe[crop.id] ?? 0) + 1
       if (plot.growth < crop.days && !crop.seasons.includes(seasonOf(tomorrow))) {
         delete plot.crop

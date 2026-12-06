@@ -1,5 +1,10 @@
+import { migrationCapacity } from './migration'
+import { prosperity } from './prosperity'
 import type { Building, BuildingDef, GameState, Outcome, Resources } from '../../types/game'
 import { label, msg } from '../../types/localization'
+import { managedIndustries } from '../../data/regional-content'
+import { activePolicy, policyUpkeep } from './governance'
+import { allocateInventory, emptyProduction, industryDay, logFlow, type Flow } from './production'
 import { debugEnabled, stock, unlimitedItem } from './debugRules'
 
 export const stages = [
@@ -11,15 +16,21 @@ export const stages = [
 ]
 export function findBuilding(state: GameState, kind: string) { return state.content.buildings.find(def => def.id === kind) }
 export function byCount(resources: Resources) { return Object.values(resources).reduce((sum, n) => sum + n, 0) }
-export function updateBag(state: Pick<GameState, 'bag'>, changes: Resources) {
+export function updateBag(state: Pick<GameState, 'bag'> & Partial<Pick<GameState, 'production'>>, changes: Resources, flow: Flow = 'usage', source?: string, unitPrice = 0) {
   for (const [id, amount] of Object.entries(changes)) {
     if (amount < 0 && unlimitedItem(state, id)) continue
-    state.bag[id] = Math.max(0, Math.min(1e9, (state.bag[id] ?? 0) + amount))
+    const before = state.bag[id] ?? 0
+    state.bag[id] = Math.max(0, Math.min(1e9, before + amount))
+    if (state.production) {
+      const difference = state.bag[id] - before
+      if (difference < 0) allocateInventory(state as GameState, id, before, -difference, unitPrice)
+      logFlow(state as GameState, id, difference, flow, source)
+    }
     if (state.bag[id] === 0) delete state.bag[id]
   }
 }
-export function removeResources(state: Pick<GameState, 'bag'>, resources: Resources) {
-  updateBag(state, Object.fromEntries(Object.entries(resources).map(([id, amount]) => [id, -amount])))
+export function removeResources(state: Pick<GameState, 'bag'> & Partial<Pick<GameState, 'production'>>, resources: Resources, source?: string) {
+  updateBag(state, Object.fromEntries(Object.entries(resources).map(([id, amount]) => [id, -amount])), 'usage', source)
 }
 export function money(state: GameState, delta: number) {
   if (delta < 0 && debugEnabled(state, 'gold')) return
@@ -42,7 +53,7 @@ export function cityStats(state: GameState) {
     revenue += def.revenue * building.level * building.condition / 100
   }
   const employed = Math.min(state.population, jobs)
-  return { housing, jobs, amenities, operating, upkeep: Math.max(0, upkeep - power), revenue: Math.round(revenue), employed, employment: state.population ? Math.round(employed / state.population * 100) : 0 }
+  return { housing, jobs, amenities, operating, upkeep: Math.max(0, upkeep - power) + policyUpkeep(state), revenue: Math.round(revenue), employed, employment: state.population ? Math.round(employed / state.population * 100) : 0 }
 }
 export function storage(state: GameState) {
   return 280 + state.buildings.filter(b => findBuilding(state, b.kind)?.art === 'warehouse').reduce((sum, b) => sum + b.level * 220, 0)
@@ -79,8 +90,15 @@ export function upgrade(state: GameState, building: Building): Outcome {
 export function prices(state: GameState, id: string) {
   const item = state.content.items.find(entry => entry.id === id)
   if (!item) return { buy: 0, sell: 0 }
-  const modifier = state.priceEffects.filter(entry => entry.expires > state.day).reduce((_, entry) => entry.multiplier, 1)
-  return { buy: item.buy ? Math.max(1, Math.round(item.buy * modifier)) : 0, sell: item.sell ? Math.max(1, Math.round(item.sell * modifier)) : 0 }
+  const event = state.priceEffects.filter(entry => entry.expires > state.day).reduce((_, entry) => entry.multiplier, 1)
+  const demand = id === 'food' || id === 'bread' ? state.population * .22 : 2 + state.stage
+  const traded = (state.production.imports[id] ?? 0) - (state.production.exports[id] ?? 0)
+  const produced = state.ledger.at(-1)?.production?.produced[id] ?? 0
+  const pressure = Math.max(.72, Math.min(1.4, 1 + (demand + traded - produced) * .006 - Math.min(80, (state.bag[id] ?? 0) + stockOnHand(state, id)) * .003))
+  // Purchases and sales share a stable spread even when the next unit moves the price.
+  const buy = item.buy ? Math.max(2, Math.round(item.buy * event * pressure)) : 0
+  const sell = item.sell ? Math.max(1, Math.round(item.sell * event * pressure * (activePolicy(state, 'trade') ? 1.1 : 1))) : 0
+  return { buy, sell: buy ? Math.min(sell, Math.floor(buy * .69), Math.max(1, Math.floor(item.buy * event * .7))) : sell }
 }
 export const MAX_ORDER = 100
 export function stockOnHand(state: GameState, id: string) {
@@ -105,13 +123,13 @@ export function trade(state: GameState, id: string, quantity: number, direction:
     if (byCount(state.bag) + quantity > storage(state)) return { ok: false, text: msg('feedback.storageFull') }
     if (state.gold < price * quantity && !debugEnabled(state, 'gold')) return { ok: false, text: msg('feedback.notEnoughGold') }
     money(state, -price * quantity)
-    updateBag(state, { [id]: quantity })
+    updateBag(state, { [id]: quantity }, 'trade')
     state.marketStock[id] = available - quantity
   } else {
     if (stock(state, id) < quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
     if (1_000_000_000 - state.gold < price * quantity) return { ok: false, text: msg('living.treasuryFull') }
     money(state, price * quantity)
-    updateBag(state, { [id]: -quantity })
+    updateBag(state, { [id]: -quantity }, 'trade', undefined, price)
     state.marketStock[id] = Math.min(MAX_ORDER, available + quantity)
   }
   return { ok: true, text: msg(direction === 'buy' ? 'feedback.bought' : 'feedback.sold', { quantity, item: label('items', id, 'name') }) }
@@ -138,10 +156,12 @@ export function forecastTown(state: GameState) {
   const capacity = storage(state)
   let sales = 0
   let idle = 0
+  const operations: { source: string; input: Resources; output: Resources; income: number; expenses: number }[] = []
   const artisanSites = new Set(Object.values(state.residents).filter(person => person.profession === 'artisan').map(person => person.workplace))
   for (const building of state.buildings) {
     const def = findBuilding(state, building.kind)
     if (!def || building.condition <= 0) continue
+    if (managedIndustries.has(building.kind)) continue
     const staffedIndustry = building.kind === 'sawmill' || building.kind === 'forge' || artisanSites.has(building.uid)
     if (staffedIndustry) { sales += def.revenue * building.level * building.condition / 100; continue }
     const input = Object.fromEntries(Object.entries(def.input).map(([id, count]) => [id, count * building.level]))
@@ -151,35 +171,52 @@ export function forecastTown(state: GameState) {
     if (byCount(output) && byCount(inventory.bag) + byCount(output) - byCount(debits) > capacity) continue
     removeResources(inventory, debits)
     updateBag(inventory, output)
-    sales += def.revenue * building.level * building.condition / 100
+    const earnings = def.revenue * building.level * building.condition / 100
+    sales += earnings
+    operations.push({ source: building.uid, input: debits, output, income: Math.round(earnings * staffing), expenses: def.upkeep * building.level })
   }
   const income = Math.round(sales * staffing + state.population * (3 + state.satisfaction / 30) + (state.flags.includes('trade-contract') ? 42 : 0))
   const paid = debugEnabled(state, 'gold') || state.gold + income >= stats.upkeep
-  const target = Math.min(100, 48 + stats.amenities * 1.5 + stats.employment * .17 + (fed ? 9 : -19) + (paid ? 0 : -12))
+  const target = Math.min(100, 48 + stats.amenities * 1.5 + stats.employment * .17 + (fed ? 9 : -19) + (paid ? 0 : -12) + (activePolicy(state, 'welfare') ? 9 : 0))
   const satisfaction = Math.round(Math.max(0, Math.min(100, state.satisfaction + (target - state.satisfaction) * .24)))
   const housing = Math.max(0, stats.housing - state.population)
   const jobs = Math.max(0, stats.jobs - state.population)
   const blocks: ('housing' | 'jobs' | 'food' | 'satisfaction')[] = []
   if (!housing) blocks.push('housing')
   if (!jobs) blocks.push('jobs')
-  if (!fed) blocks.push('food')
+  const prosperityScore = prosperity(state).score
+  const capacityLimits = migrationCapacity(state.stage, state.population, availableFood, satisfaction, prosperityScore, debugEnabled(state, 'migration'))
+  if (!fed || capacityLimits.foodCapacity < 1) blocks.push('food')
   if (satisfaction < MIGRATION_SATISFACTION) blocks.push('satisfaction')
-  const arrivals = blocks.length ? 0 : Math.min(housing, jobs, debugEnabled(state, 'migration') ? 10 : satisfaction >= 80 ? 2 : 1)
-  return { stats, foodRequired, availableFood, fed, income, paid, satisfaction, housing, jobs, arrivals, blocks, idle, inventory: inventory.bag }
+  const arrivals = blocks.length ? 0 : Math.min(housing, jobs, capacityLimits.migrationCap, capacityLimits.demand, capacityLimits.foodCapacity)
+  return { stats, foodRequired, availableFood, fed, income, paid, satisfaction, housing, jobs, arrivals, prosperityScore, ...capacityLimits, blocks, idle, inventory: inventory.bag, operations, ration: unlimitedItem(state, 'food') ? 0 : Math.min(foodRequired, availableFood) }
 }
 export function settle(state: GameState) {
   const forecast = forecastTown(state)
+  const quotes = Object.fromEntries(state.content.items.map(item => [item.id, prices(state, item.id)]))
+  for (const [id, value] of Object.entries(state.bag)) {
+    const lost = value - (forecast.inventory[id] ?? 0)
+    if (lost > 0) allocateInventory(state, id, value, lost)
+  }
   state.bag = forecast.inventory
+  logFlow(state, 'food', -forecast.ration, 'usage')
+  for (const op of forecast.operations) {
+    const record = industryDay(state, op.source)
+    record.attempts++; record.batches++; record.income += op.income; record.expenses += op.expenses
+    for (const [id, amount] of Object.entries(op.input)) logFlow(state, id, -amount, 'production', op.source)
+    for (const [id, amount] of Object.entries(op.output)) logFlow(state, id, amount, 'production', op.source)
+  }
   money(state, forecast.income)
   money(state, -forecast.stats.upkeep)
   if (!forecast.paid) for (const building of state.buildings) building.condition = Math.max(35, building.condition - 4)
   state.satisfaction = forecast.satisfaction
   state.population += forecast.arrivals || (state.satisfaction < 35 && state.population > 2 ? -1 : 0)
-  const stock = Object.fromEntries(['wood', 'stone', 'food', 'brick'].map(id => [id, state.bag[id] ?? 0]))
+  const stock = Object.fromEntries([...new Set(['wood', 'stone', 'food', 'brick', ...Object.keys(state.bag), ...Object.keys(state.dayStock)])].map(id => [id, state.bag[id] ?? 0]))
   state.ledger = state.ledger.filter(row => row.day !== state.day)
-  state.ledger.push({ day: state.day, income: state.dayIncome, expenses: state.dayExpenses, gold: state.gold, resources: stock, changes: Object.fromEntries(Object.entries(stock).map(([id, count]) => [id, count - (state.dayStock[id] ?? 0)])) })
+  state.ledger.push({ day: state.day, income: state.dayIncome, expenses: state.dayExpenses, gold: state.gold, resources: stock, quotes, production: state.production, changes: Object.fromEntries(Object.entries(stock).map(([id, count]) => [id, count - (state.dayStock[id] ?? 0)])) })
   state.ledger = state.ledger.slice(-40)
   state.dayStock = stock
+  state.production = emptyProduction()
   state.dayIncome = 0
   state.dayExpenses = 0
   return forecast

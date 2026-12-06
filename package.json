@@ -1,6 +1,6 @@
 {
   "name": "pixel-city-life",
-  "version": "0.2.1",
+  "version": "0.3.1-alpha",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,9 @@
     "test": "vitest run",
     "test:browser": "node tests/browser.mjs",
     "test:living": "node tests/living-browser.mjs",
-    "test:developer": "node tests/developer-browser.mjs"
+    "test:developer": "node tests/developer-browser.mjs",
+    "test:regional": "node tests/regional-browser.mjs",
+    "test:districts": "node tests/district-browser.mjs"
   },
   "dependencies": {
     "lucide-vue-next": "^0.544.0",

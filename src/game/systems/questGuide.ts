@@ -1,3 +1,4 @@
+import { entrance } from '../footprint'
 import type { GameState, Objective, Point } from '../../types/game'
 import { label, msg, type DisplayText } from '../../types/localization'
 import { propAt, TILE_SIZE, type World } from '../world'
@@ -55,7 +56,7 @@ export function trackedTargets(state: GameState, world: World, actors: Actors): 
         : objective.metric === 'trade' ? findBuilding(state, b.kind)?.art === 'market' : b.kind === (objective.target ?? b.kind) && b.level < 3)
       const first = eligible.sort((a, b) => Math.hypot(a.x - state.player.x, a.y - state.player.y) - Math.hypot(b.x - state.player.x, b.y - state.player.y))[0]
       const def = first && findBuilding(state, first.kind)
-      if (def) marker = { x: first.x + def.width / 2, y: first.y + def.height, kind: 'building', id: first.uid, name: label('buildings', def.id, 'name') }
+      if (def) marker = { ...entrance(first, def), kind: 'building', id: first.uid, name: label('buildings', def.id, 'name') }
     } else if (guide?.kind === 'area' || (!guide && ['roots', 'basket'].includes(quest.id))) {
       const point = guide?.kind === 'area' ? { x: guide.x + .5, y: guide.y + .5 } : villagePoint(state.seed, state.worldVersion, { x: 60.5, y: 66.5 })
       marker = { ...point, kind: 'area', name: msg(guide ? 'marker.area' : 'marker.garden') }

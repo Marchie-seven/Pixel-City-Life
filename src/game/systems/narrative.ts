@@ -4,6 +4,7 @@ import { label, msg, type DisplayText } from '../../types/localization'
 import { hash, noise } from '../world'
 import { climateWaters, seasonOf } from './calendar'
 import { cityStats, money, updateBag } from './economy'
+import { addGovernance } from './governance'
 import { recordNotice } from './notices'
 import { debugEnabled, debugRules, stock } from './debugRules'
 
@@ -60,7 +61,7 @@ export function applyEffects(state: GameState, effects: Effect[], duration = 2) 
     if (effect.price) state.priceEffects.push({ multiplier: effect.price, expires: state.day + duration })
   }
   money(state, gold)
-  updateBag(state, items)
+  for (const [id, amount] of Object.entries(items)) updateBag(state, { [id]: amount }, amount > 0 ? 'transfer' : 'usage')
   if (state.population > beforePopulation) recordNotice(state, 'migration', { amount: state.population - beforePopulation })
 }
 export function dailyQuest(state: GameState) {
@@ -108,6 +109,7 @@ export function claim(state: GameState, id: string, giver?: string, force = fals
   if (!canApply(state, quest.reward)) return outcome(false, msg('feedback.questSupplies'))
   state.quests[id].status = 'complete'
   state.reputation++
+  addGovernance(state, quest.type === 'main' ? 2 : 1)
   if (quest.type === 'main') addResearch(state, 3)
   applyEffects(state, quest.reward)
   startMainQuest(state)

@@ -10,7 +10,7 @@ import { SEASONS, seasonOf } from '../game/systems/calendar'
 import { msg } from '../types/localization'
 import type { Outcome, Season, Weather } from '../types/game'
 const props = defineProps<{ tick: number; fps: number; frameMs: number; errors: string[] }>()
-const emit = defineEmits<{ action: [outcome: Outcome, dirty?: boolean]; map: []; residents: []; region: []; journal: []; events: []; resetError: [] }>()
+const emit = defineEmits<{ action: [outcome: Outcome, dirty?: boolean]; map: []; residents: []; region: []; journal: []; events: []; resetError: []; intro: []; industry: []; policies: []; bulk: []; zones: [] }>()
 const game = useSession()
 const tool = computed(() => new DeveloperTools(game.valley))
 const state = computed(() => game.state)
@@ -29,7 +29,7 @@ const days = ref(1), event = ref(state.value.content.events[0]?.id ?? ''), quest
 const chapter = ref(state.value.content.quests.find(q => q.type === 'main')?.id ?? '')
 const statValue = computed(() => {
   void props.tick
-  return stat.value === 'energy' ? state.value.player.energy : stat.value === 'science' ? state.value.research.points : state.value[stat.value]
+  return stat.value === 'energy' ? state.value.player.energy : stat.value === 'science' ? state.value.research.points : stat.value === 'governance' ? state.value.governance.points : state.value[stat.value]
 })
 const actors = computed(() => { void props.tick; return Object.values(state.value.residents) })
 const cargo = computed(() => {
@@ -50,7 +50,7 @@ const countByActivity = computed(() => {
 })
 const shortcuts: { field: TestStat; amount: number }[] = [
   { field: 'gold', amount: 1000 }, { field: 'gold', amount: 10000 }, { field: 'gold', amount: 100000 },
-  { field: 'science', amount: 1000 }, { field: 'population', amount: 10 },
+  { field: 'science', amount: 1000 }, { field: 'governance', amount: 100 }, { field: 'population', amount: 10 },
 ]
 const run = (outcome: Outcome) => emit('action', outcome, outcome.ok)
 const name = (category: 'items' | 'buildings' | 'quests' | 'events', id: string) => contentT(state.value.content, category, id, 'name')
@@ -97,7 +97,7 @@ function changeRate(index: number) {
       <nav class="dev-tabs" :aria-label="t('dev.title')"><button v-for="lab of labs" :key="lab" class="button" :class="{ primary: active === lab }" :aria-pressed="active === lab" @click="active = lab">{{ t('dev.tab.' + lab) }}</button></nav>
       <section v-if="active === 'resources'" class="dev-page">
         <div class="dev-checks">
-          <label v-for="flag of debugSwitches.slice(0, 8)" :key="flag"><input type="checkbox" :checked="rules.switches[flag]" @change="run(tool.toggle(flag, ($event.target as HTMLInputElement).checked))" />{{ t('dev.flag.' + flag) }}</label>
+          <label v-for="flag of [...debugSwitches.slice(0, 8), 'governance' as const]" :key="flag"><input type="checkbox" :checked="rules.switches[flag]" @change="run(tool.toggle(flag, ($event.target as HTMLInputElement).checked))" />{{ t('dev.flag.' + flag) }}</label>
         </div>
         <div class="dev-row">
           <label>{{ t('dev.statField') }}<select v-model="stat" :aria-label="t('dev.statField')"><option v-for="field of testStats" :key="field" :value="field">{{ t('dev.stat.' + field) }}</option></select></label>
@@ -131,6 +131,7 @@ function changeRate(index: number) {
         <div v-if="state.ledger.length" class="dev-chips"><span v-for="(delta, id) of state.ledger.at(-1)?.changes" :key="id">{{ name('items', id) }} {{ delta >= 0 ? '+' : '' }}{{ n(delta) }}</span></div>
       </section>
       <section v-else-if="active === 'technology'" class="dev-page">
+        <div class="button-row"><button class="button" @click="emit('industry')">{{ t('alpha.industry') }}</button><button class="button" @click="emit('policies')">{{ t('alpha.policies') }}</button><button class="button" @click="emit('bulk')">{{ t('alpha.bulk') }}</button><button class="button" @click="emit('zones')">{{ t('panel.zones') }}</button></div>
         <div class="dev-checks">
           <label v-for="flag of debugSwitches.slice(8, 13)" :key="flag"><input type="checkbox" :checked="rules.switches[flag]" @change="run(tool.toggle(flag, ($event.target as HTMLInputElement).checked))" />{{ t('dev.flag.' + flag) }}</label>
         </div>
@@ -168,6 +169,7 @@ function changeRate(index: number) {
         <label class="dev-check"><input v-model="rules.collision" type="checkbox" />{{ t('dev.collision') }}</label>
       </section>
       <section v-else-if="active === 'story'" class="dev-page">
+        <button class="button" @click="emit('intro')">{{ t('alpha.replay') }}</button>
         <div class="dev-row"><label>{{ t('dev.event') }}<select v-model="event" :aria-label="t('dev.event')"><option v-for="def of state.content.events" :key="def.id" :value="def.id">{{ name('events', def.id) }}</option></select></label><button class="button" @click="run(tool.event(event))">{{ t('dev.trigger') }}</button><button class="button" @click="emit('events')">{{ t('panel.events') }}</button></div>
         <div class="dev-row"><label>{{ t('dev.quest') }}<select v-model="quest" :aria-label="t('dev.quest')"><option v-for="def of state.content.quests" :key="def.id" :value="def.id">{{ name('quests', def.id) }}</option></select></label><button class="button" @click="run(tool.quest(quest))">{{ t('dev.finishQuest') }}</button></div>
         <div class="dev-row"><label>{{ t('dev.chapter') }}<select v-model="chapter"><option v-for="def of state.content.quests.filter(q => q.type === 'main')" :key="def.id" :value="def.id">{{ name('quests', def.id) }}</option></select></label><button class="button" @click="run(tool.chapter(chapter))">{{ t('dev.switchChapter') }}</button><button class="button" @click="emit('journal')">{{ t('nav.journal') }}</button></div>

@@ -11,7 +11,7 @@ export type BuildingArt = 'cottage' | 'apartment' | 'market' | 'farm' | 'warehou
 export interface BuildingDef {
   id: string; name: string; description: string; art: BuildingArt; width: number; height: number;
   stage: number; price: number; materials: Resources; upkeep: number; revenue: number; housing: number;
-  jobs: number; amenity: number; output: Resources; input: Resources; walkable?: boolean; technology?: import('../game/systems/research').Technology
+  jobs: number; amenity: number; output: Resources; input: Resources; walkable?: boolean; technology?: import('../game/systems/research').Technology; prosperity?: number; office?: number
 }
 export interface ItemDef { id: string; name: string; description: string; buy: number; sell: number; art: string; energy?: number }
 export interface CropDef {
@@ -48,18 +48,27 @@ export interface Content {
   translations?: ContentTranslations
 }
 export interface Building extends Point {
+  orientation?: import('../game/footprint').Orientation
   uid: string; kind: string; level: number; condition: number; original?: boolean
 }
 export interface Plot extends Point { crop?: string; growth: number; watered: boolean; planted: number }
 export interface QuestProgress { status: 'active' | 'complete'; start: Record<string, number>; day: number }
 export interface LedgerRow {
   day: number; income: number; expenses: number; gold: number; resources: Resources; changes: Resources
+  quotes?: Record<string, { buy: number; sell: number }>
+  production?: import('../game/systems/production').Production
 }
 export interface ActiveEvent { id: string; day: number; expires: number; choice?: number }
 export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 'supplies' | 'finance' | 'event' | 'research' | 'appointment' | 'regional'
 export interface TownNotice { day: number; minute: number; kind: NoticeKind; subject?: string; amount?: number }
 export interface TutorialState { status: 'active' | 'complete' | 'skipped'; step: number; baseline: Record<string, number> }
 export interface GameState {
+  zones: import('../game/systems/zones').Zone[]
+  zoneSerial: number
+  zoneOverlay: boolean
+  production: import('../game/systems/production').Production;
+  logistics: import('../game/systems/transport').Logistics;
+  governance: { points: number; active: import('../game/systems/governance').Policy[]; roadLinks: number; appointed: boolean };
   worldVersion: import('../game/generation').WorldVersion; worldType: import('../game/generation').WorldType; pins: Point[];
   residents: Record<string, import('../game/systems/residents').Resident>; marketStock: Resources;
   research: import('../game/systems/research').Research; rank: number; region: import('../game/systems/region').RegionState;

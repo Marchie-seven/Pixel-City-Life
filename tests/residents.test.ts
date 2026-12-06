@@ -1,3 +1,4 @@
+import { editZone } from '../src/game/systems/zones'
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
 import { MINUTE_MS } from '../src/game/systems/clock'
@@ -41,6 +42,7 @@ describe('resident work and inventory', () => {
     const valley = new Valley(state)
     expect(valley.residents.assign('oren', 'miner', 'cooperative').ok).toBe(false)
     state.buildings.push({ uid: 'stone-depot', kind: 'warehouse', level: 1, condition: 100, x: 48, y: 59 })
+    editZone(state, 'mining', { x: 25, y: 36, width: 47, height: 47 })
     valley.refresh()
     for (const id of Object.keys(valley.actors).slice(0, 3)) expect(valley.residents.assign(id, 'miner', 'stone-depot').ok).toBe(true)
     const fourth = Object.keys(valley.actors)[3]

@@ -1,0 +1,175 @@
+import { chromium, expect } from '@playwright/test'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+
+const url = process.env.PCL_URL ?? 'http://127.0.0.1:5173/'
+const browser = await chromium.launch({
+  channel: process.env.PCL_BROWSER ?? (process.platform === 'win32' ? 'chrome' : undefined),
+  headless: true, args: ['--no-proxy-server'],
+})
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+page.setDefaultTimeout(9000)
+const errors = []
+page.on('pageerror', error => errors.push(error.message))
+page.on('console', message => { if (message.type() === 'warning' && message.text().includes('intlify')) errors.push(message.text()) })
+const modal = page.getByRole('dialog')
+const btn = (name, view = page) => view.getByRole('button', { name, exact: true })
+const language = () => page.locator('.header-actions .locale-picker select')
+const save = () => page.evaluate(() => new Promise((resolve, reject) => {
+  const open = indexedDB.open('pixel-city-life', 1)
+  open.onerror = () => reject(open.error)
+  open.onsuccess = () => {
+    const read = open.result.transaction('slots').objectStore('slots').get(Number(localStorage.getItem('pcl-slot') ?? 1))
+    read.onerror = () => { open.result.close(); reject(read.error) }
+    read.onsuccess = () => { open.result.close(); resolve(read.result) }
+  }
+}))
+const move = ([x, y]) => page.mouse.move(x, y, { steps: 8 })
+const openDistricts = async () => {
+  await btn('Town Hall').click()
+  await btn('District Planning', modal).click()
+}
+try {
+  await mkdir('test-results', { recursive: true })
+  await page.addInitScript(() => { if (!localStorage.getItem('pcl-locale')) localStorage.setItem('pcl-locale', 'en-US') })
+  await page.goto(url)
+  await expect(page.locator('.version')).toHaveText('v0.3.1 Alpha')
+  const film = page.locator('.opening-frame canvas')
+  await expect(film).toBeVisible()
+  const foreground = () => film.evaluate(c => Array.from(c.getContext('2d').getImageData(150, 170, 87, 43).data))
+  await page.waitForTimeout(1500)
+  const before = await foreground()
+  await expect.poll(foreground, { timeout: 6500, intervals: [250, 500] }).not.toEqual(before)
+  await page.waitForTimeout(2400)
+  await page.screenshot({ path: 'test-results/v031-office.png' })
+  await btn('Skip prologue').click()
+  await btn('Pause time').click()
+  await expect.poll(async () => (await save()).state.speed).toBe(0)
+  const starting = (await save()).state
+  assert.equal(starting.worldVersion, 3)
+  const selection = await page.evaluate(async state => {
+    const { Valley } = await import('/src/game/engine.ts')
+    const { quotePlan } = await import('/src/game/systems/planning.ts')
+    const valley = new Valley(state)
+    const candidates = [], roads = []
+    const x0 = Math.floor(state.player.x), y0 = Math.floor(state.player.y)
+    for (let y = y0 - 5; y <= y0 + 5; y++) for (let x = x0 - 8; x < x0 + 7; x++) {
+      if (!valley.placement('farm', x, y, true).ok && valley.placement('farm', x, y, true, 1).ok) candidates.push([x, y])
+      const line = Array.from({ length: 4 }, (_, i) => ({ x: x + i, y }))
+      const quote = quotePlan(valley, 'road', line)
+      if (quote.outcome.ok && quote.effective.length === 4) roads.push(line.map(p => [p.x, p.y]))
+    }
+    return { candidates, roads }
+  }, starting)
+  assert.ok(selection.candidates.length && selection.roads.length)
+  const box = await page.locator('.world-canvas canvas').boundingBox()
+  const zoom = Math.min(2.35, Math.max(1.25, box.width / 430))
+  const screen = ([x, y]) => [
+    box.x + box.width / 2 + ((x + .5) * 16 - Math.round(starting.player.x * 16)) * zoom,
+    box.y + box.height / 2 + ((y + .5) * 16 - Math.round(starting.player.y * 16)) * zoom,
+  ]
+  const road = selection.roads.find(line => line.every(p => screen(p)[1] > box.y + 80 && screen(p)[1] < box.y + box.height - 105))
+  assert.ok(road)
+  await page.keyboard.press('b')
+  await modal.getByRole('button', { name: /^Dirt Path/ }).click()
+  await move(screen(road[0]))
+  await page.mouse.down()
+  await move(screen(road[3]))
+  const quote = page.locator('.plan-toolbar')
+  await expect(quote).toContainText('4 tiles')
+  const fullCost = await quote.locator('strong').last().innerText()
+  await move(screen(road[1]))
+  await expect(quote).toContainText('2 tiles')
+  assert.notEqual(await quote.locator('strong').last().innerText(), fullCost)
+  await page.mouse.up()
+  await page.mouse.click(...screen(road[1]), { button: 'right' })
+  await expect(quote).toHaveCount(0)
+  assert.equal((await save()).state.gold, starting.gold)
+
+  const site = selection.candidates.find(p => screen(p)[1] > box.y + 95 && screen(p)[1] < box.y + box.height - 105)
+  assert.ok(site)
+  await page.keyboard.press('b')
+  await modal.getByRole('button', { name: /^Farmstead/ }).click()
+  await page.keyboard.press('r')
+  await expect(page.locator('.map-mode')).toHaveAttribute('data-orientation', '1')
+  for (let i = 0; i < 3; i++) await page.keyboard.press('r')
+  await expect(page.locator('.map-mode')).toHaveAttribute('data-orientation', '0')
+  await page.mouse.click(...screen(site))
+  await expect(page.locator('.toast')).toHaveClass(/bad/)
+  await page.mouse.click(...screen(site))
+  await expect(page.locator('.toast')).toContainText('Preview rotated 90°')
+  await page.mouse.click(...screen(site))
+  await expect.poll(async () => (await save()).state.buildings.at(-1).orientation).toBe(1)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.map-mode')).toHaveCount(0)
+  await page.keyboard.press('b')
+  await btn('Batch building management', modal).click()
+  const cottage = modal.locator('.building-bulk-row').filter({ hasText: 'Wood Cottage' }).first()
+  const artHeight = () => cottage.locator('img').evaluate(img => img.naturalHeight)
+  const levelOne = await artHeight()
+  await cottage.getByRole('checkbox').check()
+  await btn('Apply batch', modal).click()
+  await expect.poll(artHeight).toBeGreaterThan(levelOne + 10)
+  await expect.poll(async () => (await save()).state.buildings.find(b => b.uid === 'homestead').level).toBe(2)
+  await btn('Close', modal).click()
+  console.log('PASS · first-act movement, shortened road quote, right-click cancel, keyboard/click rotation with saved placement and taller housing after upgrade')
+
+  await openDistricts()
+  const map = modal.getByRole('img', { name: 'District planning map' }).or(modal.locator('canvas[aria-label="District planning map"]'))
+  await expect(map).toBeVisible()
+  const chart = await map.boundingBox()
+  const pixel = (x, y) => [chart.x + chart.width * (x + .5) / 128, chart.y + chart.height * (y + .5) / 128]
+  async function area(a, b) {
+    await page.mouse.move(...pixel(...a))
+    await page.mouse.down()
+    await page.mouse.move(...pixel(...b), { steps: 8 })
+    await page.mouse.up()
+  }
+  await btn('Mining', modal).click()
+  await area([61, 68], [64, 71])
+  await modal.getByRole('button', { name: /^Create district/ }).click()
+  await modal.getByLabel('District name', { exact: true }).fill('Amber Ridge')
+  await btn('Save name', modal).click()
+  await area([65, 68], [66, 71])
+  await btn('Add selected area', modal).click()
+  await area([61, 68], [61, 69])
+  await btn('Remove selected area', modal).click()
+  await area([67, 68], [68, 71])
+  await modal.getByRole('button', { name: /^Create district/ }).click()
+  const select = modal.getByLabel('Choose a district of the same type')
+  await select.selectOption({ label: 'Amber Ridge' })
+  await btn('Merge districts', modal).click()
+  await modal.getByLabel('District name', { exact: true }).fill('Amber Ridge')
+  await btn('Save name', modal).click()
+  await page.screenshot({ path: 'test-results/v031-district-planning.png' })
+  await modal.getByLabel('Planned district boundaries').uncheck()
+  await expect.poll(async () => (await save()).state.zoneOverlay).toBe(false)
+  await modal.getByLabel('Planned district boundaries').check()
+  await expect.poll(async () => (await save()).state.zoneOverlay).toBe(true)
+  await expect.poll(async () => (await save()).state.zones.filter(z => z.kind === 'mining').length).toBe(1)
+  await btn('Close', modal).click()
+  await page.reload()
+  await expect(page.locator('.opening-frame')).toHaveCount(0)
+  await expect.poll(async () => (await save()).state.zones.some(z => z.name === 'Amber Ridge')).toBe(true)
+  assert.equal((await save()).state.buildings.at(-1).orientation, 1)
+  await page.keyboard.press('m')
+  await expect(modal.getByLabel('Natural resource districts')).toBeChecked()
+  await page.screenshot({ path: 'test-results/v031-world-map.png' })
+  await btn('District Planning', modal).click()
+  await modal.getByLabel('Select district').selectOption({ label: 'Amber Ridge' })
+  await btn('Delete district', modal).click()
+  await expect.poll(async () => (await save()).state.zones.some(z => z.name === 'Amber Ridge')).toBe(false)
+  await btn('Close', modal).click()
+  await language().selectOption('zh-CN')
+  await page.keyboard.press('m')
+  await btn('区域规划', modal).click()
+  await expect(modal.getByRole('heading', { name: '区域规划' })).toBeVisible()
+  await expect(modal.getByLabel('规划区边界')).toBeChecked()
+  await page.setViewportSize({ width: 420, height: 800 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420)
+  await page.screenshot({ path: 'test-results/v031-district-mobile.png' })
+  assert.deepEqual(errors, [])
+  console.log('PASS · draw, extend, subtract, merge, rename, delete, toggle, reload, map overlay and bilingual 420px layout')
+} finally {
+  await browser.close()
+}

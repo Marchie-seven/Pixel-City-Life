@@ -4,12 +4,15 @@ import { byCount, costCheck, money, storage, updateBag } from './economy'
 import { addResearch } from './research'
 import { recordNotice } from './notices'
 import { hash } from '../world'
+import { activePolicy } from './governance'
 import { debugEnabled, stock } from './debugRules'
 
 export const settlements = [
   { id: 'alder', x: 22, y: 29, population: 27, level: 1, offers: 'wood', needs: 'stone', buy: 14, sell: 16 },
   { id: 'basalt', x: 76, y: 32, population: 63, level: 2, offers: 'stone', needs: 'food', buy: 16, sell: 18 },
   { id: 'southbank', x: 47, y: 74, population: 107, level: 3, offers: 'food', needs: 'lumber', buy: 19, sell: 38 },
+  { id: 'maltford', x: 20, y: 61, population: 82, level: 3, offers: 'wheat', needs: 'bread', buy: 17, sell: 40, unlock: { rank: 2, stage: 1, technology: 'commerce' } },
+  { id: 'bellhaven', x: 79, y: 71, population: 157, level: 4, offers: 'ore', needs: 'metal', buy: 22, sell: 44, unlock: { rank: 3, stage: 2, technology: 'industry' } },
 ] as const
 export type Settlement = typeof settlements[number]['id']
 type Cooperation = 'aid' | 'festival' | 'study'
@@ -36,10 +39,12 @@ export function regionTerms(state: GameState, id: Settlement) {
   const active = partnership.day === state.day
   const improved = state.buildings.some(b => b.kind === 'trade-center' && b.condition > 0)
   const festival = featuredTown(state) === id
-  const volume = improved ? 35 : 20
+  const civic = state.buildings.some(b => b.kind === 'civic-depot' && b.condition > 0)
+  const locked = !debugEnabled(state, 'ignoreLocks') && 'unlock' in town && (state.rank < town.unlock.rank || state.stage < town.unlock.stage || !state.research.unlocked.includes(town.unlock.technology))
+  const volume = locked ? 0 : (improved ? 35 : 20) + (civic ? 10 : 0) + (activePolicy(state, 'regional') ? 10 : 0)
   return {
     importCost: town.buy - Number(improved), exportPrice: town.sell + Number(improved) + (festival ? 3 : 0),
-    festival,
+    festival, locked, gate: 'unlock' in town ? town.unlock : undefined,
     importLimit: Math.max(0, volume - (active ? partnership.received : 0)),
     exportLimit: Math.max(0, volume - (active ? partnership.sent : 0)),
   }
@@ -48,6 +53,7 @@ export function regionalTrade(state: GameState, id: Settlement, direction: 'impo
   const town = settlements.find(entry => entry.id === id)
   if (!town || (direction !== 'import' && direction !== 'export') || !Number.isSafeInteger(quantity) || quantity < 1) return result(false, 'regionInvalid')
   const importing = direction === 'import', terms = regionTerms(state, id)
+  if (terms.locked) return result(false, 'regionGate')
   const item = importing ? town.offers : town.needs
   if (!state.content.items.some(def => def.id === item)) return result(false, 'regionInvalid')
   const price = (importing ? terms.importCost : terms.exportPrice) * quantity
@@ -61,7 +67,7 @@ export function regionalTrade(state: GameState, id: Settlement, direction: 'impo
   }
   const progress = regionState(state, id)
   if (progress.day !== state.day) { progress.day = state.day; progress.received = 0; progress.sent = 0 }
-  updateBag(state, { [item]: importing ? quantity : -quantity })
+  updateBag(state, { [item]: importing ? quantity : -quantity }, 'trade', undefined, importing ? 0 : terms.exportPrice)
   money(state, importing ? -price : price)
   if (importing) progress.received += quantity
   else progress.sent += quantity
@@ -83,13 +89,13 @@ export function deliveryQuote(state: GameState, id: Settlement) {
 }
 export function delivery(state: GameState, id: Settlement, deliver: boolean): Outcome {
   const quote = deliveryQuote(state, id)
-  if (!quote || state.rank < 1) return result(false, 'regionGate')
+  if (!quote || state.rank < 1 || regionTerms(state, id).locked) return result(false, 'regionGate')
   const partnership = regionState(state, id)
   if (deliver) {
     if (quote.status !== 'active') return result(false, 'contractUnavailable')
     if (stock(state, quote.item) < quote.quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }
     if (state.gold > 1_000_000_000 - quote.reward) return result(false, 'treasuryFull')
-    updateBag(state, { [quote.item]: -quote.quantity })
+    updateBag(state, { [quote.item]: -quote.quantity }, 'trade', undefined, quote.reward / quote.quantity)
     money(state, quote.reward)
     partnership.shipments = Math.min(1000000, partnership.shipments + quote.quantity)
     partnership.relation = Math.min(100, partnership.relation + 3)
@@ -105,7 +111,7 @@ export function cooperate(state: GameState, id: Settlement, action: Cooperation)
   const cost = action === 'aid' ? { rank: 1, gold: 0, food: 5, delay: 4, relation: 0 }
     : action === 'festival' ? { rank: 2, gold: 180, food: 8, delay: 8, relation: 10 }
     : { rank: 3, gold: 140, food: 0, delay: 6, relation: 15 }
-  if (state.rank < cost.rank || partnership.relation < cost.relation) return result(false, 'regionGate')
+  if (regionTerms(state, id).locked || state.rank < cost.rank || partnership.relation < cost.relation) return result(false, 'regionGate')
   if (partnership[action] && state.day - partnership[action] < cost.delay) return result(false, 'regionCooldown')
   const check = costCheck(state, cost.gold, cost.food ? { food: cost.food } : {})
   if (!check.ok) return check

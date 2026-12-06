@@ -168,7 +168,7 @@ describe('Growing and resting', () => {
     expect(seasonOf(57)).toBe('Autumn')
     expect(seasonOf(85)).toBe('Winter')
     expect(yearOf(113)).toBe(2)
-    expect(defaultContent.crops).toHaveLength(6)
+    expect(defaultContent.crops).toHaveLength(7)
     expect(new Set(Array.from({ length: 200 }, (_, i) => forecast(state.seed, i + 1)))).toEqual(new Set(['Clear', 'Cloudy', 'Rain', 'Snow']))
   })
 })

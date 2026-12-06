@@ -65,6 +65,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
 
   try {
     await page.goto(base)
+    await button('跳过开场').click()
     await world.waitFor()
     await page.locator('.header-actions .locale-picker select').selectOption('en-US')
     await stop()
@@ -75,10 +76,11 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
       await form.locator('input').nth(1).fill('foxglove-1978')
       await form.locator('select').selectOption('valley')
       await button('New game', form).click()
+      await button('Skip prologue').click()
       await expect(panel).toHaveCount(0)
       await stop()
       const start = (await save()).state
-      assert.equal(start.worldVersion, 2)
+      assert.equal(start.worldVersion, 3)
       dx = Math.floor(start.player.x) - 63
       dy = Math.floor(start.player.y) - 63
     }
@@ -119,15 +121,10 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
     await toast('Harvested 3')
     await stage('Sell a good')
     await page.keyboard.press('1')
-    if (generated) {
-      await hold('d', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0])).toBeGreaterThanOrEqual(66 + dx))
-      await hold('w', () => expect(page.locator('.interaction-hint')).toContainText('Market Stall'))
-      await page.keyboard.press('e')
-    } else {
-      await hold('d', () => expect(page.locator('.interaction-hint')).toContainText('Nora Reed'))
-      await page.keyboard.press('e')
-      await button('Browse the market', panel).click()
-    }
+    await hold('d', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0])).toBeGreaterThanOrEqual(66 + dx))
+    await hold('w', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[1])).toBeLessThanOrEqual(62 + dy))
+    const marketVisit = (await save()).state.player
+    await atTile(66, 60, marketVisit)
     await button('sell', panel).click()
     await panel.locator('.market-list article').filter({ has: page.getByText('Turnip', { exact: true }) }).getByRole('button').click()
     await toast('Sold 1 × Turnip')
@@ -157,7 +154,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
     await expect(panel).toContainText('plots of Turnip are ripe')
     await close()
     if (generated) {
-      console.log('PASS · complete 10-step tutorial in a procedurally generated G2 world')
+      console.log('PASS · complete 10-step tutorial in a procedurally generated G3 world')
       return
     }
     console.log('PASS · complete 10-step tutorial by keyboard and map interaction, decline, harvesting, actual sale, advisor action, promotion and notices')

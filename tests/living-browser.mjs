@@ -11,6 +11,7 @@ await mkdir('test-results', { recursive: true })
 try {
   await page.addInitScript(() => localStorage.setItem('pcl-locale', 'en-US'))
   await page.goto(base)
+  await page.getByRole('button', { name: 'Skip prologue' }).click()
   await expect(page.locator('.map-frame canvas')).toBeVisible()
   await page.getByRole('button', { name: 'Saves', exact: true }).first().click()
   await page.locator('.slot-row').nth(1).click()
@@ -31,15 +32,16 @@ try {
   await expect.poll(read).toBe(first)
   await page.screenshot({ path: 'test-results/v020-preview.png' })
   await form.getByRole('button').last().click()
+  await page.getByRole('button', { name: 'Skip prologue' }).click()
   await expect(form).toHaveCount(0)
   await page.keyboard.press('m')
   const chart = page.locator('.world-chart')
   await expect(chart).toBeVisible()
   await expect(chart).toContainText('greenland')
-  await expect(chart).toContainText('G2')
+  await expect(chart).toContainText('G3')
   const previewTerrain = await chart.locator('canvas').evaluate(c => {
     const g = c.getContext('2d')
-    return [...Array(8)].map((_, i) => Array.from(g.getImageData(14 + 17 * i, 8 + 7 * i, 1, 1).data))
+    return Array.from({ length: 256 }, (_, i) => Array.from(g.getImageData(11 + (i % 16) * 32, 15 + Math.floor(i / 16) * 32, 1, 1).data))
   })
   const previewPixels = await page.evaluate(async ([image, pixels]) => {
     const decoded = new Image()
@@ -49,9 +51,10 @@ try {
     canvas.width = canvas.height = 512
     const g = canvas.getContext('2d')
     g.drawImage(decoded, 0, 0)
-    return pixels.every((pixel, i) => String(pixel) === String([...g.getImageData(14 + 17 * i, 8 + 7 * i, 1, 1).data]))
+    // Live resource, quest and villager markers cover a small fraction of the sampled terrain.
+    return pixels.filter((pixel, i) => String(pixel) === String([...g.getImageData(11 + (i % 16) * 32, 15 + Math.floor(i / 16) * 32, 1, 1).data])).length
   }, [first, previewTerrain])
-  expect(previewPixels).toBe(true)
+  expect(previewPixels).toBeGreaterThan(244)
   await chart.getByRole('button', { name: 'Find player' }).click()
   await chart.getByRole('button', { name: 'Place pins' }).click()
   await chart.locator('canvas').click({ position: { x: 158, y: 144 } })
@@ -132,6 +135,7 @@ try {
 
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
   await mobile.goto(base)
+  await mobile.getByRole('button', { name: '跳过开场' }).click()
   const touchWheel = mobile.getByRole('button', { name: '工具轮盘', exact: true })
   await expect(touchWheel).toBeInViewport()
   await touchWheel.tap()

@@ -1,16 +1,24 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { n, t } from '../i18n'
-import { appoint, leadership } from '../game/systems/leadership'
+import { computed, ref } from 'vue'
+import { contentT, n, t } from '../i18n'
+import type { Transport } from '../game/systems/transport'
+import { appoint, leadership, titles } from '../game/systems/leadership'
 import type { GameState, Outcome } from '../types/game'
-const props = defineProps<{ state: GameState; tick: number }>()
+const props = defineProps<{ state: GameState; tick: number; transport: Transport }>()
 const emit = defineEmits<{ action: [value: Outcome] }>()
-const progress = computed(() => { void props.tick; return leadership(props.state) })
+const letter = ref('')
+function requestAppointment() {
+  const outcome = appoint(props.state, props.transport)
+  if (outcome.ok) letter.value = titles[props.state.rank].id
+  emit('action', outcome)
+}
+const progress = computed(() => { void props.tick; return leadership(props.state, props.transport) })
 </script>
 <template>
   <div class="leadership-panel">
     <h3>{{ t('living.rank.' + progress.active.id) }}</h3>
     <p>{{ t('living.rankStory.' + progress.active.id) }}</p>
+    <div v-if="letter" class="notice promotion-letter"><strong>{{ t('alpha.appointmentLetter') }}</strong><p>{{ t('alpha.promotionLine.' + letter) }}</p></div>
     <template v-if="progress.next">
       <div class="subheading"><h3>{{ t('living.rank.' + progress.next.id) }}</h3><span>{{ t('living.nextRank') }}</span></div>
       <dl class="rank-goals">
@@ -20,7 +28,9 @@ const progress = computed(() => { void props.tick; return leadership(props.state
         </div>
       </dl>
       <p>{{ t('living.rankStory.' + progress.next.id) }}</p>
-      <button class="button primary" :disabled="!progress.eligible" @click="emit('action', appoint(state))">{{ t('living.appoint') }}</button>
+      <p>{{ t('alpha.promotionLine.' + progress.next.id) }}</p>
+      <ul v-if="state.content.buildings.some(def => def.office === state.rank + 1)"><li v-for="def of state.content.buildings.filter(def => def.office === state.rank + 1)" :key="def.id">{{ contentT(state.content, 'buildings', def.id, 'name') }}</li></ul>
+      <button class="button primary" :disabled="!progress.eligible" @click="requestAppointment">{{ t('living.appoint') }}</button>
     </template>
   </div>
 </template>

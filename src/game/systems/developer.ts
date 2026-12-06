@@ -12,7 +12,7 @@ export const result = (ok: boolean, key: string): Outcome => ({ ok, text: msg('d
 const done = () => result(true, 'updated')
 const invalid = () => result(false, 'invalid')
 const valid = (value: number, max: number, min = 0) => Number.isSafeInteger(value) && value >= min && value <= max
-const statsLimits = { gold: 1e9, energy: 100, science: 10000, population: MAX_TEST_POPULATION, satisfaction: 100, stage: 4, rank: 5 }
+const statsLimits = { gold: 1e9, energy: 100, science: 10000, governance: 10000, population: MAX_TEST_POPULATION, satisfaction: 100, stage: 4, rank: 5 }
 export type TestStat = keyof typeof statsLimits
 export const testStats = Object.keys(statsLimits) as TestStat[]
 export const testWeather: Weather[] = ['Clear', 'Cloudy', 'Rain', 'Snow']
@@ -20,11 +20,12 @@ export const MAX_TEST_DAY = 100000
 
 function setStat(valley: Valley, field: TestStat, value: number, add: boolean): Outcome {
   const state = valley.state
-  const old = field === 'energy' ? state.player.energy : field === 'science' ? state.research.points : state[field]
+  const old = field === 'energy' ? state.player.energy : field === 'science' ? state.research.points : field === 'governance' ? state.governance.points : state[field]
   const next = add ? Math.min(statsLimits[field], old + value) : value
   if (!valid(value, statsLimits[field]) || !valid(next, statsLimits[field])) return invalid()
   if (field === 'energy') state.player.energy = next
   else if (field === 'science') state.research.points = next
+  else if (field === 'governance') state.governance.points = next
   else if (field === 'population') {
     const changed = changeTestRoster(state, next - old)
     state.population = next
@@ -69,6 +70,7 @@ function rebaseDates(state: GameState, day: number, minute: number) {
     person.lastMeal = optionalDate(person.lastMeal)
     person.lastShop = optionalDate(person.lastShop)
   }
+  for (const shipment of state.logistics.shipments) shipment.started = Math.max(0, shipment.started + elapsed)
   state.day = day
   state.minute = minute
   state.clockCarry = 0

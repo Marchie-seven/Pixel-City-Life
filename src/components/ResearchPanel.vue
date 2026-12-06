@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { debugEnabled } from '../game/systems/debugRules'
 import { artIcon } from '../game/art/icons'
 import { cancelResearch, queueResearch, technologies, technology } from '../game/systems/research'
+import DependencyTree from './DependencyTree.vue'
 import { contentT, n, t } from '../i18n'
 import type { GameState, Outcome } from '../types/game'
 const props = defineProps<{ state: GameState; tick: number }>()
@@ -22,16 +23,18 @@ const queue = computed(() => { void props.tick; return props.state.research.queu
         <button class="button" @click="emit('action', cancelResearch(state, def.id))">{{ t('ui.cancel') }}</button>
       </div>
     </section>
-    <div class="research-grid">
-      <article v-for="def of technologies" :key="def.id" class="tech-card" :class="{ discovered: state.research.unlocked.includes(def.id) }">
+    <DependencyTree :nodes="technologies" :revision="tick">
+      <template #default="{ id }">
+      <article v-for="def of [technology(id)!]" :key="id" class="tech-card" :class="{ discovered: state.research.unlocked.includes(def.id) }">
         <div class="tech-title"><img :src="artIcon(def.icon)" alt="" /><strong>{{ t('living.tech.' + def.id) }}</strong></div>
-        <p>{{ t('living.techEffect.' + def.id) }}</p>
+        <details><summary>{{ t('alpha.techDetails') }}</summary><p>{{ t('living.techEffect.' + def.id) }}</p><small v-for="building of state.content.buildings.filter(b => b.technology === def.id)" :key="building.id">{{ contentT(state.content, 'buildings', building.id, 'name') }}</small></details>
         <small>{{ t('living.scienceCost', { points: def.cost, minutes: def.minutes }) }}</small>
         <small v-if="def.requires.length">{{ t('living.sciencePrior', { name: def.requires.map(id => t('living.tech.' + id)).join(' · ') }) }}</small>
-        <small v-for="building of state.content.buildings.filter(b => b.technology === def.id)" :key="building.id">{{ contentT(state.content, 'buildings', building.id, 'name') }}</small>
+        <small v-if="def.requires.some(id => !state.research.unlocked.includes(id))">{{ t('alpha.techLocked') }}</small>
         <button v-if="state.research.unlocked.includes(def.id)" class="button" @click="emit('build')">{{ t('living.discovered') }}</button>
         <button v-else class="button" :disabled="state.research.queue.includes(def.id) || !debugEnabled(state, 'science') && state.research.points < def.cost || state.research.queue.length >= 3 || def.requires.some(id => !state.research.unlocked.includes(id))" @click="emit('action', queueResearch(state, def.id))">{{ t(state.research.queue.includes(def.id) ? 'living.researchWaiting' : 'living.startResearch') }}</button>
       </article>
-    </div>
+      </template>
+    </DependencyTree>
   </div>
 </template>

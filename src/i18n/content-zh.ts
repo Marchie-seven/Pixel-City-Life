@@ -118,5 +118,23 @@ for (const [id, name, description] of [
 add('items', 'lumber', { name: '板材', description: '研制高级建筑使用的加工木料。' })
 add('items', 'hardware', { name: '锻造配件', description: '消耗石材和燃料生产的耐用配件。' })
 
+for (const [id, name, description] of [
+  ['grain-mill', '面粉厂', '经道路收到三份小麦后，将小麦加工成面粉。'],
+  ['bakery', '村庄面包坊', '以木材为燃料，把面粉烘焙成面包。'],
+  ['timber-yard', '林场', '从附近树木采伐木材，经道路运往仓库。'],
+  ['ore-quarry', '采矿场', '从附近已规划矿区开采矿藏，再装车运输。'],
+  ['smelter', '冶炼厂', '以木材或煤为燃料，冶炼铁、铜、金矿并烧制石英玻璃。'],
+  ['civic-depot', '区域物流局', '增加贸易额度和仓储。需要镇长职位及 35 繁荣度。'],
+]) add('buildings', id, { name, description })
+for (const [id, name, description] of [
+  ['wheat-seed', '小麦种子', '春夏播种，需要浇水三日。'], ['wheat', '小麦', '收获后可磨成面粉。'],
+  ['flour', '面粉', '用小麦磨制，可用于烘焙。'], ['bread', '面包', '可以在本地集市或区域市场出售。'],
+  ['coal', '煤', '冶炼厂可用的高效燃料。'], ['copper-ore', '铜矿石', '在冶炼厂用煤或木材加工。'],
+  ['gold-ore', '金矿石', '可在冶炼厂提炼为高价值的金锭。'], ['quartz', '石英', '可在冶炼厂加工成玻璃。'],
+  ['copper', '铜锭', '冶炼厂制成的贸易商品。'], ['gold-ingot', '金锭', '冶炼厂生产的高价值出口商品。'], ['glass', '玻璃', '用石英烧制的成品。'],
+  ['ore', '铁矿石', '冶炼所需的原料。'], ['metal', '精炼金属', '公共设施建设和区域贸易所需的材料。'],
+]) add('items', id, { name, description })
+add('crops', 'wheat', { name: '小麦' })
+
 export const chineseContent: Readonly<Record<string, string>> = chinese
 

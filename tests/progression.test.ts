@@ -1,3 +1,4 @@
+import { editZone } from '../src/game/systems/zones'
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
 import { MINUTE_MS } from '../src/game/systems/clock'
@@ -44,6 +45,7 @@ describe('living world progression', () => {
     const site = candidates.find(p => valley.placement('sawmill', p.x, p.y).ok)
     expect(site).toBeDefined()
     expect(valley.build('sawmill', site!.x, site!.y).ok).toBe(true)
+    editZone(state, 'industry', { ...site!, width: 3, height: 3 })
     const mill = state.buildings.at(-1)!
     expect(valley.residents.assign('theo', 'artisan', mill.uid).ok).toBe(true)
     const wood = state.bag.wood
@@ -76,6 +78,9 @@ describe('living world progression', () => {
     state.research.unlocked = technologies.map(tech => tech.id)
     for (const quest of state.content.quests.filter(quest => quest.type === 'main')) state.quests[quest.id] = { status: 'complete', start: {}, day: 1 }
     state.region.alder!.shipments = 150
+    state.governance.roadLinks = 10
+    state.production.produced = { food: 90 }
+    state.bag.food = 250
     for (let rank = 1; rank < titles.length; rank++) expect(appoint(state).ok).toBe(true)
     expect(leadership(state).active.id).toBe('president')
     expect(appoint(state).ok).toBe(false)

@@ -3,16 +3,19 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { Valley } from '../game/engine'
 import type { Outcome, Point } from '../types/game'
 import type { QuestMarker } from '../game/systems/questGuide'
+import { drawDistricts, naturalName, zoneName } from '../game/art/districtMap'
+import { entrance } from '../game/footprint'
+import { findBuilding } from '../game/systems/economy'
 import { chartTerrain, drawStructures, glyph, layers, mapInk, SCALE, type Layer } from '../game/art/cartography'
 import { contentT, t, text } from '../i18n'
-import { key, MAP_SIZE, REGIONS, region, START } from '../game/world'
+import { key, MAP_SIZE, REGIONS, region, START, propAt } from '../game/world'
 import { developerBuild } from '../game/systems/debugRules'
 import { villagePoint } from '../game/generation'
 const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[]; focusQuest?: boolean; teleport?: boolean }>()
 const emit = defineEmits<{ change: []; testOutcome: [value: Outcome] }>()
 const canvas = ref<HTMLCanvasElement>()
 const zoom = ref(1), pan = ref<Point>({ x: 64, y: 64 })
-const query = ref(''), fog = ref(false), placing = ref(false)
+const query = ref(''), fog = ref(false), placing = ref(false), natural = ref(true)
 const enabled = ref<Layer[]>([...layers])
 const destination = ref<Point>()
 const unreachable = ref(false)
@@ -23,7 +26,7 @@ const resources = { rock: 'stone', oak: 'wood', pine: 'wood', berry: 'berry' } a
 const resourcePlaces = computed(() => {
   const found = new Map<string, Place>()
   for (const prop of props.valley.world.props.values()) {
-    const item = resources[prop.kind as keyof typeof resources]
+    const item = prop.mineral ?? resources[prop.kind as keyof typeof resources]
     if (!item) continue
     const id = item + ':' + key(Math.floor(prop.x / 16), Math.floor(prop.y / 16))
     if (!found.has(id)) found.set(id, { id, layer: 'resources', point: { x: prop.x + .5, y: prop.y + .5 }, name: contentT(props.valley.state.content, 'items', item, 'name'), approach: 1 })
@@ -36,9 +39,15 @@ const visiblePlaces = computed(() => {
   const places: Place[] = [
     ...props.markers.map((marker, i): Place => ({ id: 'quest-' + i, layer: 'quests', point: marker, name: text(marker.name, state.content), approach: marker.kind === 'building' ? 2 : 1 })),
     ...state.content.npcs.filter(npc => actors[npc.id]).map((npc): Place => ({ id: npc.id, layer: 'npcs', point: actors[npc.id], name: contentT(state.content, 'npcs', npc.id, 'name') })),
-    ...state.buildings.map((b): Place => ({ id: b.uid, layer: 'buildings', point: { x: b.x + .5, y: b.y + .5 }, name: contentT(state.content, 'buildings', b.kind, 'name'), approach: 4 })),
+    ...state.buildings.map((b): Place => {
+      const def = findBuilding(state, b.kind)
+      return { id: b.uid, layer: 'buildings', point: def ? entrance(b, def) : b, name: contentT(state.content, 'buildings', b.kind, 'name'), approach: 4 }
+    }),
     ...state.pins.map((pin, i): Place => ({ id: 'pin-' + i, layer: 'pins', point: { x: pin.x + .5, y: pin.y + .5 }, name: t('living.pinNumber', { number: i + 1 }) })),
-    ...resourcePlaces.value.filter(p => !(state.depleted[key(Math.floor(p.point.x), Math.floor(p.point.y))] > state.day)),
+    ...resourcePlaces.value.filter(p => propAt(props.valley.world, state, Math.floor(p.point.x), Math.floor(p.point.y))),
+    ...(natural.value ? (props.valley.world.districts ?? []).map((district): Place => ({ id: 'district-' + district.kind + '-' + district.id,
+      layer: 'resources', name: naturalName(district), point: { x: district.bounds.x + district.bounds.width / 2, y: district.bounds.y + district.bounds.height / 2 }, approach: 8 })) : []),
+    ...(state.zoneOverlay ? state.zones.map((zone): Place => ({ id: 'plan-' + zone.id, layer: 'pins', name: zoneName(zone), point: { x: zone.bounds[0].x + .5, y: zone.bounds[0].y + .5 }, approach: 4 })) : []),
   ]
   return places.filter(p => enabled.value.includes(p.layer) && (!fog.value || state.discovered.includes(region(p.point.x, p.point.y))))
 })
@@ -56,6 +65,7 @@ function draw() {
   g.translate(size / 2, size / 2); g.scale(zoom.value, zoom.value); g.translate(-pan.value.x * SCALE, -pan.value.y * SCALE)
   g.drawImage(chartTerrain(world), 0, 0)
   if (enabled.value.includes('buildings')) drawStructures(g, state)
+  drawDistricts(g, state, world, { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE }, natural.value && enabled.value.includes('resources'))
   if (fog.value) {
     const visited = new Set(state.discovered)
     g.fillStyle = '#1d3034ec'
@@ -130,7 +140,7 @@ onMounted(() => {
   else if (props.valley.destination) { zoom.value = 2; center(props.valley.destination.point); draw() }
   else draw()
 })
-watch(() => [visiblePlaces.value, zoom.value, pan.value, fog.value], draw, { flush: 'post' })
+watch(() => [visiblePlaces.value, zoom.value, pan.value, fog.value, natural.value], draw, { flush: 'post' })
 </script>
 <template>
   <div class="world-chart">
@@ -149,6 +159,7 @@ watch(() => [visiblePlaces.value, zoom.value, pan.value, fog.value], draw, { flu
       <input v-model="query" type="search" :placeholder="t('living.search')" :aria-label="t('living.search')" />
       <div class="chart-legend">
         <label v-for="layer of layers" :key="layer"><input v-model="enabled" type="checkbox" :value="layer" /><i :style="{ background: mapInk[layer] }" />{{ t('living.layer.' + layer) }}</label>
+        <label><input v-model="natural" type="checkbox" />{{ t('district.naturalLayer') }}</label>
         <label><input v-model="fog" type="checkbox" />{{ t('living.fog') }}</label>
       </div>
       <div class="chart-results">

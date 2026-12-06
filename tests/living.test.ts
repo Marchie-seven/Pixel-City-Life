@@ -47,7 +47,10 @@ describe('versioned world generation', () => {
     const old = encodeSave(createState('Legacy', 'foxglove-1978'))
     const { worldVersion: _version, worldType: _type, pins: _pins, ...legacy } = old.state
     const migrated = decodeSave({ ...old, version: 2, state: legacy }).state
-    expect(new Valley(migrated).world).toEqual(generateWorld(legacy.seed))
+    const priorWorld = generateWorld(legacy.seed)
+    const restoredWorld = new Valley(migrated).world
+    expect(restoredWorld.tiles).toEqual(priorWorld.tiles)
+    expect(restoredWorld.props).toEqual(priorWorld.props)
     const generated = new Valley(createState('New', legacy.seed, undefined, 2, 'forest'))
     generated.state.pins.push({ x: 42, y: 43 })
     expect(decodeSave(encodeSave(generated.state)).state).toMatchObject({ worldVersion: 2, worldType: 'forest', pins: [{ x: 42, y: 43 }] })

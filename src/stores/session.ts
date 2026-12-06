@@ -13,6 +13,12 @@ const repository = new IndexedSaveRepository()
 const testRepository = new IndexedSaveRepository('pixel-city-life-test', true)
 const testBlocked = (): Outcome => ({ ok: false, text: msg('dev.saveIsolation') })
 const defaults: Settings = { music: .36, ambient: .32, effects: .55, zoom: 1, quality: 'detailed', rail: true, tips: true }
+function appointNew(state: GameState) {
+  state.rank = 1
+  state.governance.appointed = true
+  state.governance.points = 3
+  return state
+}
 function getSettings(): Settings {
   try {
     const stored = JSON.parse(localStorage.getItem('pcl-settings') ?? '{}') as Partial<Settings>
@@ -32,6 +38,7 @@ export const useSession = defineStore('valley', () => {
   const epoch = ref(0)
   const slot = ref<Slot>(1)
   const ready = ref(false)
+  const intro = ref(false)
   const testing = ref(false)
   const switchingTest = ref(false)
   let normal: { state: GameState; slot?: Slot; status: Message } | undefined
@@ -69,7 +76,7 @@ export const useSession = defineStore('valley', () => {
         }
       } else {
         const empty = available.find(entry => !entry.error && !entry.name)
-        if (empty) { replace(createState(), empty.slot); await save() }
+        if (empty) { replace(appointNew(createState(undefined, undefined, undefined, GENERATOR_VERSION)), empty.slot); intro.value = true; await save() }
         else status.value = msg('status.chooseSlot')
       }
     } catch (error) { status.value = errorText(error, 'status.unavailable') }
@@ -124,7 +131,10 @@ export const useSession = defineStore('valley', () => {
     } finally { slotChange = undefined; normalOperation = false }
   }
   async function create(destination: Slot, name: string, seed: string, worldType: WorldType): Promise<Outcome> {
-    return await writeAndOpen(destination, createState(name.trim().slice(0, 42) || DEFAULT_NAME, seed.trim().slice(0, 80) || undefined, undefined, GENERATOR_VERSION, worldType))
+    const next = appointNew(createState(name.trim().slice(0, 42) || DEFAULT_NAME, seed.trim().slice(0, 80) || undefined, undefined, GENERATOR_VERSION, worldType))
+    const outcome = await writeAndOpen(destination, next)
+    if (outcome.ok) intro.value = true
+    return outcome
   }
   async function saveAs(destination: Slot): Promise<Outcome> {
     return await writeAndOpen(destination, structuredClone(state.value))
@@ -209,5 +219,5 @@ export const useSession = defineStore('valley', () => {
     settings.value[key] = value
     try { localStorage.setItem('pcl-settings', JSON.stringify(settings.value)) } catch { /* optional preferences */ }
   }
-  return { valley, state, epoch, slot, ready, status, settings, testing, switchingTest, enterTest, leaveTest, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => testing.value ? testRepository.list() : repository.list() }
+  return { valley, state, epoch, slot, ready, intro, status, settings, testing, switchingTest, enterTest, leaveTest, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => testing.value ? testRepository.list() : repository.list() }
 })

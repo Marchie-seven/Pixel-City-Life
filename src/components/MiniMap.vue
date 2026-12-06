@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { MAP_SIZE } from '../game/world'
+import { drawDistricts } from '../game/art/districtMap'
+import { mineralColors } from '../data/minerals'
+import { MAP_SIZE, propAt } from '../game/world'
 import type { Valley } from '../game/engine'
 import { chartTerrain, drawStructures, glyph, mapInk, SCALE } from '../game/art/cartography'
-import { t } from '../i18n'
+import { locale, t } from '../i18n'
 import type { QuestMarker } from '../game/systems/questGuide'
 const props = defineProps<{ valley: Valley; tick: number; markers?: QuestMarker[] }>()
 const map = ref<HTMLCanvasElement>()
@@ -18,10 +20,11 @@ function draw() {
   g.drawImage(chartTerrain(world), sx * SCALE, sy * SCALE, cols * SCALE, rows * SCALE, 0, 0, cols * SCALE, rows * SCALE)
   const bound = (x: number, y: number) => x >= sx && x < sx + cols && y >= sy && y < sy + rows
   for (const prop of world.props.values()) {
-    if ((prop.kind !== 'rock' && prop.kind !== 'berry') || !bound(prop.x, prop.y) || state.depleted[prop.x + ',' + prop.y] > state.day) continue
-    g.fillStyle = prop.kind === 'rock' ? '#aab4b1' : '#ddb2c0'; g.fillRect(px(prop.x) + 1, py(prop.y) + 1, 2, 2)
+    if ((prop.kind !== 'rock' && prop.kind !== 'berry') || !bound(prop.x, prop.y) || !propAt(world, state, prop.x, prop.y)) continue
+    g.fillStyle = prop.mineral ? mineralColors[prop.mineral] : prop.kind === 'rock' ? '#aab4b1' : '#ddb2c0'; g.fillRect(px(prop.x) + 1, py(prop.y) + 1, 2, 2)
   }
   drawStructures(g, state, sx, sy)
+  drawDistricts(g, state, world, { x: sx, y: sy, width: cols, height: rows })
   g.fillStyle = mapInk.route
   for (const point of route) g.fillRect(px(point.x), py(point.y), 2, 2)
   for (const actor of Object.values(actors)) glyph(g, px(actor.x), py(actor.y), mapInk.npcs, 2)
@@ -38,6 +41,6 @@ function draw() {
   g.fillStyle = '#fff0b4'; g.fillRect(x + dx * 5 - 1, y + dy * 5 - 1, 3, 3)
 }
 onMounted(draw)
-watch(() => [props.valley, props.tick, props.markers], draw)
+watch(() => [props.valley, props.tick, props.markers, locale.value], draw)
 </script>
 <template><canvas ref="map" class="minimap-canvas" :width="cols * SCALE" :height="rows * SCALE" role="img" :aria-label="t('hud.minimap')"></canvas></template>

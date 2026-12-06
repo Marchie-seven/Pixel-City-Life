@@ -29,7 +29,8 @@ const measure = (value: number, key: string) => key === 'gold' ? gold(value) : k
   </section>
   <section class="council-sheet">
     <div class="subheading"><h3><Home :size="18" /> {{ t('town.migration') }}</h3></div>
-    <p>{{ t('town.migrationRule', { goal: MIGRATION_SATISFACTION }) }}</p>
+    <p>{{ t('district.migrationRule', { goal: MIGRATION_SATISFACTION }) }}</p>
+    <p>{{ t('district.migrationFactors', { cap: report.forecast.migrationCap, food: report.forecast.foodCapacity, demand: report.forecast.demand, score: report.forecast.prosperityScore }) }}</p>
     <dl class="migration-facts">
       <div><dt>{{ t('town.freeHomes') }}</dt><dd>{{ report.housing }}</dd></div>
       <div><dt>{{ t('town.freeJobs') }}</dt><dd>{{ report.jobs }} / {{ report.stats.jobs }}</dd></div>

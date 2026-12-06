@@ -1,3 +1,4 @@
+import { mineralColors, type Mineral } from '../../data/minerals'
 import type { BuildingArt } from '../../types/game'
 import type { PropKind } from '../world'
 import { canvas, oval, poly, rect, type Brush } from './pixels'
@@ -12,7 +13,7 @@ const spruce = [
   ['#435e46', '#517a4e', '#6b9754', '#8eaa5e', '#aab96e'],
   ['#365942', '#427247', '#57874d', '#76a35d', '#9db770'],
 ]
-export function propSprite(kind: PropKind, variant: number) {
+export function propSprite(kind: PropKind, variant: number, mineral?: Mineral) {
   const large = kind === 'pine' || kind === 'oak'
   const smallTree = variant % 3 === 1
   const node = canvas(large ? (smallTree ? 26 : 32) : 20, large ? (smallTree ? 33 : 39) : 20)
@@ -62,6 +63,9 @@ export function propSprite(kind: PropKind, variant: number) {
     poly(g, '#8b9590', [[3, 13], [5, 8], [10, 5], [15, 7], [16, 11], [11, 14], [7, 12]])
     poly(g, '#b5b7a8', [[6, 9], [9, 6], [13, 7], [14, 9], [10, 10]])
     rect(g, '#748969', 5, 13, 3, 2)
+    if (mineral) for (const [x, y] of [[6, 10], [9, 7], [11, 12], [15, 10]]) {
+      rect(g, '#4d5656', x - 1, y, 3, 2); rect(g, mineralColors[mineral], x, y - 1, 2, 2)
+    }
   } else if (kind === 'flowers' || kind === 'grass' || kind === 'reeds') {
     const petal = ['#f5dda0', '#e9c282', '#ead6dc', '#d8abc0', '#f1e9bd', '#b8b3d6'][variant]
     for (const [x, y] of [[2, 15], [7, 10], [13, 15], [16, 11]]) {
@@ -117,8 +121,9 @@ const moss: Roof = ['#375b4e', '#487566', '#5f8a73', '#78a187']
 const slate: Roof = ['#465667', '#596f86', '#70869a', '#879bae']
 const gold: Roof = ['#6f563e', '#997747', '#b99556', '#ceaa6b']
 
-export function buildingSprite(art: BuildingArt, width: number, height: number, level = 1, kind = '') {
-  const w = Math.max(18, width * 16 + 10), h = Math.max(19, height * 16 + 15)
+export function buildingSprite(art: BuildingArt, width: number, height: number, level = 1, kind = '', orientation = 0) {
+  const floors = art === 'cottage' || art === 'apartment' ? (level - 1) * 12 : 0
+  const w = Math.max(18, width * 16 + 10), h = Math.max(19, height * 16 + 15 + floors)
   const node = canvas(w, h)
   const g = node.getContext('2d')!
   const left = 5, right = w - 5, center = Math.floor(w / 2), ground = h - 3
@@ -140,6 +145,7 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     poly(g, '#5b5646', [[3, ground - 21], [10, ground - 28], [18, ground - 28], [23, ground - 21]])
     rect(g, '#b18b5c', 6, ground - 23, 14, 2)
     rect(g, '#e3b77c', 10, ground - 27, 8, 1)
+    gate(g, left, right, ground - 15, ground, orientation)
     return node
   }
   if (kind === 'windmill') {
@@ -147,7 +153,8 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     oval(g, '#3c524744', 5, ground - 7, w - 7, 9)
     poly(g, '#746859', [[center - 5, y], [center + 6, y], [center + 11, ground], [center - 10, ground]])
     poly(g, '#dfce9e', [[center - 4, y + 1], [center + 4, y + 1], [center + 7, ground - 1], [center - 9, ground - 1]])
-    rect(g, '#685448', center - 3, ground - 9, 6, 8)
+    if (orientation) gate(g, center - 8, center + 8, 19, ground, orientation)
+    else rect(g, '#685448', center - 3, ground - 9, 6, 8)
     roof(g, center - 9, center + 10, 4, y + 2, moss)
     for (let i = 1; i <= 14; i++) {
       rect(g, '#6d5b50', center + i, y - i, 2, 3); rect(g, '#e3d7b4', center + i, y - i - 2, 3, 2)
@@ -198,13 +205,19 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
         rect(g, '#f3dc92', x + 4, y, 2, 2)
       }
     }
+    if (level > 1) {
+      rect(g, '#756955', left, 10, right - left, 3); rect(g, '#cbb994', left + 1, 10, right - left - 2, 1)
+      for (const x of [left + 3, right - 9]) { rect(g, '#504d3d', x, ground - 10, 5, 6); rect(g, level === 3 ? '#e5c280' : '#6fa393', x + 1, ground - 9, 3, 4) }
+      if (level === 3) { rect(g, '#59584a', center - 8, 10, 16, 9); rect(g, '#a59b76', center - 7, 10, 14, 2); rect(g, '#75968a', center - 6, 12, 12, 5) }
+    }
     buildingDetails(g, art, left, right, center, ground, 11, level)
+    gate(g, left, right, 13, ground, orientation)
     return node
   }
 
-  const palette = kind === 'stone-house' ? slate : kind === 'fire-station' ? brick : kind === 'library' ? moss : art === 'market' ? moss : art === 'workshop' || art === 'warehouse' ? gold : ['apartment', 'clinic', 'hall'].includes(art) ? slate : brick
+  const palette = level === 3 ? gold : level === 2 ? moss : kind === 'stone-house' ? slate : kind === 'fire-station' ? brick : kind === 'library' ? moss : art === 'market' ? moss : art === 'workshop' || art === 'warehouse' ? gold : ['apartment', 'clinic', 'hall'].includes(art) ? slate : brick
   const [, shade, mid, light] = palette
-  const bodyTop = art === 'apartment' ? 18 : h - (art === 'market' ? 24 : 26)
+  const bodyTop = art === 'apartment' ? 18 : h - (art === 'market' ? 24 : 26) - floors
   const wall = kind === 'stone-house' ? '#b8b5a3' : art === 'clinic' || art === 'hall' ? '#e0d7b8' : art === 'workshop' ? '#c9a97c' : '#e1c399'
   const wallShadow = art === 'warehouse' ? '#9f8058' : '#aa8769'
   poly(g, '#354f3d48', [[left + 1, ground - 10], [right, ground - 10], [w - 1, ground - 4], [w - 1, ground + 1], [left + 2, ground + 1], [left - 1, ground - 3]])
@@ -227,14 +240,20 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
   } else {
     for (const x of [left + 5, right - 13]) window(g, x, ground - 15, 7, 8)
     if (width > 2 && art !== 'market') window(g, left + 16, ground - 15, 7, 8)
+    for (let y = ground - 15 - floors; y < ground - 16; y += 12) {
+      for (let x = left + 5; x < right - 8; x += 12) window(g, x, y, 7, 7)
+      rect(g, '#785641', left + 1, y + 8, right - left - 2, 2)
+    }
   }
   const door = art === 'warehouse' ? 15 : 8
-  rect(g, '#655144', center - Math.floor(door / 2), ground - 13, door, 13)
-  rect(g, '#98755a', center - Math.floor(door / 2) + 1, ground - 12, door - 2, 11)
-  rect(g, '#523f34', center - 2, ground - 11, 4, 10)
-  rect(g, '#e3bf82', center + 1, ground - 6, 1, 1)
-  rect(g, '#b49a7d', center - 6, ground - 1, 12, 2)
-  rect(g, '#776a55', center - 7, ground + 1, 14, 1)
+  if (!orientation) {
+    rect(g, '#655144', center - Math.floor(door / 2), ground - 13, door, 13)
+    rect(g, '#98755a', center - Math.floor(door / 2) + 1, ground - 12, door - 2, 11)
+    rect(g, '#523f34', center - 2, ground - 11, 4, 10)
+    rect(g, '#e3bf82', center + 1, ground - 6, 1, 1)
+    rect(g, '#b49a7d', center - 6, ground - 1, 12, 2)
+    rect(g, '#776a55', center - 7, ground + 1, 14, 1)
+  }
   if (art === 'cottage' || art === 'school' || art === 'workshop') {
     rect(g, '#68534c', right - 12, 4, 7, 17)
     rect(g, '#a9806a', right - 12, 5, 5, 14)
@@ -269,6 +288,9 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     rect(g, '#d59683', right - 7, ground - 5, 2, 2)
   }
   if (level > 1) {
+    rect(g, '#735748', left + 2, ground - 17, 14, 6)
+    rect(g, '#ddbd86', left + 3, ground - 17, 12, 2)
+    if (level === 3) { window(g, center - 4, Math.max(8, bodyTop - 13), 8, 7); rect(g, '#d2bc91', left, ground - 3, right - left, 2) }
     rect(g, '#4b483b', right - 6, bodyTop - 11, 1, 18)
     poly(g, level === 2 ? '#e2b476' : '#c98b8b', [[right - 5, bodyTop - 10], [right + 2, bodyTop - 8], [right - 5, bodyTop - 5]])
   }
@@ -279,7 +301,21 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     rect(g, '#5a5052', left + 2, ground - 9, 11, 8); rect(g, '#bf5643', left + 4, ground - 8, 7, 5); rect(g, '#efb462', left + 6, ground - 6, 3, 2)
   }
   buildingDetails(g, art, left, right, center, ground, bodyTop, level)
+  if (orientation) {
+    const x = orientation === 1 ? left - 2 : orientation === 3 ? right - 4 : center - 4
+    const y = orientation === 2 ? bodyTop - 7 : ground - 12 - Math.floor((height - 1) * 3)
+    rect(g, '#443a34', x, y, 7, 13)
+    rect(g, '#9d785a', x + 1, y + 2, 5, 9)
+    rect(g, '#e0c598', x - 1, y + 11, 9, 2)
+    rect(g, '#d4a966', x + 4, y + 7, 1, 2)
+  }
   return node
+}
+function gate(g: Brush, left: number, right: number, top: number, ground: number, orientation: number) {
+  if (!orientation) return
+  const x = orientation === 1 ? left - 2 : orientation === 3 ? right - 4 : Math.floor((left + right) / 2) - 3
+  const y = orientation === 2 ? top : Math.round((top + ground) / 2)
+  rect(g, '#574636', x, y - 3, 7, 6); rect(g, '#ccb283', x + 1, y - 1, 5, 4)
 }
 function fence(g: Brush, left: number, right: number, y: number) {
   rect(g, '#745943', left, y, right - left, 2)

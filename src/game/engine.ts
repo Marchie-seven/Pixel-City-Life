@@ -10,15 +10,21 @@ import { advanceTutorial, startTutorial } from './systems/tutorial'
 import { recordNotice } from './systems/notices'
 import { START, buildingAt, canStand, getTile, inBounds, key, propAt, region, safePosition, solidProp, type World } from './world'
 
-import { villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
+import { DEFAULT_SEED, villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
 import { Navigation } from './pathfinding'
+import { legacyZones, zoned } from './systems/zones'
+import { entrance, footprint, type Orientation } from './footprint'
 import { ResidentLife } from './systems/residents'
 import { dawnRegion } from './systems/region'
 import { hasTechnology, initialResearch, researchMinute, scholarIncome } from './systems/research'
 import { debugEnabled, debugRules, stock } from './systems/debugRules'
+import { Transport, initialLogistics } from './systems/transport'
+import { emptyProduction, industryDay } from './systems/production'
+import { addGovernance } from './systems/governance'
+import { prosperity } from './systems/prosperity'
 import { changeTestRoster, MAX_TEST_POPULATION } from './systems/testResidents'
 
-export const DEFAULT_SEED = 'foxglove-1978'
+export { DEFAULT_SEED } from './generation'
 export const DAY_START = 8 * 60
 const STARTER_BEDS = [[59, 66, 2], [60, 66, 1], [61, 66, 0], [59, 67, 2], [60, 67, 1], [61, 67, 0], [60, 68, 0]] as const
 const result = (ok: boolean, text: DisplayText): Outcome => ({ ok, text })
@@ -27,7 +33,7 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
   const anchor = (point: Point) => villagePoint(seed, worldVersion, point)
   const start = anchor(START)
   const state: GameState = {
-    name, seed, worldVersion, worldType, pins: [], residents: {}, marketStock: {}, research: initialResearch(), rank: 0, region: {}, player: { ...start, direction: 'down', energy: 100 },
+    name, seed, worldVersion, worldType, pins: [], zones: [], zoneSerial: 1, zoneOverlay: true, production: emptyProduction(), logistics: initialLogistics(), governance: { points: 0, active: [], roadLinks: 0, appointed: false }, residents: {}, marketStock: {}, research: initialResearch(), rank: 0, region: {}, player: { ...start, direction: 'down', energy: 100 },
     day: 1, minute: DAY_START, speed: 1, weather: 'Clear', gold: 5000,
     bag: { wood: 38, stone: 23, food: 14, 'turnip-seed': 9, 'bean-seed': 4 },
     buildings: [
@@ -38,7 +44,7 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
     ].filter(entry => content.buildings.some(building => building.id === entry.kind)).map(entry => ({ ...entry, ...anchor(entry) })),
     plots: {}, depleted: {}, discovered: [region(start.x, start.y)], population: 4, satisfaction: 72,
     stage: 0, reputation: 0, friendships: {}, counters: { explore: 1 }, quests: {}, flags: [],
-    activeEvents: [], eventLog: [], ledger: [], dayIncome: 0, dayExpenses: 0, dayStock: { wood: 38, stone: 23, food: 14, brick: 0 },
+    activeEvents: [], eventLog: [], ledger: [], dayIncome: 0, dayExpenses: 0, dayStock: {},
     serial: 1, selectedCrop: content.crops[0]?.id ?? '', content: structuredClone(content), priceEffects: [], equippedTool: 'hand',
     clockCarry: 0, resumeSpeed: 1, trackedQuest: null, notices: [],
     tutorial: startTutorial({ counters: {} }),
@@ -47,6 +53,9 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
     const bed = anchor({ x, y })
     state.plots[key(bed.x, bed.y)] = { ...bed, crop: growth > 0 ? content.crops[0]?.id : undefined, watered: false, growth, planted: 1 }
   }
+  state.zones = legacyZones(state)
+  state.zoneSerial = state.zones.length + 1
+  state.dayStock = { ...state.bag, brick: 0 }
   dawnNarrative(state)
   state.trackedQuest = state.content.quests.find(quest => quest.type === 'main' && state.quests[quest.id]?.status === 'active')?.id ?? null
   return state
@@ -56,6 +65,7 @@ export class Valley {
   readonly world: World
   readonly state: GameState
   readonly navigation: Navigation
+  readonly transport: Transport
   route: Point[] = []
   destination?: { point: Point; approach: number }
   private navigationKey = ''
@@ -70,12 +80,13 @@ export class Valley {
     this.state = state
     this.world = worldFor(state.seed, state.worldVersion, state.worldType)
     this.navigation = new Navigation(this.world, state)
+    this.transport = new Transport(state, this.world)
     Object.assign(state.player, safePosition(this.world, state, state.player))
     this.residents = new ResidentLife(state, this.world, this.navigation)
   }
   refresh() {
     this.revision++
-    const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y).join('/') + ':' + Object.keys(this.state.depleted).length
+    const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0)).join('/') + ':' + Object.keys(this.state.depleted).length
     if (this.navigationKey !== topology) {
       this.navigationKey = topology
       this.navigation.invalidate()
@@ -84,7 +95,7 @@ export class Valley {
     advanceTutorial(this.state)
     announceReadyQuests(this.state)
     const step = promotion(this.state)
-    if (step !== undefined) recordNotice(this.state, 'stage', { amount: step })
+    if (step !== undefined) { addGovernance(this.state, 3); recordNotice(this.state, 'stage', { amount: step }) }
     return step
   }
   guide(point?: Point, approach = 0) {
@@ -124,6 +135,7 @@ export class Valley {
     const rules = debugRules(this.state)
     const started = rules ? performance.now() : 0
     const revision = this.residents.revision
+    const logistics = this.transport.revision
     let minutes = 0
     const changed = advanceClock(this.state, delta, () => {
       minutes++
@@ -131,6 +143,7 @@ export class Valley {
       if (this.state.minute >= 1440) this.nextDay(false)
       this.residents.update()
       researchMinute(this.state)
+      this.transport.step()
       if (rules?.pending && --rules.pending.remaining <= 0) {
         const { kind, at } = rules.pending
         rules.pending = undefined
@@ -138,7 +151,7 @@ export class Valley {
       }
     }, step => this.residents.walk(step), rules?.rate)
     if (rules) { this.timings.logicMs = performance.now() - started; this.timings.gameMinutes = minutes; this.timings.updates++ }
-    if (this.residents.revision !== revision) this.refresh()
+    if (this.residents.revision !== revision || this.transport.revision !== logistics) this.refresh()
     return changed
   }
   nextDay(rest = true) {
@@ -148,12 +161,17 @@ export class Valley {
     irrigateWells(state)
     const ripe = grow(state, state.day + 1)
     scholarIncome(state)
+    for (const building of state.buildings) {
+      if (state.production.industries[building.uid]) industryDay(state, building.uid).expenses = (findBuilding(state, building.kind)?.upkeep ?? 0) * building.level
+    }
     const population = state.population
     const finance = settle(state)
     if (debugEnabled(state, 'migration') && changeTestRoster(state, Math.min(state.population, MAX_TEST_POPULATION) - Math.min(population, MAX_TEST_POPULATION))) this.reloadResidents()
     state.day++
     state.marketStock = {}
     state.minute = rest ? DAY_START : 0
+    state.governance.roadLinks = this.transport.connections().filter(entry => entry.route).length
+    if (rest) this.transport.step()
     state.weather = forecast(state.seed, state.day)
     if (finance.arrivals) recordNotice(state, 'migration', { amount: finance.arrivals })
     if (!finance.paid) recordNotice(state, 'finance', { subject: 'unpaid' })
@@ -165,7 +183,7 @@ export class Valley {
     for (const [where, until] of Object.entries(state.depleted)) {
       if (until > state.day) continue
       const prop = this.world.props.get(where)
-      if (prop && Math.hypot(state.player.x - prop.x - .5, state.player.y - prop.y - .5) < .9) state.depleted[where]++
+      if (prop && (state.plots[where] || buildingAt(state, prop.x, prop.y) || ['road', 'bridge'].includes(getTile(this.world, prop.x, prop.y)) || zoned(state, prop.x, prop.y) || Math.hypot(state.player.x - prop.x - .5, state.player.y - prop.y - .5) < .9)) state.depleted[where] = state.day + 1
       else delete state.depleted[where]
     }
     climateWaters(state)
@@ -176,35 +194,47 @@ export class Valley {
     return result(true, msg('feedback.newDay', { day: state.day, weather: msg('weather.' + state.weather) }))
   }
   reloadResidents() { this.residents = new ResidentLife(this.state, this.world, this.navigation, this.actors) }
-  placement(kind: string, x: number, y: number): Outcome {
+  placement(kind: string, x: number, y: number, terrainOnly = false, orientation: Orientation = 0): Outcome {
     const state = this.state
     const def = findBuilding(state, kind)
     if (!def) return result(false, msg('feedback.unknownBlueprint'))
+    if (!debugEnabled(state, 'ignoreLocks') && (def.office !== undefined && state.rank < def.office || def.prosperity !== undefined && prosperity(state, this.transport).score < def.prosperity)) return result(false, msg('alpha.buildCivic', { score: def.prosperity ?? 0, office: def.office ?? 1 }))
     if (!debugEnabled(state, 'ignoreLocks') && state.stage < def.stage) return result(false, msg('feedback.blueprintLocked'))
     if (!debugEnabled(state, 'ignoreLocks') && def.technology && !hasTechnology(state, def.technology)) return result(false, msg('living.buildResearch', { technology: msg('living.tech.' + def.technology) }))
-    for (let py = y; py < y + def.height; py++) for (let px = x; px < x + def.width; px++) {
-      if (!inBounds(px, py) || !['grass', 'forest', 'soil'].includes(getTile(this.world, px, py))) return result(false, msg('feedback.buildGround'))
-      if (buildingAt(state, px, py) || state.plots[key(px, py)]) return result(false, msg('feedback.buildOccupied'))
+    const { width, height } = footprint(def, orientation)
+    for (let py = y; py < y + height; py++) for (let px = x; px < x + width; px++) {
+      const where = { x: px, y: py }
+      if (!inBounds(px, py)) return result(false, msg('district.outside', where))
+      const tile = getTile(this.world, px, py)
+      if (tile === 'water') return result(false, msg('district.water', where))
+      const occupied = buildingAt(state, px, py)
+      const pave = kind === 'stone-road' && tile !== 'bridge' && (occupied?.kind === 'road' || tile === 'road' && !occupied)
+      if (!pave && (tile === 'road' || tile === 'bridge')) return result(false, msg('district.existingRoad', where))
+      if (!pave && !['grass', 'forest', 'soil'].includes(tile)) return result(false, msg('district.ground', where))
+      if (occupied && !pave) return result(false, msg('district.building', where))
+      if (state.plots[key(px, py)]) return result(false, msg('district.field', where))
       const prop = propAt(this.world, state, px, py)
-      if (prop && solidProp(prop.kind)) return result(false, msg('feedback.buildClear'))
+      if (prop && solidProp(prop.kind)) return result(false, msg(prop.kind === 'rock' ? 'district.stone' : 'district.obstacle', where))
       if (!def.walkable && Math.abs(state.player.x - px - .5) < .72 && Math.abs(state.player.y - py - .5) < .72) return result(false, msg('feedback.buildPlayer'))
       if (!def.walkable && Object.values(this.actors).some(actor => Math.floor(actor.x) === px && Math.floor(actor.y) === py)) return result(false, msg('feedback.buildNpc'))
     }
-    return buildCostCheck(state, def.price, def.materials)
+    return terrainOnly ? result(true, '') : buildCostCheck(state, def.price, def.materials)
   }
-  build(kind: string, x: number, y: number) {
-    const check = this.placement(kind, x, y)
+  build(kind: string, x: number, y: number, orientation: Orientation = 0) {
+    const check = this.placement(kind, x, y, false, orientation)
     if (!check.ok) return check
     const def = findBuilding(this.state, kind)!
     buildCharge(this.state, def)
-    this.state.buildings.push({ uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: 100 })
+    const previousRoad = kind === 'stone-road' && buildingAt(this.state, x, y)
+    if (previousRoad && previousRoad.kind === 'road') this.state.buildings = this.state.buildings.filter(b => b !== previousRoad)
+    this.state.buildings.push({ uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: 100, ...(orientation ? { orientation } : {}) })
     count(this.state, 'build', 1, kind)
     const stage = this.refresh()
     this.residents.rebuild()
     const building = label('buildings', def.id, 'name')
     return result(true, stage === undefined ? msg('feedback.built', { building }) : msg('feedback.builtPromoted', { building, stage: msg('stage.' + stage) }))
   }
-  manage(uid: string, action: 'upgrade' | 'remove' | 'repair') {
+  manage(uid: string, action: 'upgrade' | 'remove' | 'repair', defer = false) {
     const state = this.state
     const index = state.buildings.findIndex(entry => entry.uid === uid)
     const building = state.buildings[index]
@@ -223,6 +253,7 @@ export class Valley {
       outcome = result(true, msg('feedback.repaired', { building: label('buildings', def.id, 'name') }))
     } else {
       if (building.original) return result(false, msg('feedback.protected'))
+      this.transport.refund(uid)
       state.buildings.splice(index, 1)
       money(state, Math.floor(def.price * .22))
       const salvage = Object.fromEntries(Object.entries(def.materials).map(([id, n]) => [id, Math.floor(n / 3)]))
@@ -230,7 +261,7 @@ export class Valley {
       state.population = Math.min(state.population, Math.max(2, cityStats(state).housing))
       outcome = result(true, msg('feedback.removed', { building: label('buildings', def.id, 'name') }))
     }
-    if (outcome.ok) { this.refresh(); this.residents.rebuild() }
+    if (outcome.ok && !defer) { this.refresh(); this.residents.rebuild() }
     return outcome
   }
   useTool(tool: Tool, point: Point) {
@@ -302,8 +333,7 @@ export class Valley {
     for (const b of this.state.buildings) {
       const def = findBuilding(this.state, b.kind)
       if (!def || def.art === 'road') continue
-      const x = b.x + def.width / 2
-      const y = b.y + def.height - .25
+      const { x, y } = entrance(b, def)
       const distance = Math.hypot(focus.x - x, focus.y - y)
       if (distance < 1.9) candidates.push({ distance, target: { type: 'building', id: b.uid, name: label('buildings', def.id, 'name'), x, y } })
     }

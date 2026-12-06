@@ -10,7 +10,13 @@ import { withLivingContent } from '../data/living-content'
 import { initialResearch, technology } from '../game/systems/research'
 import { settlements } from '../game/systems/region'
 
-export const SAVE_VERSION = 3
+import { withRegionalContent } from '../data/regional-content'
+import { footprint, type Orientation } from '../game/footprint'
+import { legacyZones, validZones } from '../game/systems/zones'
+import { withMinerals } from '../data/minerals'
+import { regionalSave, validProduction } from './regional-saves'
+
+export const SAVE_VERSION = 5
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
 export interface SavedGame { version: number; state: GameState; savedAt: number; test?: true }
@@ -30,7 +36,7 @@ const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && val
 export function decodeSave(input: unknown): SavedGame {
   invariant(object(input), 'document')
   const version = input.version
-  invariant(version === 1 || version === 2 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
+  invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
   invariant(input.test === undefined || input.test === true, msg('dev.saveIsolation'))
@@ -41,7 +47,8 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(whole(state.day, 1, 1000000) && whole(state.minute, 0, 1439) && [0, 1, 2, 4].includes(Number(state.speed)) && typeof state.speed === 'number' && ['Clear', 'Cloudy', 'Rain', 'Snow'].includes(String(state.weather)), 'calendar')
   const validated = validateContent(state.content)
   invariant(validated.data, validated.issues[0] ?? 'content')
-  const content = state.research === undefined ? withLivingContent(validated.data) : validated.data
+  const previousContent = state.research === undefined ? withLivingContent(validated.data) : validated.data
+  const content = version < 4 ? withRegionalContent(previousContent) : version < 5 ? withMinerals(previousContent) : previousContent
   const itemIds = new Set(content.items.map(item => item.id))
   const cropIds = new Set(content.crops.map(crop => crop.id))
   const buildingDefs = new Map(content.buildings.map(building => [building.id, building]))
@@ -56,9 +63,11 @@ export function decodeSave(input: unknown): SavedGame {
   for (const building of state.buildings) {
     invariant(object(building) && position(building) && typeof building.uid === 'string' && !buildingIds.has(building.uid) && typeof building.kind === 'string' && whole(building.level, 1, 3) && whole(building.condition, 0, 100) && (building.original === undefined || typeof building.original === 'boolean'), 'building')
     const def = buildingDefs.get(building.kind)
-    invariant(def && building.x + def.width <= MAP_SIZE && building.y + def.height <= MAP_SIZE, 'footprint')
+    invariant(def && (building.orientation === undefined || whole(building.orientation, 0, 3)), 'footprint')
+    const { width, height } = footprint(def, building.orientation as Orientation | undefined)
+    invariant(building.x + width <= MAP_SIZE && building.y + height <= MAP_SIZE, 'footprint')
     buildingIds.add(building.uid)
-    for (let y = building.y; y < building.y + def.height; y++) for (let x = building.x; x < building.x + def.width; x++) {
+    for (let y = building.y; y < building.y + height; y++) for (let x = building.x; x < building.x + width; x++) {
       const coordinate = key(x, y)
       invariant(!occupied.has(coordinate), 'overlap')
       occupied.add(coordinate)
@@ -72,7 +81,7 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(object(state.quests) && Object.entries(state.quests).every(([id, status]) => questIds.has(id) && questStatus(status)), 'quests')
   invariant(Array.isArray(state.activeEvents) && state.activeEvents.every(e => object(e) && typeof e.id === 'string' && eventIds.has(e.id) && whole(e.day, 1) && whole(e.expires, Number(e.day) + 1) && (e.choice === undefined || whole(e.choice, 0, (content.events.find(event => event.id === e.id)?.choices.length ?? 1) - 1))), 'events')
   invariant(Array.isArray(state.eventLog) && state.eventLog.every(e => object(e) && whole(e.day, 1) && typeof e.id === 'string' && typeof e.text === 'string'), 'eventLog')
-  invariant(resourceMap(state.dayStock) && Array.isArray(state.ledger) && state.ledger.length <= 40 && state.ledger.every(entry => object(entry) && whole(entry.day, 1) && whole(entry.income) && whole(entry.expenses) && whole(entry.gold) && resourceMap(entry.resources) && resourceMap(entry.changes, true)), 'ledger')
+  invariant(resourceMap(state.dayStock) && Array.isArray(state.ledger) && state.ledger.length <= 40 && state.ledger.every(entry => object(entry) && whole(entry.day, 1) && whole(entry.income) && whole(entry.expenses) && whole(entry.gold) && resourceMap(entry.resources) && resourceMap(entry.changes, true) && (entry.production === undefined || validProduction(entry.production)) && (entry.quotes === undefined || valuesFit(entry.quotes, quote => object(quote) && whole(quote.buy) && whole(quote.sell)))), 'ledger')
   invariant(Array.isArray(state.priceEffects) && state.priceEffects.every(effect => object(effect) && finite(effect.multiplier, .25, 3) && whole(effect.expires, 1)), 'prices')
   const tool = state.equippedTool ?? 'hand'
   invariant(typeof tool === 'string' && ['hand', 'hoe', 'seeds', 'water', 'sickle', 'axe', 'pick'].includes(tool), 'tool')
@@ -95,7 +104,7 @@ export function decodeSave(input: unknown): SavedGame {
     && (notice.subject === undefined || typeof notice.subject === 'string' && notice.subject.length <= 48)
     && (notice.amount === undefined || whole(notice.amount))), 'notices')
   const map = version < 3 ? { worldVersion: 1, worldType: 'valley', pins: [] } : state
-  invariant((map.worldVersion === 1 || map.worldVersion === 2) && worldTypes.some(type => type === map.worldType)
+  invariant((map.worldVersion === 1 || map.worldVersion === 2 || map.worldVersion === 3) && worldTypes.some(type => type === map.worldType)
     && Array.isArray(map.pins) && map.pins.length <= 24 && map.pins.every(pin => position(pin)), 'exploration')
   const marketStock = state.marketStock ?? {}
   invariant(resourceMap(marketStock) && Object.entries(marketStock as object).every(([id, count]) => itemIds.has(id) && whole(count, 0, 100)), 'marketStock')
@@ -106,7 +115,7 @@ export function decodeSave(input: unknown): SavedGame {
     && (person.workplace === null || (state.buildings as { uid: string }[]).some(b => b.uid === person.workplace))
     && activities.some(activity => activity === person.activity) && finite(person.hunger, 0, 100)
     && finite(person.fatigue, 0, 100) && finite(person.satisfaction, 0, 100) && resourceMap(person.cargo)
-    && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop)), 'residents')
+    && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop) && (person.training === undefined || whole(person.training, 0, 3)) && (person.produced === undefined || resourceMap(person.produced))), 'residents')
   const research = state.research ?? initialResearch()
   invariant(object(research) && whole(research.points, 0, 10000) && Array.isArray(research.unlocked) && Array.isArray(research.queue) && research.queue.length <= 3
     && [...research.unlocked, ...research.queue].every(id => !!technology(id))
@@ -116,10 +125,18 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(whole(rank, 0, 5), 'research')
   invariant(object(region) && Object.entries(region).every(([id, data]) => settlements.some(town => town.id === id)
     && object(data) && whole(data.relation, 0, 100) && whole(data.shipments, 0, 1000000)
-    && whole(data.day, 1, Number(state.day)) && whole(data.received, 0, 35) && whole(data.sent, 0, 35)
+    && whole(data.day, 1, Number(state.day)) && whole(data.received, 0, 60) && whole(data.sent, 0, 60)
     && whole(data.aid, 0, Number(state.day)) && whole(data.festival, 0, Number(state.day)) && whole(data.study, 0, Number(state.day))
     && (data.contract === undefined || object(data.contract) && whole(data.contract.period, 0, Math.floor((Number(state.day) - 1) / 5)) && typeof data.contract.delivered === 'boolean')), 'regional')
-  return { version: SAVE_VERSION, ...(input.test ? { test: true as const } : {}), state: { ...state, ...experience, content, residents, marketStock, research, rank, region, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+  const regional = regionalSave(state, Number(version) < 4, itemIds)
+  invariant(regional, msg('alpha.saveInvalid'))
+  const zones = version < 5 ? legacyZones({ ...state, content } as unknown as GameState) : state.zones
+  invariant(validZones(zones), msg('district.invalidSave'))
+  const biggestZone = Math.max(0, ...zones.map(zone => zone.id))
+  const zoneSerial = version < 5 ? biggestZone + 1 : state.zoneSerial
+  const zoneOverlay = version < 5 ? true : state.zoneOverlay
+  invariant(whole(zoneSerial, biggestZone + 1) && typeof zoneOverlay === 'boolean', msg('district.invalidSave'))
+  return { version: SAVE_VERSION, ...(input.test ? { test: true as const } : {}), state: { ...state, ...experience, ...regional, zones, zoneSerial, zoneOverlay, content, residents, marketStock, research, rank, region, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
 }
 
 export function encodeSave(state: GameState, test = false): SavedGame {

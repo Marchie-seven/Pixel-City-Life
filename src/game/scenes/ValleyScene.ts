@@ -2,6 +2,11 @@ import Phaser from 'phaser'
 import type { DisplayText } from '../../types/localization'
 import type { Interaction, Point, Quality, Tool } from '../../types/game'
 import { edgeMarker, questBadges, trackedTargets, type EdgeMarker, type QuestBadges, type QuestMarker } from '../systems/questGuide'
+import { drawCarts } from './CartLayer'
+import { zoneEdges } from '../art/districtMap'
+import { zoneColors, type Zone } from '../systems/zones'
+import { footprint, type Orientation } from '../footprint'
+import { traceRoad, rectangle, type PlanMode } from '../systems/planning'
 import { drawQuestMarks } from './questMarks'
 import { debugRules, developerBuild } from '../systems/debugRules'
 import { drawDebugOverlay } from './debugOverlay'
@@ -13,12 +18,15 @@ import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
 import { getTile, key, MAP_SIZE, noise, propAt, TILE_SIZE, type Prop } from '../world'
 
-export interface Mode { tool: Tool; building: string; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; quality: Quality }
+export interface Mode { tool: Tool; building: string; orientation: Orientation; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; planning?: PlanMode; quality: Quality }
 export interface SceneHooks {
   valley: Valley
   mode: () => Mode
   input: () => Point
   use: (point: Point) => void
+  cancel: () => void
+  plan: (points: Point[]) => void
+  selection: () => { points: Point[]; valid: boolean; invalid: Point[] }
   zoom: (direction: number) => void
   view: (near: Interaction | undefined, frame: number, markers: QuestMarker[], direction?: EdgeMarker, elapsed?: number) => void
   translate: (value: DisplayText) => string
@@ -40,6 +48,10 @@ export class ValleyScene extends Phaser.Scene {
   private debugLayer?: Phaser.GameObjects.Graphics
   private questLayer!: Phaser.GameObjects.Graphics
   private routeLayer!: Phaser.GameObjects.Graphics
+  private zoning!: Phaser.GameObjects.Graphics
+  private drawnZones?: Zone[]
+  private cartLayer!: Phaser.GameObjects.Graphics
+  private drag?: { origin: Point; last: Point; cells: Point[]; mode: PlanMode }
   private drawnRoute?: Point[]
   private markers: QuestMarker[] = []
   private badges: QuestBadges = {}
@@ -74,12 +86,19 @@ export class ValleyScene extends Phaser.Scene {
     this.questLayer = this.add.graphics().setDepth(11004)
     if (developerBuild) this.debugLayer = this.add.graphics().setDepth(10999)
     this.routeLayer = this.add.graphics().setDepth(10)
+    this.zoning = this.add.graphics().setDepth(-26)
+    this.cartLayer = this.add.graphics().setDepth(10996)
+    this.input.mouse?.disableContextMenu()
     this.input.on('pointermove', this.movePointer, this)
     this.input.on('pointerdown', this.clickPointer, this)
+    this.input.on('pointerup', this.releasePointer, this)
+    this.input.on('pointerupoutside', this.cancelPointer, this)
     this.input.on('wheel', this.wheel, this)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.off('pointermove', this.movePointer, this)
       this.input.off('pointerdown', this.clickPointer, this)
+      this.input.off('pointerup', this.releasePointer, this)
+      this.input.off('pointerupoutside', this.cancelPointer, this)
       this.input.off('wheel', this.wheel, this)
     })
     this.ready = true
@@ -90,7 +109,7 @@ export class ValleyScene extends Phaser.Scene {
     const delta = Math.min(elapsed, 40)
     const mode = this.hooks.mode()
     const { valley } = this.hooks
-    const input = mode.suspended || mode.building || mode.manage ? { x: 0, y: 0 } : this.hooks.input()
+    const input = mode.suspended || mode.building || mode.manage || mode.planning ? { x: 0, y: 0 } : this.hooks.input()
     valley.move(input.x, input.y, delta)
     if (!mode.suspended || mode.livePanel) valley.tick(delta)
     const player = valley.state.player
@@ -101,6 +120,9 @@ export class ValleyScene extends Phaser.Scene {
     const camera = this.cameras.main
     if (camera.zoom !== zoom) camera.setZoom(Math.abs(camera.zoom - zoom) < .01 ? zoom : Phaser.Math.Linear(camera.zoom, zoom, .22))
     this.syncWorld()
+    this.drawZones()
+    if (!mode.planning || mode.suspended) this.drag = undefined
+    drawCarts(this.cartLayer, valley, camera.worldView)
     if (valley.route !== this.drawnRoute) {
       this.drawnRoute = valley.route
       this.routeLayer.clear().fillStyle(0xffedb5, .85)
@@ -125,6 +147,19 @@ export class ValleyScene extends Phaser.Scene {
     }
     drawQuestMarks(this.questLayer, this.markers, this.badges, valley.actors, this.cameras.main.worldView, time)
   }
+  private drawZones() {
+    const { zones, zoneOverlay } = this.hooks.valley.state
+    const next = zoneOverlay ? zones : undefined
+    if (next === this.drawnZones) return
+    this.drawnZones = next
+    this.zoning.clear()
+    for (const zone of next ?? []) {
+      this.zoning.fillStyle(Number.parseInt(zoneColors[zone.kind].slice(1), 16), .65)
+      for (const { x, y, edge } of zoneEdges(zone)) {
+        this.zoning.fillRect(x * TILE_SIZE + (edge === 1 ? TILE_SIZE - 1 : 0), y * TILE_SIZE + (edge === 2 ? TILE_SIZE - 1 : 0), edge % 2 ? 1 : TILE_SIZE, edge % 2 ? TILE_SIZE : 1)
+      }
+    }
+  }
   private scaledZoom() {
     return this.hooks.mode().zoom * Math.min(2.35, Math.max(1.25, this.scale.width / 430))
   }
@@ -138,11 +173,34 @@ export class ValleyScene extends Phaser.Scene {
   private movePointer(pointer: Phaser.Input.Pointer) {
     const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y)
     this.lastPointer = { x: Math.floor(point.x / TILE_SIZE), y: Math.floor(point.y / TILE_SIZE) }
+    const drag = this.drag
+    if (!drag || this.hooks.mode().planning !== drag.mode || !pointer.isDown || (drag.last.x === this.lastPointer.x && drag.last.y === this.lastPointer.y)) return
+    if (drag.mode === 'road') drag.cells = traceRoad(drag.cells, this.lastPointer)
+    else drag.cells = rectangle(drag.origin, this.lastPointer)
+    drag.last = this.lastPointer
+    this.hooks.plan(drag.cells)
   }
   private clickPointer(pointer: Phaser.Input.Pointer) {
-    if (pointer.button !== 0 || this.hooks.mode().suspended) return
+    const modeNow = this.hooks.mode()
+    if (modeNow.suspended) return
+    if (pointer.button === 2) {
+      if (modeNow.building || modeNow.manage || modeNow.planning) { this.drag = undefined; this.hooks.cancel() }
+      return
+    }
+    if (pointer.button !== 0) return
     this.movePointer(pointer)
-    if (this.lastPointer) this.hooks.use(this.lastPointer)
+    if (!this.lastPointer) return
+    const mode = this.hooks.mode().planning
+    if (mode) {
+      this.drag = { origin: this.lastPointer, last: this.lastPointer, cells: [this.lastPointer], mode }
+      this.hooks.plan(this.drag.cells)
+    } else this.hooks.use(this.lastPointer)
+  }
+  private releasePointer() { this.drag = undefined }
+  private cancelPointer() {
+    if (!this.drag) return
+    this.drag = undefined
+    this.hooks.plan([])
   }
   private wheel(_pointer: Phaser.Input.Pointer, _objects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) {
     this.hooks.zoom(dy < 0 ? 1 : -1)
@@ -187,15 +245,26 @@ export class ValleyScene extends Phaser.Scene {
     const buildings = new Set<string>()
     for (const b of state.buildings) {
       const def = findBuilding(state, b.kind)
-      if (!def || b.x + def.width < fromX || b.y + def.height < fromY || b.x > toX || b.y > toY) continue
-      const texture = this.texture('building-' + def.id + '-' + def.art + '-' + def.width + '-' + def.height + '-' + b.level, () => buildingSprite(def.art, def.width, def.height, b.level, def.id))
-      const y = (b.y + def.height) * TILE_SIZE
+      if (!def) continue
+      const { width, height } = footprint(def, b.orientation)
+      if (b.x + width < fromX || b.y + height < fromY || b.x > toX || b.y > toY) continue
+      const texture = this.texture('building-' + def.id + '-' + def.art + '-' + width + '-' + height + '-' + b.level + '-' + (b.orientation ?? 0), () => buildingSprite(def.art, width, height, b.level, def.id, b.orientation))
+      const y = (b.y + height) * TILE_SIZE
       const isPath = def.art === 'road'
-      place('b-' + b.uid, texture, (b.x + def.width / 2) * TILE_SIZE, y - (isPath ? 0 : 1), def.walkable ? -20 : y, isPath ? .77 : .94)
-      if (!['road', 'park', 'farm'].includes(def.art)) {
-        this.lampPoints.push({ x: (b.x + .63) * TILE_SIZE, y: y - 11 }, { x: (b.x + def.width - .63) * TILE_SIZE, y: y - 11 })
+      if (isPath && b.kind === 'stone-road' && (b.x + b.y) % 4 === 0) {
+        const lamp = this.texture('road-post', () => {
+          const image = document.createElement('canvas'); image.width = 9; image.height = 15
+          const g = image.getContext('2d')!; g.fillStyle = '#4e5144'; g.fillRect(3, 3, 2, 12); g.fillRect(1, 0, 7, 6)
+          g.fillStyle = '#dfbb76'; g.fillRect(2, 1, 5, 4); return image
+        })
+        place('lamp-' + b.uid, lamp, (b.x + .18) * TILE_SIZE, y - 7, y - 6, 1)
+        this.lampPoints.push({ x: (b.x + .18) * TILE_SIZE, y: y - 19 })
       }
-      for (let py = b.y; py < b.y + def.height; py++) for (let px = b.x; px < b.x + def.width; px++) buildings.add(key(px, py))
+      place('b-' + b.uid, texture, (b.x + width / 2) * TILE_SIZE, y - (isPath ? 0 : 1), def.walkable ? -20 : y, isPath ? .77 : .94)
+      if (!['road', 'park', 'farm'].includes(def.art)) {
+        this.lampPoints.push({ x: (b.x + .63) * TILE_SIZE, y: y - 11 }, { x: (b.x + width - .63) * TILE_SIZE, y: y - 11 })
+      }
+      for (let py = b.y; py < b.y + height; py++) for (let px = b.x; px < b.x + width; px++) buildings.add(key(px, py))
     }
     for (let y = fromY; y <= toY; y++) for (let x = fromX; x <= toX; x++) {
       const coordinate = key(x, y)
@@ -213,7 +282,7 @@ export class ValleyScene extends Phaser.Scene {
       const current = source && propAt(world, state, x, y)
       const prop: Prop | undefined = current || (source && !current && ['pine', 'oak'].includes(source.kind) ? { ...source, kind: 'stump' } : undefined)
       if (!prop || plot) continue
-      const texture = this.texture('prop-' + prop.kind + '-' + prop.variant, () => propSprite(prop.kind, prop.variant))
+      const texture = this.texture('prop-' + prop.kind + '-' + prop.variant + '-' + (prop.mineral ?? ''), () => propSprite(prop.kind, prop.variant, prop.mineral))
       const yPx = Math.round((y + .85) * TILE_SIZE)
       const image = place('prop-' + coordinate, texture, (x + .5) * TILE_SIZE, yPx, ['flowers', 'grass', 'lilies'].includes(prop.kind) ? -5 : yPx)
       if (['pine', 'oak', 'flowers', 'reeds', 'grass'].includes(prop.kind)) this.swaying.push({ image, phase: noise(x, y, world.seed) * 7, strength: ['pine', 'oak'].includes(prop.kind) ? 1.5 : 3.4 })
@@ -257,18 +326,28 @@ export class ValleyScene extends Phaser.Scene {
     this.cursor.clear()
     this.ghost?.setVisible(false)
     this.buildHint?.setVisible(false)
+    if (mode.planning && !mode.suspended) {
+      const selection = this.hooks.selection()
+      const bad = new Set(selection.invalid.map(point => key(point.x, point.y)))
+      this.cursor.lineStyle(1, 0xffe5a1, .82)
+      for (const { x, y } of selection.points) {
+        this.cursor.fillStyle(bad.has(key(x, y)) || (!selection.valid && !bad.size) ? 0xcc745b : 0xc6e699, .34).fillRect(x * 16, y * 16, 16, 16)
+        this.cursor.strokeRect(x * 16, y * 16, 16, 16)
+      }
+      return
+    }
     if (mode.suspended || (!mode.building && !mode.manage && mode.tool === 'hand')) return
     const point = this.lastPointer ?? this.hooks.valley.faceTile()
     const def = findBuilding(this.hooks.valley.state, mode.building)
     const { x, y } = point
-    const w = def?.width ?? 1, h = def?.height ?? 1
-    const placement = def && this.hooks.valley.placement(def.id, x, y)
+    const { width: w, height: h } = def ? footprint(def, mode.orientation) : { width: 1, height: 1 }
+    const placement = def && this.hooks.valley.placement(def.id, x, y, false, mode.orientation)
     const valid = placement?.ok ?? true
     const color = valid ? 0xece6ab : 0xdf9178
     this.cursor.fillStyle(color, .21).fillRect(x * 16, y * 16, w * 16, h * 16)
     this.cursor.lineStyle(1, color, .95).strokeRect(x * 16, y * 16, w * 16, h * 16)
     if (def) {
-      const sprite = this.texture('ghost-' + def.id, () => buildingSprite(def.art, def.width, def.height, 1, def.id))
+      const sprite = this.texture('ghost-' + def.id + '-' + mode.orientation, () => buildingSprite(def.art, w, h, 1, def.id, mode.orientation))
       this.ghost ??= this.add.image(0, 0, sprite).setOrigin(.5, .94).setDepth(11002)
       this.ghost.setTexture(sprite).setVisible(true).setPosition((x + w / 2) * 16, (y + h) * 16 - 1).setAlpha(.56)
     }

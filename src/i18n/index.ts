@@ -10,6 +10,8 @@ import { ui } from './ui'
 import { update012 } from './update012'
 import { living020 } from './living020'
 import { update021 } from './update021'
+import { update030 } from './update030'
+import { update031 } from './update031'
 
 const preference = 'pcl-locale'
 const defaultLocale: Locale = 'zh-CN'
@@ -21,7 +23,7 @@ function preferredLocale(): Locale {
   return defaultLocale
 }
 
-const rows = (ui + messages + update012 + living020 + update021).trim().split('\n').filter(Boolean).map(line => line.split('|'))
+const rows = (ui + messages + update012 + living020 + update021 + update030 + update031).trim().split('\n').filter(Boolean).map(line => line.split('|'))
 export const catalogs = Object.fromEntries(locales.map((locale, index) => [
   locale, Object.fromEntries(rows.map(([key, ...values]) => [key, values[index]])),
 ])) as Record<Locale, Record<string, string>>

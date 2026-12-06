@@ -1,7 +1,7 @@
 import type { GameState, Outcome, Point, Resources } from '../../types/game'
 
 export const developerBuild = import.meta.env.DEV || import.meta.env.MODE === 'developer'
-export const debugSwitches = ['gold', 'energy', 'wood', 'stone', 'food', 'seeds', 'science', 'other', 'freeBuild', 'ignoreLocks', 'instantBuild', 'instantResearch', 'instantCrops', 'migration'] as const
+export const debugSwitches = ['gold', 'energy', 'wood', 'stone', 'food', 'seeds', 'science', 'other', 'freeBuild', 'ignoreLocks', 'instantBuild', 'instantResearch', 'instantCrops', 'migration', 'governance'] as const
 export type DebugSwitch = typeof debugSwitches[number]
 export const debugRates = [10, 50, 100] as const
 export type DebugRate = typeof debugRates[number]

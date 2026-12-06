@@ -1,5 +1,8 @@
 import type { GameState, Outcome } from '../../types/game'
 import { msg } from '../../types/localization'
+import { addGovernance } from './governance'
+import { prosperity } from './prosperity'
+import type { Transport } from './transport'
 import { recordNotice } from './notices'
 
 export const titles = [
@@ -11,7 +14,7 @@ export const titles = [
   { id: 'president', population: 65, gold: 7500, science: 8, support: 88, quests: 5, trade: 150 },
 ] as const
 
-export function leadership(state: GameState) {
+export function leadership(state: GameState, transport?: Transport) {
   const active = titles[state.rank]
   const next = titles[state.rank + 1]
   const totals = {
@@ -20,13 +23,19 @@ export function leadership(state: GameState) {
     trade: Object.values(state.region).reduce((total, town) => total + town.shipments, 0),
   }
   const keys = ['population', 'gold', 'science', 'support', 'quests', 'trade'] as const
-  const milestones = next ? keys.map(key => ({ key, current: totals[key], target: next[key], met: totals[key] >= next[key] })) : []
+  const milestones: { key: string; current: number; target: number; met: boolean }[] = next ? keys.map(key => ({ key, current: totals[key], target: next[key], met: totals[key] >= next[key] })) : []
+  if (next && (state.governance.appointed || state.rank >= 1)) {
+    const region = prosperity(state, transport)
+    const targets = [{ key: 'prosperity', current: region.score, target: 12 + state.rank * 8 }, { key: 'network', current: region.links, target: state.rank }]
+    milestones.push(...targets.map(target => ({ ...target, met: target.current >= target.target })))
+  }
   return { active, next, milestones, eligible: !!next && milestones.every(goal => goal.met) }
 }
-export function appoint(state: GameState): Outcome {
-  const { next, eligible } = leadership(state)
+export function appoint(state: GameState, transport?: Transport): Outcome {
+  const { next, eligible } = leadership(state, transport)
   if (!next || !eligible) return { ok: false, text: msg('living.rankRequirements') }
   state.rank++
+  addGovernance(state, 4)
   recordNotice(state, 'appointment', { subject: next.id })
   return { ok: true, text: msg('living.rankSuccess', { name: msg('living.rank.' + next.id) }) }
 }

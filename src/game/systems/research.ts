@@ -1,6 +1,7 @@
 import type { GameState, Outcome } from '../../types/game'
 import { msg } from '../../types/localization'
 import { recordNotice } from './notices'
+import { activePolicy } from './governance'
 import { debugEnabled, debugRules } from './debugRules'
 
 export const technologies = [
@@ -70,5 +71,5 @@ export function researchMinute(state: GameState) {
 }
 export function scholarIncome(state: GameState) {
   const points = state.buildings.reduce((total, b) => b.condition > 0 ? total + (b.kind === 'library' ? 2 * b.level : b.kind === 'school' ? b.level : 0) : total, 0)
-  addResearch(state, points)
+  addResearch(state, points + (activePolicy(state, 'schools') ? 2 : 0))
 }

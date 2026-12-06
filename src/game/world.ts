@@ -1,3 +1,7 @@
+import type { Mineral } from '../data/minerals'
+import type { NaturalDistrict } from './systems/zones'
+import { zoned } from './systems/zones'
+import { footprint } from './footprint'
 import { Navigation } from './pathfinding'
 import type { Building, GameState, Point, Tile } from '../types/game'
 
@@ -10,8 +14,8 @@ export const region = (x: number, y: number) => key(Math.floor(x / 8), Math.floo
 export const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE
 
 export type PropKind = 'pine' | 'oak' | 'rock' | 'berry' | 'flowers' | 'grass' | 'reeds' | 'fence' | 'sign' | 'lilies' | 'stump' | 'crates'
-export interface Prop extends Point { kind: PropKind; variant: number }
-export interface World { tiles: Tile[]; props: Map<string, Prop>; seed: number }
+export interface Prop extends Point { kind: PropKind; variant: number; mineral?: Mineral }
+export interface World { tiles: Tile[]; props: Map<string, Prop>; seed: number; districts?: NaturalDistrict[] }
 export const getTile = (world: World, x: number, y: number) => inBounds(x, y) ? world.tiles[y * MAP_SIZE + x] : 'water'
 export const solidProp = (kind: PropKind) => ['pine', 'oak', 'rock', 'fence', 'crates'].includes(kind)
 
@@ -107,7 +111,8 @@ export function buildingAt(state: GameState, x: number, y: number): Building | u
     for (const building of state.buildings) {
       const definition = definitions.get(building.kind)
       if (!definition) continue
-      for (let dy = 0; dy < definition.height; dy++) for (let dx = 0; dx < definition.width; dx++) {
+      const { width, height } = footprint(definition, building.orientation)
+      for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
         cells.set(key(building.x + dx, building.y + dy), building)
       }
     }
@@ -119,7 +124,10 @@ export function buildingAt(state: GameState, x: number, y: number): Building | u
 export function propAt(world: World, state: GameState, x: number, y: number) {
   const pos = key(x, y)
   const prop = world.props.get(pos)
-  return prop && (state.depleted[pos] ?? -1) <= state.day && !buildingAt(state, x, y) ? prop : undefined
+  const depleted = state.depleted[pos]
+  if (!prop || state.plots[pos] || buildingAt(state, x, y)) return undefined
+  if (depleted !== undefined && (depleted > state.day || zoned(state, x, y) || ['road', 'bridge'].includes(getTile(world, x, y)))) return undefined
+  return prop
 }
 export function isBlocked(world: World, state: GameState, x: number, y: number) {
   if (!inBounds(x, y) || getTile(world, x, y) === 'water') return true

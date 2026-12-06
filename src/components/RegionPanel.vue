@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { titles } from '../game/systems/leadership'
 import { computed, ref } from 'vue'
 import { contentT, gold, t } from '../i18n'
 import { cooperate, delivery, deliveryQuote, regionalTrade, regionState, regionTerms, settlements, type Settlement } from '../game/systems/region'
@@ -20,6 +21,7 @@ const relation = computed(() => { void props.tick; return regionState(props.stat
     </div>
     <div class="subheading"><h3>{{ t('living.town.' + town.id) }}</h3><small>{{ t('living.regionStats', { population: town.population, level: town.level, relation: relation.relation }) }}</small></div>
     <p>{{ t('living.townTrade.' + town.id) }}</p>
+    <p v-if="terms.locked && terms.gate" class="notice">{{ t('alpha.tradeGate', { rank: t('living.rank.' + titles[terms.gate.rank].id), stage: t('stage.' + terms.gate.stage), tech: t('living.tech.' + terms.gate.technology) }) }}</p>
     <p v-if="terms.festival" class="notice">{{ t('living.marketFestivalNotice', { name: t('living.town.' + town.id) }) }}</p>
     <label>{{ t('shop.quantity') }}<input v-model.number="quantity" type="number" step="1" min="1" max="35" /></label>
     <div class="choice-list">
@@ -29,7 +31,7 @@ const relation = computed(() => { void props.tick; return regionState(props.stat
     <section v-if="quote" class="research-queue">
       <h3>{{ t('living.regionalContract') }}</h3>
       <p>{{ t('living.contractQuote', { item: contentT(state.content, 'items', quote.item, 'name'), quantity: quote.quantity, reward: gold(quote.reward) }) }}</p>
-      <p v-if="state.rank < 1">{{ t('living.contractRank') }}</p>
+      <p v-if="terms.locked || state.rank < 1">{{ t('living.contractRank') }}</p>
       <p v-else-if="quote.status === 'done'">{{ t('living.contractComplete') }}</p>
       <button v-else class="button" @click="emit('action', delivery(state, town.id, quote.status === 'active'))">{{ t(quote.status === 'active' ? 'living.contractDeliver' : 'living.contractAccept') }}</button>
     </section>

@@ -22,6 +22,10 @@ const storeItems = computed(() => {
 })
 const tradeItem = computed(() => storeItems.value.find(item => item.id === tradeSelection.value) ?? storeItems.value[0])
 const tradeCap = computed(() => { void props.tick; return tradeItem.value ? maxTrade(props.state, tradeItem.value.id, tradeType.value) : 0 })
+const movement = (id: string) => {
+  const prior = props.state.ledger.at(-1)?.quotes?.[id]?.[tradeType.value]
+  return prior === undefined ? undefined : prices(props.state, id)[tradeType.value] - prior
+}
 const validQuantity = computed(() => Number.isInteger(tradeQuantity.value) && tradeQuantity.value >= 1 && tradeQuantity.value <= MAX_ORDER)
 function tradeBy(delta: number) { tradeQuantity.value = Math.max(1, Math.min(MAX_ORDER, (Number(tradeQuantity.value) || 1) + delta)) }
 </script>
@@ -43,7 +47,7 @@ function tradeBy(delta: number) { tradeQuantity.value = Math.max(1, Math.min(MAX
           </div>
         </div>
         <div class="market-list"><article v-for="item in storeItems" :key="item.id">
-          <img :src="artIcon(item.art)" alt="" /><div><strong>{{ ct('items', item.id, 'name') }}</strong><small>{{ ct('items', item.id, 'description') }}</small><small>{{ t('living.marketStockLine', { market: stockOnHand(state, item.id), bag: state.bag[item.id] ?? 0 }) }}</small></div>
+          <img :src="artIcon(item.art)" alt="" /><div><strong>{{ ct('items', item.id, 'name') }}</strong><small>{{ ct('items', item.id, 'description') }}</small><small>{{ t('living.marketStockLine', { market: stockOnHand(state, item.id), bag: state.bag[item.id] ?? 0 }) }}</small><small v-if="movement(item.id) !== undefined">{{ t('alpha.priceTrend', { delta: (movement(item.id)! > 0 ? '+' : '') + movement(item.id) }) }}</small></div>
           <button class="button" :disabled="locked || !validQuantity || tradeQuantity > maxTrade(state, item.id, tradeType)" @click="emit('trade', item.id, tradeQuantity, tradeType)">{{ t(tradeType === 'buy' ? 'shop.buyPrice' : 'shop.sellPrice', { price: gold(prices(state, item.id)[tradeType] * (validQuantity ? tradeQuantity : 0)) }) }}</button>
         </article><div v-if="!storeItems.length" class="empty-box">{{ t('shop.empty') }}</div></div>
       </div>

@@ -1,3 +1,4 @@
+import { footprint } from '../footprint'
 import type { GameState } from '../../types/game'
 import { getTile, MAP_SIZE, noise, type World } from '../world'
 import { minimapColors } from './terrain'
@@ -36,7 +37,8 @@ export function drawStructures(g: CanvasRenderingContext2D, state: GameState, sx
     const definition = state.content.buildings.find(def => def.id === building.kind)
     if (!definition) continue
     const x = (building.x - sx) * SCALE, y = (building.y - sy) * SCALE
-    const w = definition.width * SCALE, h = definition.height * SCALE
+    const { width, height } = footprint(definition, building.orientation)
+    const w = width * SCALE, h = height * SCALE
     g.fillStyle = definition.art === 'road' ? '#d4b783' : '#3b4638'
     g.fillRect(x, y, w, h)
     if (definition.art === 'road') continue

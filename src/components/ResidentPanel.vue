@@ -7,6 +7,7 @@ import { jobSites, professions, vacancies, type Profession } from '../game/syste
 const props = defineProps<{ valley: Valley; tick: number }>()
 const emit = defineEmits<{ action: [result: Outcome]; locate: [] }>()
 const state = computed(() => { void props.tick; return props.valley.state })
+const selection = ref<string[]>([])
 const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
 const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
 const resident = computed(() => { void props.tick; return state.value.residents[selected.value] })
@@ -18,17 +19,20 @@ const role = ref<Profession | ''>('')
 const siteId = ref('')
 const sites = computed(() => role.value ? jobSites(state.value, role.value) : [])
 watch(selected, () => { role.value = resident.value?.profession ?? ''; siteId.value = resident.value?.workplace ?? '' }, { immediate: true })
-function assign() { emit('action', props.valley.residents.assign(selected.value, role.value || null, siteId.value || null)) }
+function assign() { emit('action', props.valley.residents.assignBatch(selection.value.length ? selection.value : [selected.value], role.value || null, siteId.value || null)) }
 </script>
 <template>
   <div class="resident-panel">
     <p>{{ t('living.residentsLead') }}</p>
     <div class="resident-grid">
       <div class="resident-list">
-        <button v-for="person of state.content.npcs" :key="person.id" class="button" :class="{ primary: selected === person.id }" @click="selected = person.id">
+        <div v-for="person of state.content.npcs" :key="person.id" class="resident-choice">
+        <input v-model="selection" type="checkbox" :aria-label="t('alpha.selectResident', { name: contentT(state.content, 'npcs', person.id, 'name') })" :value="person.id" />
+        <button class="button" :class="{ primary: selected === person.id }" @click="selected = person.id">
           <i :style="{ background: person.color }" /><span>{{ contentT(state.content, 'npcs', person.id, 'name') }}</span>
           <small>{{ t('living.activity.' + state.residents[person.id]?.activity) }}</small>
         </button>
+        </div>
       </div>
       <section v-if="npc && resident" class="resident-detail">
         <h3>{{ contentT(state.content, 'npcs', npc.id, 'name') }}</h3>
@@ -55,8 +59,11 @@ function assign() { emit('action', props.valley.residents.assign(selected.value,
           </option>
         </select></label>
         <p v-if="role">{{ t('living.work.' + role) }}</p>
+        <p>{{ t('alpha.training', { level: resident.training ?? 0 }) }} · {{ t('alpha.selected', { count: selection.length || 1 }) }}</p>
+        <p v-if="resident.produced">{{ t('alpha.totalOutput') }} · <span v-for="(amount, id) of resident.produced" :key="id">{{ n(amount) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <div class="button-row">
           <button class="button primary" :disabled="!!role && !siteId" @click="assign">{{ t('living.applyJob') }}</button>
+          <button class="button" @click="emit('action', valley.residents.train(selection.length ? selection : [selected]))">{{ t('alpha.trainAction') }}</button>
           <button class="button" @click="valley.guide(resident); emit('locate')">{{ t('living.findResident') }}</button>
         </div>
       </section>

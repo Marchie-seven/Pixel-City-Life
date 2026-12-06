@@ -26,6 +26,10 @@ export class ValleyAudio {
     this.ambient.volume = settings.ambient
     this.effect.volume = settings.effects
   }
+  cinematic(active: boolean, settings: Settings) {
+    this.set(settings)
+    if (active) { this.ambient.volume = 0; this.music.volume = 0 }
+  }
   ping(yes: boolean) {
     if (!this.started || this.effect.volume === 0) return
     this.effect.playbackRate = yes ? 1 : .58
