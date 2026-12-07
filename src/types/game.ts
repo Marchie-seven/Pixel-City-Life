@@ -13,7 +13,7 @@ export interface BuildingDef {
   stage: number; price: number; materials: Resources; upkeep: number; revenue: number; housing: number;
   jobs: number; amenity: number; output: Resources; input: Resources; walkable?: boolean; technology?: import('../game/systems/research').Technology; prosperity?: number; office?: number
 }
-export interface ItemDef { id: string; name: string; description: string; buy: number; sell: number; art: string; energy?: number }
+export interface ItemDef { id: string; name: string; description: string; buy: number; sell: number; art: string; energy?: number; discardable?: boolean }
 export interface CropDef {
   id: string; name: string; seed: string; product: string; days: number; seasons: Season[]; yield: number; color: string
 }
@@ -51,7 +51,7 @@ export interface Building extends Point {
   orientation?: import('../game/footprint').Orientation
   uid: string; kind: string; level: number; condition: number; original?: boolean
 }
-export interface Plot extends Point { crop?: string; growth: number; watered: boolean; planted: number }
+export interface Plot extends Point { cultivated?: true; crop?: string; growth: number; watered: boolean; planted: number }
 export interface QuestProgress { status: 'active' | 'complete'; start: Record<string, number>; day: number }
 export interface LedgerRow {
   day: number; income: number; expenses: number; gold: number; resources: Resources; changes: Resources
@@ -63,6 +63,7 @@ export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 's
 export interface TownNotice { day: number; minute: number; kind: NoticeKind; subject?: string; amount?: number }
 export interface TutorialState { status: 'active' | 'complete' | 'skipped'; step: number; baseline: Record<string, number> }
 export interface GameState {
+  clearedVegetation?: Record<string, true>
   zones: import('../game/systems/zones').Zone[]
   zoneSerial: number
   zoneOverlay: boolean

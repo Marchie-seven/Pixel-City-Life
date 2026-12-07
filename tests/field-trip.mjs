@@ -80,7 +80,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
       await expect(panel).toHaveCount(0)
       await stop()
       const start = (await save()).state
-      assert.equal(start.worldVersion, 3)
+      assert.equal(start.worldVersion, 4)
       dx = Math.floor(start.player.x) - 63
       dy = Math.floor(start.player.y) - 63
     }
@@ -154,7 +154,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
     await expect(panel).toContainText('plots of Turnip are ripe')
     await close()
     if (generated) {
-      console.log('PASS · complete 10-step tutorial in a procedurally generated G3 world')
+      console.log('PASS · complete 10-step tutorial in a procedurally generated G4 world')
       return
     }
     console.log('PASS · complete 10-step tutorial by keyboard and map interaction, decline, harvesting, actual sale, advisor action, promotion and notices')

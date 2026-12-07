@@ -349,7 +349,7 @@ try {
   const download = page.waitForEvent('download')
   await button('Export current', modal()).click()
   const archive = JSON.parse(await readFile(await (await download).path(), 'utf8'))
-  assert.equal(archive.version, 5)
+  assert.equal(archive.version, 6)
   assert.equal(archive.state.content.buildings.find(b => b.id === 'cottage').description, cottage.description)
   assert.equal(archive.state.content.translations['zh-CN']['buildings.cottage.description'], customDescription)
   assert.equal(archive.state.locale, undefined)
@@ -464,7 +464,7 @@ try {
     await expect(legacy.locator('.tutorial-strip')).toHaveCount(0)
     await button('Saves', legacy).click()
     await button('Save current', legacy.getByRole('dialog')).click()
-    await expect.poll(async () => (await saved(legacy, 2)).version).toBe(5)
+    await expect.poll(async () => (await saved(legacy, 2)).version).toBe(6)
     const migrated = (await saved(legacy, 2)).state
     for (const key of Object.keys(original.state).filter(key => key !== 'content')) assert.deepEqual(migrated[key], original.state[key], 'legacy ' + key)
     for (const [category, entries] of Object.entries(original.state.content)) {

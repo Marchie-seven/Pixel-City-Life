@@ -46,7 +46,7 @@ const visiblePlaces = computed(() => {
     ...state.pins.map((pin, i): Place => ({ id: 'pin-' + i, layer: 'pins', point: { x: pin.x + .5, y: pin.y + .5 }, name: t('living.pinNumber', { number: i + 1 }) })),
     ...resourcePlaces.value.filter(p => propAt(props.valley.world, state, Math.floor(p.point.x), Math.floor(p.point.y))),
     ...(natural.value ? (props.valley.world.districts ?? []).map((district): Place => ({ id: 'district-' + district.kind + '-' + district.id,
-      layer: 'resources', name: naturalName(district), point: { x: district.bounds.x + district.bounds.width / 2, y: district.bounds.y + district.bounds.height / 2 }, approach: 8 })) : []),
+      layer: 'resources', name: naturalName(district), point: district.anchor, approach: district.kind === 'mining' ? 2 : 0 })) : []),
     ...(state.zoneOverlay ? state.zones.map((zone): Place => ({ id: 'plan-' + zone.id, layer: 'pins', name: zoneName(zone), point: { x: zone.bounds[0].x + .5, y: zone.bounds[0].y + .5 }, approach: 4 })) : []),
   ]
   return places.filter(p => enabled.value.includes(p.layer) && (!fog.value || state.discovered.includes(region(p.point.x, p.point.y))))

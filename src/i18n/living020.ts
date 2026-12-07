@@ -69,7 +69,7 @@ living.role.merchant|商人|Merchant
 living.role.artisan|工匠|Artisan
 living.role.teacher|教师|Teacher
 living.role.researcher|研究员|Researcher
-living.work.farmer|使用共享库存中的当季种子，在农场旁开垦、播种、浇水和收获。|Tills, plants, waters, and harvests near the farm using seasonal seeds from shared storage.
+living.work.farmer|使用共享库存中的当季种子，在可到达的农业区开垦、播种、浇水、收获和补种。|Tills, plants, waters, harvests and resows reachable agricultural districts using seasonal seeds from shared storage.
 living.work.logger|在工作场所周边寻找可达树木，采伐后交货。|Finds reachable trees near the workplace and delivers chopped timber.
 living.work.miner|在工作场所周边开采可达岩石，产出石材。|Mines reachable rocks near the workplace and delivers stone.
 living.work.builder|使用库存木材维护当前建筑。|Uses stored wood to repair the assigned building.
@@ -81,7 +81,7 @@ living.work.researcher|在教育设施研究并支持科技发展。|Works at ed
 help.navigation|地图与导航|Maps and navigation
 help.navigationText|按 M 打开世界地图。用图层筛选地点，点击场所或地面绘制步行路线。你可手动沿路线行走，使用标点模式记录位置。|Press M to open the world map. Filter places by layer, then select a place or tile to plot a walking route. Follow the route manually or mark spots with pins.
 help.residents|居民与生产|Residents and production
-help.residentsText|在城镇大厅查看居民与岗位。农民需要当季种子，工匠需要配方材料。居民只有到达可用的场所才会工作，运到市场或仓库后货物才进入库存。|Open Town Hall to assign residents. Farmers need seasonal seeds; artisans need recipe materials. Work happens at reachable sites, and output enters storage when delivered to a market or warehouse.
+help.residentsText|在城镇大厅查看居民与岗位。农民会耕种可到达的农业区，并优先收获和浇水。种植需要当季种子，工匠需要配方材料。居民只有到达可用的场所才会工作，运到市场或仓库后货物才进入库存。|Open Town Hall to assign residents. Farmers tend reachable agricultural districts and prioritize harvests and watering. They need seasonal seeds. Artisans need recipe materials. Work happens at reachable sites, and output enters storage when delivered to a market or warehouse.
 help.research|研究、职位与区域贸易|Research, offices and regional trade
 help.researchText|科技点来自主线任务、教育设施和研究员。研究解锁可建造的设施。区域订单和合作在区域地图上办理，晋升条件可在主线与职位面板查看。|Story quests, schools and researchers supply science points. Research unlocks buildings. Use the regional map for orders and cooperation, and check Story & office for promotion goals.
 living.tools|工具轮盘|Tool wheel

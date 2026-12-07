@@ -40,9 +40,46 @@ export class Navigation {
   private parents = new Int16Array(MAP_SIZE ** 2)
   private visited = new Uint32Array(MAP_SIZE ** 2)
   private search = 0
+  private components = new Int32Array(MAP_SIZE ** 2)
+  private componentCount = 0
   constructor(private world: World, private state: GameState) {}
   get searches() { return this.search }
-  invalidate() { this.cache.clear() }
+  invalidate() {
+    this.cache.clear()
+    if (this.componentCount) this.components.fill(0)
+    this.componentCount = 0
+  }
+  canReach(start: Point, end: Point, approach = 0) {
+    const sx = Math.floor(start.x), sy = Math.floor(start.y)
+    const ex = Math.floor(end.x), ey = Math.floor(end.y)
+    if (!inBounds(sx, sy) || !inBounds(ex, ey)) return false
+    const source = this.component(sx, sy)
+    if (!source) return false
+    const target = ey * MAP_SIZE + ex
+    if (!isBlocked(this.world, this.state, ex, ey)) return this.components[target] === source
+    for (let y = ey - approach; y <= ey + approach; y++) for (let x = ex - approach; x <= ex + approach; x++) {
+      if (inBounds(x, y) && Math.abs(ex - x) + Math.abs(ey - y) <= approach && this.components[y * MAP_SIZE + x] === source) return true
+    }
+    return false
+  }
+  private component(x: number, y: number) {
+    const first = y * MAP_SIZE + x
+    if (this.components[first]) return this.components[first]
+    if (isBlocked(this.world, this.state, x, y)) return 0
+    const component = ++this.componentCount
+    const frontier = [first]
+    this.components[first] = component
+    for (const cell of frontier) {
+      const cx = cell % MAP_SIZE, cy = Math.floor(cell / MAP_SIZE)
+      for (const [dx, dy] of neighbors) {
+        const nx = cx + dx, ny = cy + dy, next = ny * MAP_SIZE + nx
+        if (!inBounds(nx, ny) || this.components[next] || isBlocked(this.world, this.state, nx, ny)) continue
+        this.components[next] = component
+        frontier.push(next)
+      }
+    }
+    return component
+  }
   route(start: Point, end: Point, approach = 0): Point[] {
     const sx = Math.floor(start.x), sy = Math.floor(start.y), ex = Math.floor(end.x), ey = Math.floor(end.y)
     if (!inBounds(sx, sy) || !inBounds(ex, ey)) return []

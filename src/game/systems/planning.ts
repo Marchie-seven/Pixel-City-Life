@@ -1,7 +1,8 @@
 import type { Building, BuildingDef, GameState, Outcome, Point, Resources } from '../../types/game'
 import { label, msg } from '../../types/localization'
 import type { Valley } from '../engine'
-import { buildingAt, getTile, inBounds, key, propAt, solidProp } from '../world'
+import { buildingAt, getTile, inBounds, key, propAt, constructionObstacle } from '../world'
+import { clearLand, clearingMessage, clearingQuote, timberRecovery } from './landClearing'
 import { seasonOf } from './calendar'
 import { debugEnabled, stock } from './debugRules'
 import { buildCostCheck, findBuilding, money, removeResources, updateBag, upgradeQuote } from './economy'
@@ -9,6 +10,7 @@ import { count } from './narrative'
 
 export type PlanMode = 'road' | 'till' | 'plant'
 export const PLAN_LIMIT = 96
+export const TILL_LIMIT = 1024
 export const planResult = (ok: boolean, code: string): Outcome => ({ ok, text: msg('alpha.' + code) })
 export function pathSegment(from: Point, to: Point) {
   let { x, y } = from
@@ -36,12 +38,12 @@ export function traceRoad(path: Point[], target: Point): Point[] {
   }
   return next
 }
-export function rectangle(from: Point, to: Point) {
+export function rectangle(from: Point, to: Point, limit = PLAN_LIMIT) {
   const cells: Point[] = []
   for (let y = Math.min(from.y, to.y); y <= Math.max(from.y, to.y); y++)
     for (let x = Math.min(from.x, to.x); x <= Math.max(from.x, to.x); x++) {
       cells.push({ x, y })
-      if (cells.length > PLAN_LIMIT) return cells
+      if (cells.length > limit) return cells
     }
   return cells
 }
@@ -70,22 +72,30 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
     } else {
       const plot = state.plots[key(x, y)]
       const prop = propAt(world, state, x, y)
-      if (!inBounds(x, y) || !['grass', 'soil', 'forest'].includes(getTile(world, x, y)) || buildingAt(state, x, y) || prop && solidProp(prop.kind)
+      if (!inBounds(x, y) || !['grass', 'soil', 'forest'].includes(getTile(world, x, y)) || buildingAt(state, x, y) || prop && constructionObstacle(prop.kind)
         || (mode === 'till' ? !!plot : !plot || !!plot.crop)) invalid.push(point)
     }
   }
-  const effective = mode === 'road' ? cells.filter(p => !skipped.has(key(p.x, p.y))) : cells
+  for (const { x, y } of invalid) skipped.add(key(x, y))
+  const effective = cells.filter(p => !skipped.has(key(p.x, p.y)))
+  const clearing = mode === 'plant' ? { vegetation: [], wood: 0 } : clearingQuote(world, state, effective)
   const cost = def && !debugEnabled(state, 'freeBuild') ? def.price * effective.length : 0
   if (def && !debugEnabled(state, 'freeBuild')) add(materials, def.materials, effective.length)
   if (crop) materials[crop.seed] = effective.length
   const energy = mode === 'till' && !debugEnabled(state, 'energy') ? effective.length * 3 : 0
-  const outcome = cells.length > PLAN_LIMIT ? planResult(false, 'planTooLarge')
-    : !effective.length ? cells.length ? { ok: false, text: msg('district.roadAlready') } : planResult(false, 'planEmpty') : failure ?? (invalid.length ? planResult(false, 'planInvalid')
-    : mode === 'plant' && (!crop || !crop.seasons.includes(seasonOf(state.day))) ? planResult(false, 'planSeason')
-    : state.player.energy < energy ? { ok: false, text: msg('feedback.tired') }
-    : mode === 'road' ? buildCostCheck(state, cost, materials)
-    : Object.entries(materials).some(([id, amount]) => stock(state, id) < amount) ? { ok: false, text: msg('feedback.moreSeeds') } : planResult(true, 'planReady'))
-  return { effective, invalid, cost, materials, energy, outcome, crop }
+  const limit = mode === 'till' ? TILL_LIMIT : PLAN_LIMIT
+  let outcome = planResult(true, 'planReady')
+  if (cells.length > limit) outcome = { ok: false, text: msg('clearing.planLimit', { limit }) }
+  else if (failure) outcome = failure
+  else if (invalid.length && mode === 'plant') outcome = planResult(false, 'planInvalid')
+  else if (!cells.length) outcome = planResult(false, 'planEmpty')
+  else if (!effective.length) outcome = { ok: false, text: msg(mode === 'road' ? 'district.roadAlready' : 'clearing.noSoil') }
+  else if (mode === 'plant' && (!crop || !crop.seasons.includes(seasonOf(state.day)))) outcome = planResult(false, 'planSeason')
+  else if (state.player.energy < energy) outcome = { ok: false, text: msg('clearing.stamina', { energy }) }
+  else if (mode === 'road') outcome = buildCostCheck(state, cost, materials)
+  else if (Object.entries(materials).some(([id, amount]) => stock(state, id) < amount)) outcome = { ok: false, text: msg('feedback.moreSeeds') }
+  const recovery = timberRecovery(state, clearing.wood, materials)
+  return { effective, invalid, cost, materials, energy, outcome, crop, clearing, recovery }
 }
 export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind = 'road') {
   const quote = quotePlan(valley, mode, points, kind)
@@ -94,6 +104,7 @@ export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind 
   money(state, -quote.cost)
   removeResources(state, quote.materials)
   state.player.energy -= quote.energy
+  const recovery = clearLand(state, quote.clearing)
   if (mode === 'road' && kind === 'stone-road') {
     const paving = new Set(quote.effective.map(p => key(p.x, p.y)))
     state.buildings = state.buildings.filter(b => b.kind !== 'road' || !paving.has(key(b.x, b.y)))
@@ -108,12 +119,15 @@ export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind 
       count(state, 'till')
     } else if (quote.crop) {
       const crop = quote.crop
-      Object.assign(state.plots[id], { crop: crop.id, growth: debugEnabled(state, 'instantCrops') ? crop.days : 0, planted: state.day })
+      Object.assign(state.plots[id], { crop: crop.id, cultivated: true, growth: debugEnabled(state, 'instantCrops') ? crop.days : 0, planted: state.day })
       count(state, 'plant', 1, crop.id)
     }
   }
   valley.refresh()
-  return { ok: true, text: msg('alpha.planApplied', { count: quote.effective.length }) }
+  const confirmation = mode === 'till' && quote.invalid.length
+    ? msg('clearing.tilledPartial', { count: quote.effective.length, skipped: quote.invalid.length })
+    : msg('alpha.planApplied', { count: quote.effective.length })
+  return { ok: true, text: clearingMessage(confirmation, recovery) }
 }
 
 export type BuildingBulk = 'upgrade' | 'repair' | 'remove'

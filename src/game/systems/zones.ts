@@ -5,9 +5,9 @@ export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'comm
 export type ZoneKind = typeof zoneKinds[number]
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface Zone { id: number; kind: ZoneKind; name: string; bounds: Bounds[] }
-export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; mineral?: string }
+export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; shape: Bounds[]; anchor: Point; mineral?: string }
 export const zoneColors: Record<ZoneKind, string> = {
-  agriculture: '#d7c875', industry: '#e89d70', forestry: '#aada86', mining: '#d3a6de', commerce: '#83cadb', housing: '#f2afbd',
+  agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba',
 }
 const SIZE = 128
 export const MAX_ZONES = 128

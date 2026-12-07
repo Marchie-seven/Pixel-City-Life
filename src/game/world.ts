@@ -17,7 +17,8 @@ export type PropKind = 'pine' | 'oak' | 'rock' | 'berry' | 'flowers' | 'grass' |
 export interface Prop extends Point { kind: PropKind; variant: number; mineral?: Mineral }
 export interface World { tiles: Tile[]; props: Map<string, Prop>; seed: number; districts?: NaturalDistrict[] }
 export const getTile = (world: World, x: number, y: number) => inBounds(x, y) ? world.tiles[y * MAP_SIZE + x] : 'water'
-export const solidProp = (kind: PropKind) => ['pine', 'oak', 'rock', 'fence', 'crates'].includes(kind)
+export const treeProp = (kind: PropKind) => kind === 'pine' || kind === 'oak'
+export const constructionObstacle = (kind: PropKind) => kind === 'rock' || kind === 'fence' || kind === 'crates'
 
 export function hash(text: string) {
   let value = 2166136261
@@ -125,7 +126,7 @@ export function propAt(world: World, state: GameState, x: number, y: number) {
   const pos = key(x, y)
   const prop = world.props.get(pos)
   const depleted = state.depleted[pos]
-  if (!prop || state.plots[pos] || buildingAt(state, x, y)) return undefined
+  if (!prop || state.clearedVegetation?.[pos] || state.plots[pos] || buildingAt(state, x, y)) return undefined
   if (depleted !== undefined && (depleted > state.day || zoned(state, x, y) || ['road', 'bridge'].includes(getTile(world, x, y)))) return undefined
   return prop
 }
@@ -134,7 +135,7 @@ export function isBlocked(world: World, state: GameState, x: number, y: number) 
   const building = buildingAt(state, x, y)
   if (building) return !state.content.buildings.find(b => b.id === building.kind)?.walkable
   const prop = propAt(world, state, x, y)
-  return !!prop && solidProp(prop.kind)
+  return !!prop && constructionObstacle(prop.kind)
 }
 export function canStand(world: World, state: GameState, x: number, y: number) {
   const radius = .22

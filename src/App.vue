@@ -29,6 +29,7 @@ import { debugEnabled, debugRules, developerBuild, effectiveSpeed } from './game
 const DeveloperPanel = developerBuild ? defineAsyncComponent(() => import('./components/DeveloperPanel.vue')) : undefined
 import ModalFrame from './components/ModalFrame.vue'
 import SavePanel from './components/SavePanel.vue'
+import InventoryPanel from './components/InventoryPanel.vue'
 import MarketPanel from './components/MarketPanel.vue'
 import ContentEditor from './components/ContentEditor.vue'
 import CityPanel from './components/CityPanel.vue'
@@ -44,7 +45,7 @@ import { artIcon, tools } from './game/art/icons'
 import { footprint, rotate, type Orientation } from './game/footprint'
 import { actorSprite, buildingSprite } from './game/art/sprites'
 import { dayOfSeason, seasonOf, yearOf } from './game/systems/calendar'
-import { buildCostCheck, byCount, cityStats, findBuilding, stages, storage, upgradeQuote } from './game/systems/economy'
+import { buildCostCheck, cityStats, findBuilding, stages, upgradeQuote } from './game/systems/economy'
 import { accept, available, claim, progress, readyToSubmit } from './game/systems/narrative'
 import { trackedTargets, type EdgeMarker, type QuestMarker } from './game/systems/questGuide'
 import { advanceTutorial, startTutorial, tutorialSteps } from './game/systems/tutorial'
@@ -151,7 +152,8 @@ const expansionPanels = ['residents', 'research', 'region', 'leadership', 'pause
 const modalHeading = (name: Panel) => name === 'dialogue' && npc.value ? ct('npcs', npc.value.id, 'name') : name === 'manage' && buildingDef.value ? ct('buildings', buildingDef.value.id, 'name') : t(expansionPanels.includes(name) ? 'living.' + name : (['industry', 'policies', 'bulk'].includes(name)) ? 'alpha.' + name : name === 'developer' ? 'dev.title' : name === 'inbox' ? 'notice.title' : name === 'zones' ? 'panel.zones' : 'p.' + (name || 'menu'))
 const art = new Map<string, string>()
 const avatar = computed(() => npc.value ? actorSprite('down', 0, npc.value.color, false, npc.value.id).toDataURL() : '')
-const inventory = computed(() => state.value.content.items.filter(item => state.value.bag[item.id] > 0))
+const editingInventory = ref(false)
+const cancelInventory = ref(0)
 function transact(id: string, quantity: number, direction: 'buy' | 'sell') {
   if (tradeLocked.value) return
   const value = valley.value.exchange(id, quantity, direction)
@@ -214,12 +216,14 @@ function close() {
   wheel.value = false
   buildingAction.value = ''
   confirmingBatch.value = false
+  editingInventory.value = false
   menu.value = []
 }
 function back() {
   keys.clear()
   buildingAction.value = ''
   confirmingBatch.value = false
+  editingInventory.value = false
   menu.value.pop()
 }
 function toggleDeveloper() {
@@ -236,6 +240,7 @@ function onGameRejection(event: PromiseRejectionEvent) { logDeveloperError(Strin
 function escape() {
   keys.clear()
   if (intro.value) { finishIntro(); return }
+  if (panel.value === 'bag' && editingInventory.value) { cancelInventory.value++; return }
   if (panel.value === 'bulk' && confirmingBatch.value) { confirmingBatch.value = false; return }
   if (planning.value) { cancelBuild(); return }
   if (panel.value === 'manage' && buildingAction.value) { buildingAction.value = ''; return }
@@ -528,6 +533,9 @@ onUnmounted(() => {
             <div v-if="planning" class="plan-toolbar">
               <div><strong>{{ t('alpha.mode.' + planning) }}</strong><small>{{ t('alpha.dragHint') }} · {{ t('district.cancelBuild') }}</small></div>
               <div v-if="draft"><strong>{{ t('alpha.planQuote', { count: draft.effective.length, cost: gold(draft.cost), energy: draft.energy }) }}</strong>
+                <small v-if="planning === 'till' && draft.invalid.length" class="plan-skipped"><i aria-hidden="true">×</i> {{ t('clearing.skipped', { count: draft.invalid.length }) }}</small>
+                <small v-if="draft.recovery.discarded">{{ t('clearing.overflowQuote', draft.recovery) }}</small>
+                <small v-else-if="draft.clearing.wood">{{ t('clearing.woodQuote', { wood: draft.clearing.wood }) }}</small>
                 <small v-if="Object.keys(draft.materials).length">{{ materialLabels(state, draft.materials).map(translate).join(' · ') }}</small>
                 <small v-if="!draft.outcome.ok">{{ translate(draft.outcome.text) }}</small></div>
               <button class="button primary" :disabled="!draft?.outcome.ok" @click="commitPlan">{{ t('alpha.applyPlan') }}</button>
@@ -756,16 +764,11 @@ onUnmounted(() => {
 
       <MarketPanel v-else-if="page.name === 'shop'" :state="state" :tick="miniTick" :locked="tradeLocked" @trade="transact" />
 
-      <div v-else-if="page.name === 'bag'">
-        <div class="subheading"><h3>{{ t('bag.items') }}</h3><span class="soft-tag">{{ byCount(state.bag) }} / {{ storage(state) }}</span></div>
-        <div class="market-list"><article v-for="item in inventory" :key="item.id"><img :src="artIcon(item.art)" alt="" />
-          <div><strong>{{ ct('items', item.id, 'name') }} <span class="soft-tag">×{{ state.bag[item.id] }}</span></strong><small>{{ ct('items', item.id, 'description') }}</small></div>
-          <button v-if="state.content.crops.some(crop => crop.seed === item.id)" class="button" @click="seedTool(state.content.crops.find(crop => crop.seed === item.id)!.id)">{{ t('bag.equipSeed') }}</button>
-          <button v-else-if="item.energy" class="button" @click="report(valley.eat(item.id), true)">{{ t('bag.eat', { energy: item.energy }) }}</button>
-        </article></div>
+      <InventoryPanel v-else-if="page.name === 'bag'" :state="state" :tick="miniTick" :cancel="cancelInventory"
+        @action="result => report(result, true)" @seed="seedTool" @eat="id => report(valley.eat(id), true)" @edit="editingInventory = $event">
         <div class="subheading"><h3>{{ t('bag.tools') }}</h3></div>
         <div class="bag-tools"><button v-for="entry in tools" :key="entry.id" class="button" @click="chooseTool(entry.id)"><img :src="artIcon(entry.id)" alt="" /> {{ t('tool.' + entry.id) }}</button></div>
-      </div>
+      </InventoryPanel>
     </ModalFrame>
   </div>
 </template>

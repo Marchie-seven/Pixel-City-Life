@@ -13,7 +13,7 @@ import { MAP_SIZE, key } from '../src/game/world'
 import { introFrame, INTRO_LENGTH } from '../src/game/art/intro'
 
 describe('regional planning and production', () => {
-  it('plans contiguous turns and farm rectangles without mutating a failed batch', () => {
+  it('plans continuous roads, tills valid cells and leaves a failed road batch untouched', () => {
     const game = new Valley(createState())
     const { state } = game
     const line = pathSegment({ x: 5, y: 5 }, { x: 9, y: 9 })
@@ -22,16 +22,14 @@ describe('regional planning and production', () => {
     const area = rectangle({ x: 2, y: 3 }, { x: 3, y: 4 })
     game.world.tiles.fill('grass')
     game.world.props.clear()
-    const before = structuredClone(state)
     game.world.tiles[3 * MAP_SIZE + 2] = 'water'
-    expect(applyPlan(game, 'till', area).ok).toBe(false)
-    expect(state).toEqual(before)
-    game.world.tiles[3 * MAP_SIZE + 2] = 'grass'
-    expect(quotePlan(game, 'till', area).energy).toBe(12)
+    const quote = quotePlan(game, 'till', area)
+    expect(quote.energy).toBe(9)
+    expect(quote.invalid).toEqual([{ x: 2, y: 3 }])
     expect(applyPlan(game, 'till', area).ok).toBe(true)
-    expect(applyPlan(game, 'plant', area).ok).toBe(true)
-    expect(state.player.energy).toBe(88)
-    expect(state.bag['turnip-seed']).toBe(5)
+    expect(applyPlan(game, 'plant', quote.effective).ok).toBe(true)
+    expect(state.player.energy).toBe(91)
+    expect(state.bag['turnip-seed']).toBe(6)
     expect(applyPlan(game, 'road', line).ok).toBe(true)
     expect(state.gold).toBe(5000 - 9 * 26)
     state.gold = 0
@@ -128,7 +126,7 @@ describe('regional planning and production', () => {
     const state = createState()
     const { logistics: _logistics, governance: _governance, production: _production, ...old } = state
     const upgraded = decodeSave({ version: 3, savedAt: 2, state: old })
-    expect(upgraded.version).toBe(5)
+    expect(upgraded.version).toBe(6)
     expect(upgraded.state.worldVersion).toBe(1)
     expect(upgraded.state.logistics.shipments).toEqual([])
     expect(upgraded.state.rank).toBe(state.rank)

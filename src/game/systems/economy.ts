@@ -5,7 +5,7 @@ import { label, msg } from '../../types/localization'
 import { managedIndustries } from '../../data/regional-content'
 import { activePolicy, policyUpkeep } from './governance'
 import { allocateInventory, emptyProduction, industryDay, logFlow, type Flow } from './production'
-import { debugEnabled, stock, unlimitedItem } from './debugRules'
+import { debugEnabled, debugRules, stock, unlimitedItem } from './debugRules'
 
 export const stages = [
   { population: 1, buildings: 1, gold: 0, satisfaction: 0 },
@@ -16,9 +16,9 @@ export const stages = [
 ]
 export function findBuilding(state: GameState, kind: string) { return state.content.buildings.find(def => def.id === kind) }
 export function byCount(resources: Resources) { return Object.values(resources).reduce((sum, n) => sum + n, 0) }
-export function updateBag(state: Pick<GameState, 'bag'> & Partial<Pick<GameState, 'production'>>, changes: Resources, flow: Flow = 'usage', source?: string, unitPrice = 0) {
+export function updateBag(state: Pick<GameState, 'bag'> & Partial<Pick<GameState, 'production'>>, changes: Resources, flow: Flow = 'usage', source?: string, unitPrice = 0, ignoreWaiver = false) {
   for (const [id, amount] of Object.entries(changes)) {
-    if (amount < 0 && unlimitedItem(state, id)) continue
+    if (amount < 0 && !ignoreWaiver && unlimitedItem(state, id)) continue
     const before = state.bag[id] ?? 0
     state.bag[id] = Math.max(0, Math.min(1e9, before + amount))
     if (state.production) {
@@ -56,7 +56,11 @@ export function cityStats(state: GameState) {
   return { housing, jobs, amenities, operating, upkeep: Math.max(0, upkeep - power) + policyUpkeep(state), revenue: Math.round(revenue), employed, employment: state.population ? Math.round(employed / state.population * 100) : 0 }
 }
 export function storage(state: GameState) {
+  if (debugRules(state)) return Number.POSITIVE_INFINITY
   return 280 + state.buildings.filter(b => findBuilding(state, b.kind)?.art === 'warehouse').reduce((sum, b) => sum + b.level * 220, 0)
+}
+export function storageSpace(state: GameState, used = byCount(state.bag)) {
+  return Math.max(0, storage(state) - used)
 }
 const spend = (state: GameState, price: number, materials: Resources) => {
   money(state, -price)
@@ -111,7 +115,7 @@ export function maxTrade(state: GameState, id: string, direction: 'buy' | 'sell'
   const price = prices(state, id)[direction]
   if (price <= 0) return 0
   return Math.max(0, Math.min(MAX_ORDER, direction === 'buy'
-    ? Math.min(stockOnHand(state, id), storage(state) - byCount(state.bag), debugEnabled(state, 'gold') ? MAX_ORDER : Math.floor(state.gold / price))
+    ? Math.min(stockOnHand(state, id), storageSpace(state), 1e9 - (state.bag[id] ?? 0), debugEnabled(state, 'gold') ? MAX_ORDER : Math.floor(state.gold / price))
     : Math.min(stock(state, id), Math.floor((1_000_000_000 - state.gold) / price))))
 }
 export function trade(state: GameState, id: string, quantity: number, direction: 'buy' | 'sell'): Outcome {
@@ -120,7 +124,7 @@ export function trade(state: GameState, id: string, quantity: number, direction:
   const available = stockOnHand(state, id)
   if (direction === 'buy') {
     if (quantity > available) return { ok: false, text: msg('living.marketEmpty') }
-    if (byCount(state.bag) + quantity > storage(state)) return { ok: false, text: msg('feedback.storageFull') }
+    if (quantity > Math.min(storageSpace(state), 1e9 - (state.bag[id] ?? 0))) return { ok: false, text: msg('feedback.storageFull') }
     if (state.gold < price * quantity && !debugEnabled(state, 'gold')) return { ok: false, text: msg('feedback.notEnoughGold') }
     money(state, -price * quantity)
     updateBag(state, { [id]: quantity }, 'trade')

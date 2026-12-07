@@ -8,11 +8,12 @@ import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } fro
 import { advanceClock, setClockSpeed } from './systems/clock'
 import { advanceTutorial, startTutorial } from './systems/tutorial'
 import { recordNotice } from './systems/notices'
-import { START, buildingAt, canStand, getTile, inBounds, key, propAt, region, safePosition, solidProp, type World } from './world'
+import { START, buildingAt, canStand, constructionObstacle, getTile, inBounds, key, propAt, region, safePosition, type World } from './world'
 
 import { DEFAULT_SEED, villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
 import { Navigation } from './pathfinding'
 import { legacyZones, zoned } from './systems/zones'
+import { clearLand, clearingMessage, clearingQuote, landCells } from './systems/landClearing'
 import { entrance, footprint, type Orientation } from './footprint'
 import { ResidentLife } from './systems/residents'
 import { dawnRegion } from './systems/region'
@@ -86,7 +87,7 @@ export class Valley {
   }
   refresh() {
     this.revision++
-    const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0)).join('/') + ':' + Object.keys(this.state.depleted).length
+    const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0)).join('/') + ':' + Object.keys(this.state.depleted).filter(where => this.world.props.get(where)?.kind === 'rock').join('/')
     if (this.navigationKey !== topology) {
       this.navigationKey = topology
       this.navigation.invalidate()
@@ -214,7 +215,7 @@ export class Valley {
       if (occupied && !pave) return result(false, msg('district.building', where))
       if (state.plots[key(px, py)]) return result(false, msg('district.field', where))
       const prop = propAt(this.world, state, px, py)
-      if (prop && solidProp(prop.kind)) return result(false, msg(prop.kind === 'rock' ? 'district.stone' : 'district.obstacle', where))
+      if (prop && constructionObstacle(prop.kind)) return result(false, msg(prop.kind === 'rock' ? 'district.stone' : 'clearing.obstacle', where))
       if (!def.walkable && Math.abs(state.player.x - px - .5) < .72 && Math.abs(state.player.y - py - .5) < .72) return result(false, msg('feedback.buildPlayer'))
       if (!def.walkable && Object.values(this.actors).some(actor => Math.floor(actor.x) === px && Math.floor(actor.y) === py)) return result(false, msg('feedback.buildNpc'))
     }
@@ -224,15 +225,19 @@ export class Valley {
     const check = this.placement(kind, x, y, false, orientation)
     if (!check.ok) return check
     const def = findBuilding(this.state, kind)!
+    const { width, height } = footprint(def, orientation)
+    const clearing = clearingQuote(this.world, this.state, landCells(x, y, width, height))
     buildCharge(this.state, def)
     const previousRoad = kind === 'stone-road' && buildingAt(this.state, x, y)
     if (previousRoad && previousRoad.kind === 'road') this.state.buildings = this.state.buildings.filter(b => b !== previousRoad)
     this.state.buildings.push({ uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: 100, ...(orientation ? { orientation } : {}) })
+    const recovery = clearLand(this.state, clearing)
     count(this.state, 'build', 1, kind)
     const stage = this.refresh()
     this.residents.rebuild()
     const building = label('buildings', def.id, 'name')
-    return result(true, stage === undefined ? msg('feedback.built', { building }) : msg('feedback.builtPromoted', { building, stage: msg('stage.' + stage) }))
+    const confirmation = stage === undefined ? msg('feedback.built', { building }) : msg('feedback.builtPromoted', { building, stage: msg('stage.' + stage) })
+    return result(true, clearingMessage(confirmation, recovery))
   }
   manage(uid: string, action: 'upgrade' | 'remove' | 'repair', defer = false) {
     const state = this.state

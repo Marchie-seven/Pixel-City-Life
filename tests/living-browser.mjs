@@ -22,14 +22,31 @@ try {
   await form.locator('select').selectOption('valley')
   const read = () => preview.evaluate(c => c.toDataURL())
   const first = await read()
+  const changedPixels = () => preview.evaluate(async (canvas, image) => {
+    const decoded = new Image()
+    decoded.src = image
+    await decoded.decode()
+    const reference = document.createElement('canvas')
+    reference.width = canvas.width; reference.height = canvas.height
+    const g = reference.getContext('2d')
+    g.drawImage(decoded, 0, 0)
+    const original = g.getImageData(0, 0, canvas.width, canvas.height).data
+    const current = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+    let changed = 0
+    for (let i = 0; i < original.length; i += 4) {
+      // Canvas labels can vary slightly at antialiased edges between draws.
+      if (Math.max(Math.abs(original[i] - current[i]), Math.abs(original[i + 1] - current[i + 1]), Math.abs(original[i + 2] - current[i + 2])) > 16) changed++
+    }
+    return changed
+  }, first)
   await seed.fill('pine country')
-  await expect.poll(read).not.toBe(first)
+  await expect.poll(changedPixels).toBeGreaterThan(1000)
   await seed.fill('greenland')
-  await expect.poll(read).toBe(first)
+  await expect.poll(changedPixels).toBeLessThan(32)
   await form.locator('select').selectOption('archipelago')
-  await expect.poll(read).not.toBe(first)
+  await expect.poll(changedPixels).toBeGreaterThan(1000)
   await form.locator('select').selectOption('valley')
-  await expect.poll(read).toBe(first)
+  await expect.poll(changedPixels).toBeLessThan(32)
   await page.screenshot({ path: 'test-results/v020-preview.png' })
   await form.getByRole('button').last().click()
   await page.getByRole('button', { name: 'Skip prologue' }).click()
@@ -38,7 +55,7 @@ try {
   const chart = page.locator('.world-chart')
   await expect(chart).toBeVisible()
   await expect(chart).toContainText('greenland')
-  await expect(chart).toContainText('G3')
+  await expect(chart).toContainText('G4')
   const previewTerrain = await chart.locator('canvas').evaluate(c => {
     const g = c.getContext('2d')
     return Array.from({ length: 256 }, (_, i) => Array.from(g.getImageData(11 + (i % 16) * 32, 15 + Math.floor(i / 16) * 32, 1, 1).data))

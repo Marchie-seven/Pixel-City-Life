@@ -1,0 +1,133 @@
+import { chromium, expect } from '@playwright/test'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+
+const base = process.env.PCL_URL ?? 'http://127.0.0.1:5173/'
+const browser = await chromium.launch({ channel: process.env.PCL_BROWSER ?? (process.platform === 'win32' ? 'chrome' : undefined), headless: true, args: ['--no-proxy-server'] })
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+const problems = []
+page.on('pageerror', error => problems.push(error.message))
+page.on('console', message => { if (message.type() === 'warning' && message.text().includes('intlify')) problems.push(message.text()) })
+await page.addInitScript(() => { if (!localStorage.getItem('pcl-locale')) localStorage.setItem('pcl-locale', 'en-US') })
+const modal = page.getByRole('dialog')
+const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+const close = () => btn('Close', modal).click()
+const toast = value => expect(page.locator('.toast')).toContainText(value)
+const record = (test = false) => page.evaluate(test => new Promise((resolve, reject) => {
+  const open = indexedDB.open(test ? 'pixel-city-life-test' : 'pixel-city-life', 1)
+  open.onerror = () => reject(open.error)
+  open.onsuccess = () => {
+    const db = open.result, tx = db.transaction('slots')
+    const row = tx.objectStore('slots').get(test ? 1 : Number(localStorage.getItem('pcl-slot') ?? 1))
+    row.onerror = () => reject(row.error)
+    tx.oncomplete = () => { db.close(); resolve(row.result) }
+  }
+}), test)
+try {
+  await mkdir('test-results', { recursive: true })
+  await page.goto(base)
+  await btn('Skip prologue').click()
+  await btn('Pause time').click()
+  await btn('Hide tutorial').click()
+  await expect.poll(async () => (await record()).state.speed).toBe(0)
+  const archive = await record()
+  const prepared = await page.evaluate(async state => {
+    const { Valley } = await import('/src/game/engine.ts')
+    const { landCells, clearingQuote } = await import('/src/game/systems/landClearing.ts')
+    const valley = new Valley(state)
+    const x = Math.floor(state.player.x), y = Math.floor(state.player.y)
+    const site = landCells(x - 8, y - 4, 16, 8).find(p => valley.placement('cottage', p.x, p.y).ok && clearingQuote(valley.world, state, landCells(p.x, p.y, 2, 2)).wood > 0)
+    const natural = valley.world.districts.filter(region => region.kind === 'forestry')
+    return { site, naturalCount: natural.length, largest: Math.max(...natural.map(region => region.shape.reduce((sum, run) => sum + run.width, 0))) }
+  }, archive.state)
+  assert.ok(prepared.site, JSON.stringify(prepared))
+  assert.ok(prepared.naturalCount > 0 && prepared.largest >= 28, JSON.stringify(prepared))
+  archive.version = 5
+  delete archive.state.clearedVegetation
+  archive.state.bag.food = 325
+  archive.state.quests.pantry = { status: 'active', start: {}, day: 1 }
+  archive.state.content.items.find(item => item.id === 'stone').discardable = false
+  await btn('Saves').click()
+  await page.locator('.slot-row').nth(1).click()
+  await modal.locator('input[type=file]').setInputFiles({ name: 'over-capacity-v031.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) })
+  await expect(modal).toHaveCount(0)
+  await expect.poll(async () => (await record())?.state.bag.food).toBe(325)
+  await page.keyboard.press('b')
+  await modal.getByRole('button', { name: /^Wood Cottage/ }).click()
+  const { x, y } = prepared.site, player = archive.state.player
+  const box = await page.locator('.world-canvas canvas').boundingBox()
+  const zoom = Math.min(2.35, Math.max(1.25, box.width / 430))
+  await page.mouse.click(box.x + box.width / 2 + ((x + .5) * 16 - Math.round(player.x * 16)) * zoom,
+    box.y + box.height / 2 + ((y + .5) * 16 - Math.round(player.y * 16)) * zoom)
+  await toast('Stored 0 wood and discarded')
+  await expect.poll(async () => (await record()).state.buildings.length).toBe(archive.state.buildings.length + 1)
+  assert.equal((await record()).state.bag.wood, archive.state.bag.wood - 12)
+  assert.equal((await record()).state.bag.food, 325)
+  await page.keyboard.press('Escape')
+
+  await page.keyboard.press('i')
+  const capacity = modal.locator('.inventory-capacity')
+  await expect(capacity).toContainText('0 free')
+  await expect(btn('Discard Stone', modal)).toHaveCount(0)
+  await btn('Discard Wood', modal).click()
+  const amount = modal.getByRole('spinbutton', { name: 'Discard quantity' })
+  await amount.fill('999')
+  await expect(btn('Discard', modal)).toBeDisabled()
+  await modal.getByRole('slider', { name: 'Discard quantity slider' }).focus()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowRight')
+  await expect(amount).toHaveValue('2')
+  await btn('Discard', modal).click()
+  await toast('Discarded 2 × Wood')
+  await btn('Discard Wood', modal).click()
+  await btn('Max', modal).click()
+  await expect(amount).toHaveValue('24')
+  await btn('Discard all', modal).click()
+  await expect(btn('Confirm discard', modal)).toBeVisible()
+  await page.screenshot({ path: 'test-results/v032-inventory-discard.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(btn('Confirm discard', modal)).toHaveCount(0)
+  await expect.poll(async () => (await record()).state.bag.wood).toBe(24)
+  await btn('Discard Wood', modal).click()
+  await btn('Discard all', modal).click()
+  await btn('Confirm discard', modal).click()
+  await expect(btn('Discard Wood', modal)).toHaveCount(0)
+  await btn('Discard Pantry Provisions', modal).click()
+  await btn('Max', modal).click()
+  await expect(amount).toHaveValue('311')
+  await expect(btn('Discard all', modal)).toBeDisabled()
+  await btn('Discard', modal).click()
+  await btn('Confirm discard', modal).click()
+  await expect.poll(async () => (await record()).state.bag.food).toBe(14)
+  await expect(capacity).toContainText('230 free')
+  await close()
+
+  await page.keyboard.press('m')
+  await modal.getByRole('searchbox').fill('Woodlands')
+  await expect(modal.locator('.chart-results button')).toHaveCount(prepared.naturalCount)
+  await modal.getByLabel('Natural resource districts').uncheck()
+  await expect(modal.locator('.chart-results button')).toHaveCount(0)
+  await modal.getByLabel('Natural resource districts').check()
+  await expect(modal.locator('.chart-results button')).toHaveCount(prepared.naturalCount)
+  await page.screenshot({ path: 'test-results/v032-connected-forest.png', animations: 'disabled' })
+  await close()
+
+  await page.keyboard.press('F8')
+  await btn('Copy current game to test save', modal).click()
+  await btn('Confirm replacing test save', modal).click()
+  await modal.getByLabel('Item', { exact: true }).selectOption('wood')
+  await modal.getByRole('spinbutton', { name: 'Quantity' }).fill('500')
+  await btn('Set stock', modal).click()
+  await close()
+  await page.keyboard.press('i')
+  await expect(capacity).toContainText('Unlimited capacity')
+  await btn('Discard Wood', modal).click()
+  await btn('Discard all', modal).click()
+  await btn('Confirm discard', modal).click()
+  await expect.poll(async () => (await record(true)).state.bag.wood).toBeUndefined()
+  assert.equal((await record()).state.bag.food, 14)
+  assert.deepEqual(problems, [])
+  console.log('PASS · old over-capacity normal save, overflow timber warning, slider and max, partial and bulk discard, cancel, protected stock, connected forests and unlimited isolated test inventory')
+} finally {
+  await browser.close()
+}

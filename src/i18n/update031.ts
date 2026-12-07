@@ -26,7 +26,7 @@ district.natural.deposit|{mineral}矿区 {id}|{mineral} district {id}
 district.naturalLayer|自然资源区|Natural resource districts
 district.plannedLayer|规划区边界|Planned district boundaries
 district.zoneNumber|{kind} {id}|{kind} {id}
-district.zoneHelp|在地图上拖动选择范围。居民只在匹配的规划区生产。农民在农场周边作业，林工和矿工在岗位附近采集。自然资源区标注矿藏与树林。|Drag a rectangle on the map. Residents work in matching planned districts. Farmers work near their farm and gatherers collect near their workplace. Natural districts mark deposits and woodland.
+district.zoneHelp|在地图上拖动选择范围。居民只在匹配的规划区生产。农民在可到达的农业区作业，林工和矿工在岗位附近采集。自然资源区标注矿藏与树林。|Drag a rectangle on the map. Residents work in matching planned districts. Farmers work throughout reachable agricultural districts. Gatherers collect near their workplace. Natural districts mark deposits and woodland.
 district.create|新建区域|Create district
 district.expand|划入选区|Add selected area
 district.shrink|划出选区|Remove selected area

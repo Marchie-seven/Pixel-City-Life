@@ -1,11 +1,13 @@
-import { placeDeposits, surveyDistricts } from './geology'
+import { thinCanopy } from './canopy'
+import { placeDeposits } from './geology'
+import { surveyDistricts } from './naturalDistricts'
 import type { Point, Tile } from '../types/game'
 import { MAP_SIZE, generateWorld, getTile, hash, key, noise, type PropKind, type World } from './world'
 
 export const worldTypes = ['valley', 'forest', 'highland', 'archipelago', 'plains', 'random'] as const
 export type WorldType = typeof worldTypes[number]
-export type WorldVersion = 1 | 2 | 3
-export const GENERATOR_VERSION = 3
+export type WorldVersion = 1 | 2 | 3 | 4
+export const GENERATOR_VERSION = 4
 export const DEFAULT_SEED = 'foxglove-1978'
 const profiles = {
   valley: { lakes: 3, size: 10, woods: .51, rocks: .013, river: 3 },
@@ -26,16 +28,18 @@ function offset(seed: number) {
   return { x: Math.floor(noise(12, 13, seed) * 65) - 32, y: Math.floor(noise(14, 15, seed) * 65) - 32 }
 }
 export function villagePoint(seed: string, version: WorldVersion, point: Point): Point {
-  if (version === 1 || version === 3 && seed === DEFAULT_SEED) return point
+  if (version === 1 || version >= 3 && seed === DEFAULT_SEED) return point
   const shift = offset(hash(seed))
   return { x: point.x + shift.x, y: point.y + shift.y }
 }
 
 export function worldFor(seedText: string, version: WorldVersion, type: WorldType): World {
-  if (version === 1 || version === 3 && seedText === DEFAULT_SEED && type === 'valley') {
+  if (version === 1 || version >= 3 && seedText === DEFAULT_SEED && type === 'valley') {
     const world = generateWorld(seedText)
-    if (version === 3) placeDeposits(world, { x: 49, y: 50, width: 39, height: 26 }, false)
-    else world.districts = surveyDistricts(world)
+    const village = { x: 49, y: 50, width: 39, height: 26 }
+    if (version === 4) thinCanopy(world, village)
+    if (version >= 3) placeDeposits(world, village, false)
+    world.districts = surveyDistricts(world)
     return world
   }
   const seed = hash(seedText), shift = villagePoint(seedText, version, { x: 0, y: 0 })
@@ -94,8 +98,10 @@ export function worldFor(seedText: string, version: WorldVersion, type: WorldTyp
     const branch = side === -1 ? 9 : MAP_SIZE - 10
     for (let y = Math.min(far, branch); y <= Math.max(far, branch); y++) road(edge, y)
   }
-  if (version === 3) placeDeposits(world, { x: 50 + shift.x, y: 57 + shift.y, width: 22, height: 15 }, actual === 'highland')
-  else world.districts = surveyDistricts(world)
+  const village = { x: 50 + shift.x, y: 57 + shift.y, width: 22, height: 15 }
+  if (version === 4) thinCanopy(world, village)
+  if (version >= 3) placeDeposits(world, village, actual === 'highland')
+  world.districts = surveyDistricts(world)
   return world
 }
 

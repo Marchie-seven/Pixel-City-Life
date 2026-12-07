@@ -1,6 +1,6 @@
 import type { GameState, Outcome } from '../../types/game'
 import { label, msg } from '../../types/localization'
-import { byCount, costCheck, money, storage, updateBag } from './economy'
+import { costCheck, money, storageSpace, updateBag } from './economy'
 import { addResearch } from './research'
 import { recordNotice } from './notices'
 import { hash } from '../world'
@@ -59,7 +59,7 @@ export function regionalTrade(state: GameState, id: Settlement, direction: 'impo
   const price = (importing ? terms.importCost : terms.exportPrice) * quantity
   if (quantity > (importing ? terms.importLimit : terms.exportLimit)) return result(false, 'regionLimit')
   if (importing) {
-    if (byCount(state.bag) + quantity > storage(state)) return { ok: false, text: msg('feedback.storageFull') }
+    if (quantity > Math.min(storageSpace(state), 1e9 - (state.bag[item] ?? 0))) return { ok: false, text: msg('feedback.storageFull') }
     if (state.gold < price && !debugEnabled(state, 'gold')) return { ok: false, text: msg('feedback.notEnoughGold') }
   } else {
     if (stock(state, item) < quantity) return { ok: false, text: msg('feedback.notEnoughToSell') }

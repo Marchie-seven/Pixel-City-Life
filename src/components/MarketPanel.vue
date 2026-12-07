@@ -34,7 +34,7 @@ function tradeBy(delta: number) { tradeQuantity.value = Math.max(1, Math.min(MAX
         <div class="market-controls">
           <div class="segmented"><button v-for="kind in (['buy', 'sell'] as const)" :key="kind" :class="{ selected: tradeType === kind }" @click="tradeType = kind">{{ t('shop.' + kind) }}</button></div>
           <input v-model="shopFilter" type="search" :aria-label="t('shop.filter')" :placeholder="t('shop.find')" />
-          <div class="trade-summary"><strong>{{ gold(state.gold) }}</strong> · {{ t('living.marketCapacity', { used: byCount(state.bag), capacity: storage(state) }) }}</div>
+          <div class="trade-summary"><strong>{{ gold(state.gold) }}</strong> · {{ Number.isFinite(storage(state)) ? t('living.marketCapacity', { used: byCount(state.bag), capacity: storage(state) }) : t('bag.unlimited', { used: byCount(state.bag) }) }}</div>
           <div class="order-editor">
             <label>{{ t('shop.quantity') }}<input v-model.number="tradeQuantity" type="number" min="1" :max="MAX_ORDER" step="1" /></label>
             <input v-model.number="tradeQuantity" type="range" min="1" :max="MAX_ORDER" :aria-label="t('living.quantitySlider')" />

@@ -182,7 +182,7 @@ export class Transport {
         }
         if (!resource) continue
         if (building.kind === 'ore-quarry') {
-          const id = resource.mineral ?? (state.worldVersion === 3 ? 'stone' : 'ore')
+          const id = resource.mineral ?? (state.worldVersion >= 3 ? 'stone' : 'ore')
           if (!state.content.items.some(item => item.id === id)) continue
           products = { [id]: 3 }
         }

@@ -10,6 +10,8 @@ const state = computed(() => { void props.tick; return props.valley.state })
 const selection = ref<string[]>([])
 const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
 const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
+const farmOverview = computed(() => { void props.tick; return props.valley.residents.farms.overview() })
+const farmIssue = computed(() => { void props.tick; return props.valley.residents.farms.issue(selected.value) })
 const resident = computed(() => { void props.tick; return state.value.residents[selected.value] })
 const currentAction = computed(() => { void props.tick; return props.valley.actors[selected.value]?.tool })
 const workplace = computed(() => { void props.tick; return state.value.buildings.find(building => building.uid === resident.value?.workplace) })
@@ -24,6 +26,12 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
 <template>
   <div class="resident-panel">
     <p>{{ t('living.residentsLead') }}</p>
+    <div v-if="farmOverview.valid" class="migration-facts farm-overview">
+      <p>{{ t('farmWork.overview', { planted: n(farmOverview.valid - farmOverview.open), total: n(farmOverview.valid), workers: n(farmOverview.workers) }) }}</p>
+      <p v-if="!farmOverview.workers">{{ t('farmWork.noWorkers') }}</p>
+      <p v-if="farmOverview.issue">{{ t('farmWork.issue.' + farmOverview.issue) }}</p>
+      <p v-else-if="farmOverview.open && farmOverview.workers">{{ t('farmWork.expandCrew') }}</p>
+    </div>
     <div class="resident-grid">
       <div class="resident-list">
         <div v-for="person of state.content.npcs" :key="person.id" class="resident-choice">
@@ -46,6 +54,7 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
           </label>
         </div>
         <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} <span v-if="home"> · {{ t('living.homeAddress', { x: Math.floor(home.x), y: Math.floor(home.y) }) }}</span> · {{ t('living.shift', { start: gameClock(480), end: gameClock(1050) }) }}</p>
+        <p v-if="farmIssue" class="work-issue">{{ t('farmWork.issue.' + farmIssue) }}</p>
         <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">

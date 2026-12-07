@@ -696,6 +696,11 @@ body { background: radial-gradient(ellipse at 12% 4%, #fffae8 0, transparent 49%
 .opening-chapter h2{font-size:clamp(24px,4.5vw,50px);text-align:center}.opening-chapter p{margin-top:12px}
 @keyframes opening-caption{from{opacity:0}to{opacity:1}}
 .plan-toolbar{position:absolute;bottom:48px;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;color:#f2e7c1;background:#263d32f5;border:1px solid #9eaa76;border-radius:7px;padding:7px;z-index:6;font-size:12px}
+.resident-panel .farm-overview { display: block; }
+.resident-panel .farm-overview p { margin: .28rem 0; }
+.resident-panel .work-issue { color: #87543e; }
+.plan-toolbar .plan-skipped { color: #f5c8b9; }
+.plan-toolbar .plan-skipped i { font-weight: 800; font-style: normal; }
 .plan-toolbar small{display:block;color:#e0d5b3}.plan-toolbar .button:disabled{opacity:.55}
 .plan-entry{margin:7px 0 12px}
 .dependency-viewport{max-height:clamp(310px,55vh,590px);overflow:auto;cursor:grab;border:1px solid #b2b08a;border-radius:7px;background:radial-gradient(#83906d55 1px,transparent 1px) 0 0/13px 13px,#ece9d7;touch-action:none}

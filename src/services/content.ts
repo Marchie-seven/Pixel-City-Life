@@ -71,7 +71,7 @@ export function validateContent(input: unknown): { data?: Content; issues: Messa
   }
   const rules = {
     buildings: { name: string, description: string, art: among(arts), width: range(1, 5), height: range(1, 5), stage: range(0, 4), price: range(1, 1000000), materials: resources('items'), upkeep: range(0, 100000), revenue: range(0, 100000), housing: range(0, 200), jobs: range(0, 200), amenity: range(0, 100), output: resources('items'), input: resources('items'), walkable: optional(boolean), technology: optional(value => !!technology(value)), prosperity: optional(range(0, 100)), office: optional(range(0, 5)) },
-    items: { name: string, description: string, buy: range(0, 100000), sell: range(0, 100000), art: isId, energy: optional(range(1, 100)) },
+    items: { name: string, description: string, buy: range(0, 100000), sell: range(0, 100000), art: isId, energy: optional(range(1, 100)), discardable: optional(boolean) },
     crops: { name: string, seed: reference('items'), product: reference('items'), days: range(1, 28), seasons: arrayOf(among(seasons), 4, 1), yield: range(1, 100), color },
     npcs: { name: string, job: string, personality: string, bio: string, color, home: point, route: arrayOf(point, 16, 1), story: reference('stories') },
     stories: { lines: arrayOf(string, 12, 1), choices: arrayOf(choice, 8, 1), followUp: optional(shape({ flag: isId, line: string })) },

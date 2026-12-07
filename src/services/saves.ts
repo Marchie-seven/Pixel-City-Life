@@ -16,7 +16,7 @@ import { legacyZones, validZones } from '../game/systems/zones'
 import { withMinerals } from '../data/minerals'
 import { regionalSave, validProduction } from './regional-saves'
 
-export const SAVE_VERSION = 5
+export const SAVE_VERSION = 6
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
 export interface SavedGame { version: number; state: GameState; savedAt: number; test?: true }
@@ -36,7 +36,7 @@ const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && val
 export function decodeSave(input: unknown): SavedGame {
   invariant(object(input), 'document')
   const version = input.version
-  invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
+  invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
   invariant(input.test === undefined || input.test === true, msg('dev.saveIsolation'))
@@ -73,7 +73,9 @@ export function decodeSave(input: unknown): SavedGame {
       occupied.add(coordinate)
     }
   }
-  invariant(object(state.plots) && Object.entries(state.plots).every(([coordinate, plot]) => object(plot) && position(plot) && coordinate === key(plot.x, plot.y) && !occupied.has(coordinate) && whole(plot.growth, 0, 1e8) && whole(plot.planted, 1) && typeof plot.watered === 'boolean' && (plot.crop === undefined || typeof plot.crop === 'string' && cropIds.has(plot.crop))), 'garden')
+  invariant(object(state.plots) && Object.entries(state.plots).every(([coordinate, plot]) => object(plot) && position(plot) && coordinate === key(plot.x, plot.y) && !occupied.has(coordinate) && whole(plot.growth, 0, 1e8) && whole(plot.planted, 1) && typeof plot.watered === 'boolean' && (plot.cultivated === undefined || plot.cultivated === true) && (plot.crop === undefined || typeof plot.crop === 'string' && cropIds.has(plot.crop))), 'garden')
+  invariant(state.clearedVegetation === undefined || object(state.clearedVegetation) && Object.keys(state.clearedVegetation).length <= MAP_SIZE ** 2
+    && Object.entries(state.clearedVegetation).every(([coordinate, removed]) => gridKey(coordinate, MAP_SIZE) && removed === true), msg('clearing.invalidSave'))
   invariant(object(state.depleted) && Object.entries(state.depleted).every(([coordinate, day]) => gridKey(coordinate, MAP_SIZE) && whole(day, 1)), 'depleted')
   invariant(Array.isArray(state.discovered) && state.discovered.every(r => typeof r === 'string' && gridKey(r, REGIONS)), 'exploration')
   invariant(strings(state.flags) && valuesFit(state.friendships, value => whole(value, 0, 100)) && valuesFit(state.counters, value => whole(value)), 'flags')
@@ -104,7 +106,7 @@ export function decodeSave(input: unknown): SavedGame {
     && (notice.subject === undefined || typeof notice.subject === 'string' && notice.subject.length <= 48)
     && (notice.amount === undefined || whole(notice.amount))), 'notices')
   const map = version < 3 ? { worldVersion: 1, worldType: 'valley', pins: [] } : state
-  invariant((map.worldVersion === 1 || map.worldVersion === 2 || map.worldVersion === 3) && worldTypes.some(type => type === map.worldType)
+  invariant((map.worldVersion === 1 || map.worldVersion === 2 || map.worldVersion === 3 || map.worldVersion === 4) && worldTypes.some(type => type === map.worldType)
     && Array.isArray(map.pins) && map.pins.length <= 24 && map.pins.every(pin => position(pin)), 'exploration')
   const marketStock = state.marketStock ?? {}
   invariant(resourceMap(marketStock) && Object.entries(marketStock as object).every(([id, count]) => itemIds.has(id) && whole(count, 0, 100)), 'marketStock')
