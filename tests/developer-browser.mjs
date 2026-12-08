@@ -55,7 +55,7 @@ async function readDownload(name, scope = dialog) {
 async function development() {
   await page.goto(dev)
   await button('Skip prologue').click()
-  await expect(page.locator('.version')).toHaveText('v0.3.2 Alpha')
+  await expect(page.locator('.version')).toHaveText('v0.3.4')
   await expect(mapCanvas).toBeVisible()
   await expect(page.locator('.test-banner')).toHaveCount(0)
   await pause()
@@ -280,7 +280,7 @@ try {
   if (preview) {
     await page.goto(preview)
     await button('Skip prologue').click()
-    await expect(page.locator('.version')).toHaveText('v0.3.2 Alpha')
+    await expect(page.locator('.version')).toHaveText('v0.3.4')
     await press('F8')
     await expect(dialog).toHaveCount(0)
     await button('Settings').click()

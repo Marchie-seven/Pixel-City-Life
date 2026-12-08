@@ -48,6 +48,7 @@ export interface Content {
   translations?: ContentTranslations
 }
 export interface Building extends Point {
+  construction?: import('../game/systems/construction').Construction
   orientation?: import('../game/footprint').Orientation
   uid: string; kind: string; level: number; condition: number; original?: boolean
 }
@@ -59,7 +60,7 @@ export interface LedgerRow {
   production?: import('../game/systems/production').Production
 }
 export interface ActiveEvent { id: string; day: number; expires: number; choice?: number }
-export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 'supplies' | 'finance' | 'event' | 'research' | 'appointment' | 'regional'
+export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 'supplies' | 'finance' | 'event' | 'research' | 'appointment' | 'regional' | 'construction'
 export interface TownNotice { day: number; minute: number; kind: NoticeKind; subject?: string; amount?: number }
 export interface TutorialState { status: 'active' | 'complete' | 'skipped'; step: number; baseline: Record<string, number> }
 export interface GameState {

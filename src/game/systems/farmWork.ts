@@ -3,24 +3,21 @@ import { villagePoint } from '../generation'
 import type { Navigation } from '../pathfinding'
 import { buildingAt, constructionObstacle, getTile, key, propAt, type World } from '../world'
 import { seasonOf } from './calendar'
-import { debugEnabled, stock } from './debugRules'
+import { debugEnabled, stock, unlimitedItem } from './debugRules'
 import { updateBag } from './economy'
+import { cropHarvest } from './farming'
+import { logFlow } from './production'
 import { clearingQuote, removeVegetation } from './landClearing'
 import type { Resident } from './residents'
 import { zoned, type Zone } from './zones'
 
-export const FARM_WORK = { baseMinutes: 45, speed: 2, dispatchMinutes: 5 } as const
-export function farmWorkMinutes(training: number, condition: number) {
-  return Math.ceil(FARM_WORK.baseMinutes / (FARM_WORK.speed * (1 + training * .15) * Math.max(.4, condition / 100)))
-}
-
 type Task = 'harvest' | 'water' | 'firstPlant' | 'till' | 'replant'
-export type FarmIssue = 'seeds' | 'season' | 'unreachable' | 'storage'
+export type FarmIssue = 'seeds' | 'season' | 'unreachable' | 'storage' | 'growing' | 'weather' | 'noFields' | 'idle'
 const priority: Record<Task, number> = { harvest: 0, water: 1, firstPlant: 2, till: 3, replant: 4 }
 
 export class FarmWork {
   private readonly reservations = new Map<string, string>()
-  private readonly targets = new Map<string, Point>()
+  private readonly targets = new Map<string, { point: Point; task: Task }>()
   private readonly issues = new Map<string, FarmIssue>()
   private readonly tutorialBeds = new Set<string>()
   private zoneSource?: Zone[]
@@ -49,10 +46,10 @@ export class FarmWork {
     const prop = propAt(world, state, x, y)
     return !prop || !constructionObstacle(prop.kind)
   }
-  private crops() {
+  private crops(person?: Resident) {
     const season = seasonOf(this.state.day)
     const inSeason = this.state.content.crops.filter(crop => crop.seasons.includes(season))
-    return { inSeason, seed: inSeason.find(crop => stock(this.state, crop.seed) > 0) }
+    return { inSeason, seed: inSeason.find(crop => (person?.cargo[crop.seed] ?? 0) > 0) ?? inSeason.find(crop => stock(this.state, crop.seed) > 0) }
   }
   private task(id: string, seed: CropDef | undefined, crop: CropDef | undefined): Task | undefined {
     const plot = this.state.plots[id]
@@ -61,51 +58,64 @@ export class FarmWork {
       if (!plot.watered && this.state.weather !== 'Snow' && crop.seasons.includes(seasonOf(this.state.day))) return 'water'
       return
     }
-    if (seed) return !plot ? 'till' : plot.cultivated ? 'replant' : 'firstPlant'
+    if (!plot) return 'till'
+    if (seed) return plot.cultivated ? 'replant' : 'firstPlant'
   }
   hasFields() { return this.fields().length > 0 }
   issue(id: string) { return this.issues.get(id) }
+  operation(id: string) { return this.targets.get(id)?.task }
   setIssue(id: string, issue: FarmIssue) { this.issues.set(id, issue) }
   release(id: string) {
     this.issues.delete(id)
-    const point = this.targets.get(id)
+    const point = this.targets.get(id)?.point
     if (!point) return
     this.reservations.delete(key(point.x, point.y))
     this.targets.delete(id)
   }
   target(id: string, actor: Point) {
     const { state, nav } = this
-    const { seed, inSeason } = this.crops()
+    const { seed, inSeason } = this.crops(state.residents[id])
     const crops = new Map(state.content.crops.map(crop => [crop.id, crop]))
     const cropAt = (where: string) => crops.get(state.plots[where]?.crop ?? '')
     const current = this.targets.get(id)
     if (current) {
-      const where = key(current.x, current.y)
-      if (zoned(state, current.x, current.y, 'agriculture') && this.usable(current, where) && this.task(where, seed, cropAt(where)) && nav.canReach(actor, current)) return current
+      const { point } = current
+      const where = key(point.x, point.y)
+      const task = this.task(where, seed, cropAt(where))
+      if (task === current.task && zoned(state, point.x, point.y, 'agriculture') && this.usable(point, where) && nav.canReach(actor, point)) return point
     }
     this.release(id)
-    let point: Point | undefined
+    let best: { point: Point; task: Task } | undefined
     let bestPriority = Infinity, bestDate = Infinity, bestDistance = Infinity
-    let blocked = false, needsSeed = false
+    let valid = false, blocked = false, needsSeed = false, growing = false, snowed = false
     for (const field of this.fields()) {
       const where = key(field.x, field.y)
-      if (!this.usable(field, where) || this.reservations.has(where)) continue
+      if (!this.usable(field, where)) continue
+      valid = true
+      if (this.reservations.has(where)) continue
       const crop = cropAt(where)
       const action = this.task(where, seed, crop)
-      if (!action) { if (!crop) needsSeed = true; continue }
+      if (!action) {
+        if (!crop) needsSeed = true
+        else if (state.weather === 'Snow' && !state.plots[where].watered) snowed = true
+        else growing = true
+        continue
+      }
       const rank = priority[action]
       const date = action === 'replant' ? state.plots[where].planted : 0
       const distance = Math.abs(field.x + .5 - actor.x) + Math.abs(field.y + .5 - actor.y)
       if (rank > bestPriority || rank === bestPriority && (date > bestDate || date === bestDate && distance >= bestDistance)) continue
       if (!nav.canReach(actor, field)) { blocked = true; continue }
-      point = field; bestPriority = rank; bestDate = date; bestDistance = distance
+      best = { point: field, task: action }; bestPriority = rank; bestDate = date; bestDistance = distance
     }
-    if (point) {
-      this.targets.set(id, point)
-      this.reservations.set(key(point.x, point.y), id)
-    } else if (blocked) this.setIssue(id, 'unreachable')
-    else if (needsSeed) this.setIssue(id, inSeason.length ? 'seeds' : 'season')
-    return point
+    if (best) {
+      this.targets.set(id, best)
+      this.reservations.set(key(best.point.x, best.point.y), id)
+      return best.point
+    }
+    const issue = !valid ? 'noFields' : blocked ? 'unreachable' : needsSeed ? (inSeason.length ? 'seeds' : 'season')
+      : snowed ? 'weather' : growing ? 'growing' : 'idle'
+    this.setIssue(id, issue)
   }
   perform(id: string, person: Resident, point: Point): { tool: Tool; wood?: number } | undefined {
     this.release(id)
@@ -114,19 +124,24 @@ export class FarmWork {
     if (!zoned(state, point.x, point.y, 'agriculture') || !this.usable(point, where)) return
     const plot = state.plots[where]
     const crop = state.content.crops.find(c => c.id === plot?.crop)
-    const { seed } = this.crops()
+    const { seed } = this.crops(person)
     switch (this.task(where, seed, crop)) {
       case 'till': {
         const clearing = clearingQuote(this.world, state, [point])
         removeVegetation(state, clearing.vegetation)
         state.plots[where] = { ...point, growth: 0, watered: state.weather === 'Rain', planted: state.day }
-        if (clearing.wood) person.cargo.wood = clearing.wood
+        if (clearing.wood) person.cargo.wood = (person.cargo.wood ?? 0) + clearing.wood
         return { tool: 'hoe', wood: clearing.wood }
       }
       case 'firstPlant':
       case 'replant':
         if (!plot || !seed) return
-        updateBag(state, { [seed.seed]: -1 })
+        const carried = person.cargo[seed.seed] ?? 0
+        if (!unlimitedItem(state, seed.seed) && carried > 0) {
+          if (carried === 1) delete person.cargo[seed.seed]
+          else person.cargo[seed.seed]--
+          logFlow(state, seed.seed, -1, 'usage', person.workplace ?? undefined)
+        } else updateBag(state, { [seed.seed]: -1 })
         Object.assign(plot, { crop: seed.id, cultivated: true, growth: debugEnabled(state, 'instantCrops') ? seed.days : 0, planted: state.day })
         return { tool: 'seeds' }
       case 'water':
@@ -135,7 +150,7 @@ export class FarmWork {
         return { tool: 'water' }
       case 'harvest':
         if (!crop || !plot) return
-        person.cargo[crop.product] = crop.yield
+        for (const [item, amount] of Object.entries(cropHarvest(crop))) person.cargo[item] = (person.cargo[item] ?? 0) + amount
         delete plot.crop
         plot.cultivated = true
         plot.growth = 0
@@ -145,16 +160,19 @@ export class FarmWork {
   overview() {
     const { state } = this
     const { seed, inSeason } = this.crops()
-    let valid = 0, open = 0
+    let valid = 0, open = 0, unseeded = 0
     for (const field of this.fields()) {
       const where = key(field.x, field.y)
       if (!this.usable(field, where)) continue
       valid++
-      if (!state.plots[where]?.crop) open++
+      const plot = state.plots[where]
+      if (!plot?.crop) open++
+      if (plot && !plot.crop) unseeded++
     }
     const sites = new Set(state.buildings.filter(site => site.condition > 0).map(site => site.uid))
-    const workers = Object.values(state.residents).filter(person => person.profession === 'farmer' && person.workplace && sites.has(person.workplace)).length
-    const issue = open && !seed ? (inSeason.length ? 'seeds' : 'season') : undefined
-    return { valid, open, workers, issue }
+    const farmers = Object.values(state.residents).filter(person => person.profession === 'farmer' && person.workplace && sites.has(person.workplace))
+    const hasLocalSeeds = farmers.some(person => inSeason.some(crop => (person.cargo[crop.seed] ?? 0) > 0))
+    const issue = unseeded && !seed && !hasLocalSeeds ? (inSeason.length ? 'seeds' : 'season') : undefined
+    return { valid, open, workers: farmers.length, issue }
   }
 }

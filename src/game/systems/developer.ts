@@ -67,6 +67,7 @@ function rebaseDates(state: GameState, day: number, minute: number) {
   }
   for (const person of Object.values(state.residents)) {
     person.lastWork = Math.max(0, person.lastWork + elapsed)
+    if (person.labor?.restUntil) person.labor.restUntil = Math.max(0, person.labor.restUntil + elapsed)
     person.lastMeal = optionalDate(person.lastMeal)
     person.lastShop = optionalDate(person.lastShop)
   }

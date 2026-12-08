@@ -66,7 +66,7 @@ export class Transport {
   }
   connections() {
     this.synchronize()
-    return this.state.buildings.filter(b => !isDepot(this.state, b) && findBuilding(this.state, b.kind)?.art !== 'road')
+    return this.state.buildings.filter(b => !b.construction && !isDepot(this.state, b) && findBuilding(this.state, b.kind)?.art !== 'road')
       .map(b => ({ building: b, route: this.cachedRoute(b) }))
   }
   private cachedRoute(building: Building) {
@@ -143,9 +143,33 @@ export class Transport {
       return false
     })
   }
+  productionBlocker(building: Building) {
+    const { state } = this
+    const def = findBuilding(state, building.kind)
+    if (!def || !managedIndustries.has(building.kind)) return
+    this.synchronize()
+    if (!this.cachedRoute(building)) return 'roads'
+    const shipment = state.logistics.shipments.find(entry => entry.source === building.uid)
+    if (shipment) return shipment.phase === 'supply' ? 'incoming' : 'shipping'
+    if ((building.kind === 'timber-yard' || building.kind === 'ore-quarry') && !this.rawMaterial(building)) return 'resources'
+    const bin = state.logistics.reserves[building.uid] ?? {}
+    const recipe = productionRecipe(state, building, def)
+    if (Object.entries(recipe.input).some(([id, count]) => stock(state, id) < count - (bin[id] ?? 0))) return 'materials'
+  }
+  private rawMaterial(building: Building): Prop | undefined {
+    const { state, world } = this
+    const quarry = building.kind === 'ore-quarry'
+    for (let radius = 1; radius <= 9; radius++) {
+      for (let y = building.y - radius; y <= building.y + radius; y++) for (let x = building.x - radius; x <= building.x + radius; x++) {
+        if (Math.max(Math.abs(x - building.x), Math.abs(y - building.y)) !== radius) continue
+        const prop = propAt(world, state, x, y)
+        if (prop && zoned(state, x, y, quarry ? 'mining' : 'forestry') && (quarry ? prop.kind === 'rock' : prop.kind === 'oak' || prop.kind === 'pine')) return prop
+      }
+    }
+  }
   step(force = false) {
     this.finish()
-    const { state, world } = this
+    const { state } = this
     if (!force && state.minute % 120 !== 0) return
     this.synchronize()
     const busy = new Set(state.logistics.shipments.map(s => s.source))
@@ -171,15 +195,7 @@ export class Transport {
       }
       let products = recipe.output
       if (building.kind === 'timber-yard' || building.kind === 'ore-quarry') {
-        let resource: Prop | undefined
-        for (let radius = 1; radius <= 9 && !resource; radius++) {
-          for (let y = building.y - radius; y <= building.y + radius && !resource; y++) for (let x = building.x - radius; x <= building.x + radius; x++) {
-            if (Math.max(Math.abs(x - building.x), Math.abs(y - building.y)) !== radius) continue
-            const prop = propAt(world, state, x, y)
-            const quarry = building.kind === 'ore-quarry'
-            if (prop && zoned(state, x, y, quarry ? 'mining' : 'forestry') && (quarry ? prop.kind === 'rock' : prop.kind === 'oak' || prop.kind === 'pine')) { resource = prop; break }
-          }
-        }
+        const resource = this.rawMaterial(building)
         if (!resource) continue
         if (building.kind === 'ore-quarry') {
           const id = resource.mineral ?? (state.worldVersion >= 3 ? 'stone' : 'ore')

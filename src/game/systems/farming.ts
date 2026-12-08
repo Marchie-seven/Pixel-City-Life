@@ -1,4 +1,4 @@
-import type { GameState, Outcome, Point, Tool } from '../../types/game'
+import type { CropDef, GameState, Outcome, Point, Resources, Tool } from '../../types/game'
 import { label, msg, type DisplayText } from '../../types/localization'
 import { buildingAt, constructionObstacle, getTile, key, propAt, treeProp, type World } from '../world'
 import { clearingQuote, clearingMessage, clearLand, TIMBER_PER_TREE } from './landClearing'
@@ -7,6 +7,13 @@ import { byCount, storage, updateBag } from './economy'
 import { activePolicy } from './governance'
 import { count } from './narrative'
 import { debugEnabled, stock } from './debugRules'
+
+const SEEDS_PER_HARVEST = 1
+export function cropHarvest(crop: CropDef): Resources {
+  const harvest = { [crop.product]: crop.yield }
+  harvest[crop.seed] = (harvest[crop.seed] ?? 0) + SEEDS_PER_HARVEST
+  return harvest
+}
 
 const fail = (text: DisplayText): Outcome => ({ ok: false, text })
 const success = (text: DisplayText): Outcome => ({ ok: true, text })
@@ -71,13 +78,14 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
   }
   const crop = state.content.crops.find(entry => entry.id === plot.crop)
   if (!crop || plot.growth < crop.days) return fail(msg('feedback.unripe'))
-  if (byCount(state.bag) + crop.yield > storage(state)) return fail(msg('feedback.storageFull'))
-  updateBag(state, { [crop.product]: crop.yield }, 'production', 'player')
+  const harvest = cropHarvest(crop)
+  if (byCount(state.bag) + byCount(harvest) > storage(state)) return fail(msg('farmWork.harvestSpace', { count: byCount(harvest) }))
+  updateBag(state, harvest, 'production', 'player')
   count(state, 'harvest', 1, crop.id)
   delete plot.crop
   plot.cultivated = true
   plot.growth = 0
-  return success(msg('feedback.harvested', { quantity: crop.yield, crop: label('crops', crop.id, 'name') }))
+  return success(msg('farmWork.harvested', { quantity: crop.yield, crop: label('crops', crop.id, 'name'), seeds: SEEDS_PER_HARVEST, seed: label('items', crop.seed, 'name') }))
 }
 export function irrigateWells(state: GameState) {
   for (const well of state.buildings.filter(b => b.kind === 'well' && b.condition > 0)) {

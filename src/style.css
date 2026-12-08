@@ -329,6 +329,11 @@ blockquote { margin: 0 0 12px; padding: 13px; background: #eeeee0; border-left: 
 .npc-quest .button, .dialogue-panel > .primary { margin-top: 6px; }
 .build-toolbar { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 12px; }
 .build-toolbar > span { display: inline-flex; gap: 6px; align-items: center; color: #6e7b68; font-size: 12px; }
+.commission-toggle { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.worksite-card { display: grid; gap: 8px; padding: 12px; border: 1px solid #b7b698; border-radius: 6px; margin: 12px 0; }
+.worksite-card progress { width: 100%; accent-color: #758b54; }
+.worksite-card p { margin: 0; }
+.worksite-card .button { justify-self: start; }
 .blueprint-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .blueprint { display: flex; align-items: stretch; gap: 9px; padding: 7px; min-height: 83px; border: 1px solid #dde2d0; border-radius: 7px; background: #f8f7eb; text-align: left; }
 .blueprint:hover:not(:disabled) { border-color: #9aab91; background: #eef1e2; }

@@ -3,24 +3,46 @@ import { computed, ref, watch } from 'vue'
 import { contentT, gameClock, n, t } from '../i18n'
 import type { Outcome } from '../types/game'
 import type { Valley } from '../game/engine'
+import { WORK_RULES, WORK_SHIFT } from '../game/systems/workRules'
 import { jobSites, professions, vacancies, type Profession } from '../game/systems/residents'
-const props = defineProps<{ valley: Valley; tick: number }>()
+const props = defineProps<{ valley: Valley; tick: number; initialSite?: string }>()
 const emit = defineEmits<{ action: [result: Outcome]; locate: [] }>()
 const state = computed(() => { void props.tick; return props.valley.state })
 const selection = ref<string[]>([])
 const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
 const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
 const farmOverview = computed(() => { void props.tick; return props.valley.residents.farms.overview() })
-const farmIssue = computed(() => { void props.tick; return props.valley.residents.farms.issue(selected.value) })
 const resident = computed(() => { void props.tick; return state.value.residents[selected.value] })
 const currentAction = computed(() => { void props.tick; return props.valley.actors[selected.value]?.tool })
 const workplace = computed(() => { void props.tick; return state.value.buildings.find(building => building.uid === resident.value?.workplace) })
+const workIssueKey = computed(() => {
+  void props.tick
+  const person = resident.value
+  if (!person?.profession) return
+  const farm = person.profession === 'farmer' ? props.valley.residents.farms.issue(selected.value) : undefined
+  if (farm && (person.activity === 'waiting' || farm === 'storage')) return 'farmWork.issue.' + farm
+  if (person.activity === 'work' && workplace.value) {
+    const blocker = props.valley.transport.productionBlocker(workplace.value)
+    return blocker ? 'workStatus.' + blocker : undefined
+  }
+  if (person.activity === 'waiting-input') return 'workStatus.materials'
+  if (person.activity !== 'waiting') return
+  if (person.profession === 'logger' || person.profession === 'miner') return 'workStatus.resources'
+  if (person.profession === 'hauler') return 'workStatus.noCargo'
+  return 'farmWork.issue.idle'
+})
 const assignmentTarget = computed(() => { void props.tick; return props.valley.actors[selected.value]?.path.at(-1) })
 const home = computed(() => props.valley.residents.home(selected.value))
 const role = ref<Profession | ''>('')
 const siteId = ref('')
-const sites = computed(() => role.value ? jobSites(state.value, role.value) : [])
-watch(selected, () => { role.value = resident.value?.profession ?? ''; siteId.value = resident.value?.workplace ?? '' }, { immediate: true })
+const sites = computed(() => { void props.tick; return role.value ? jobSites(state.value, role.value) : [] })
+const taskProgress = computed(() => {
+  void props.tick
+  const person = resident.value
+  if (!person?.profession || !person.labor || !['work', 'commute', 'waiting-input'].includes(person.activity)) return 0
+  return Math.floor(person.labor.points / WORK_RULES[person.profession].minutes)
+})
+watch(selected, () => { role.value = props.initialSite ? 'builder' : resident.value?.profession ?? ''; siteId.value = props.initialSite ?? resident.value?.workplace ?? '' }, { immediate: true })
 function assign() { emit('action', props.valley.residents.assignBatch(selection.value.length ? selection.value : [selected.value], role.value || null, siteId.value || null)) }
 </script>
 <template>
@@ -47,14 +69,15 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <small>{{ contentT(state.content, 'npcs', npc.id, 'job') }} · {{ t('living.activity.' + resident.activity) }}</small>
         <p>{{ contentT(state.content, 'npcs', npc.id, 'bio') }}</p>
         <p v-if="resident.profession && workplace">{{ t('dev.assignedWork', { role: t('living.role.' + resident.profession), place: contentT(state.content, 'buildings', workplace.kind, 'name') }) }}</p>
+        <p v-if="taskProgress">{{ t('worksite.task', { percent: taskProgress }) }}</p>
         <p v-if="currentAction">{{ t('dev.currentAction', { action: t('tool.' + currentAction) }) }}</p>
         <div class="resident-needs">
           <label v-for="metric of (['hunger', 'fatigue', 'satisfaction'] as const)" :key="metric">
             {{ t('living.' + metric) }} <meter :value="resident[metric]" min="0" max="100" /> {{ n(Math.round(resident[metric])) }}%
           </label>
         </div>
-        <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} <span v-if="home"> · {{ t('living.homeAddress', { x: Math.floor(home.x), y: Math.floor(home.y) }) }}</span> · {{ t('living.shift', { start: gameClock(480), end: gameClock(1050) }) }}</p>
-        <p v-if="farmIssue" class="work-issue">{{ t('farmWork.issue.' + farmIssue) }}</p>
+        <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} <span v-if="home"> · {{ t('living.homeAddress', { x: Math.floor(home.x), y: Math.floor(home.y) }) }}</span> · {{ t('living.shift', { start: gameClock(WORK_SHIFT.start), end: gameClock(WORK_SHIFT.end) }) }}</p>
+        <p v-if="workIssueKey" class="work-issue">{{ t(workIssueKey) }}</p>
         <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">
@@ -63,11 +86,11 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         </select></label>
         <label v-if="role">{{ t('living.workplace') }}<select v-model="siteId">
           <option value="">{{ t(sites.length ? 'living.chooseSite' : 'living.noSites') }}</option>
-          <option v-for="site of sites" :key="site.uid" :value="site.uid" :disabled="!vacancies(state, site, npc.id) || site.condition <= 0">
-            {{ contentT(state.content, 'buildings', site.kind, 'name') }} ({{ site.x }}, {{ site.y }}) · {{ t('living.slots', { count: vacancies(state, site, npc.id) }) }}
+          <option v-for="site of sites" :key="site.uid" :value="site.uid" :disabled="!vacancies(state, site, npc.id, role) || (site.condition <= 0 && !site.construction)">
+            {{ contentT(state.content, 'buildings', site.kind, 'name') }} ({{ site.x }}, {{ site.y }}) · {{ t('living.slots', { count: vacancies(state, site, npc.id, role) }) }} <template v-if="site.construction"> · {{ t('worksite.site') }}</template>
           </option>
         </select></label>
-        <p v-if="role">{{ t('living.work.' + role) }}</p>
+        <p v-if="role">{{ t(role === 'builder' && sites.some(site => site.uid === siteId && site.construction) ? 'worksite.builder' : 'living.work.' + role) }}</p>
         <p>{{ t('alpha.training', { level: resident.training ?? 0 }) }} · {{ t('alpha.selected', { count: selection.length || 1 }) }}</p>
         <p v-if="resident.produced">{{ t('alpha.totalOutput') }} · <span v-for="(amount, id) of resident.produced" :key="id">{{ n(amount) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <div class="button-row">

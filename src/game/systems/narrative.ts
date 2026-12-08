@@ -27,7 +27,7 @@ export function meets(state: GameState, rule?: Requirement) {
     && (!rule.flag || state.flags.includes(rule.flag))
     && (!rule.weather || state.weather === rule.weather)
     && (!rule.season || seasonOf(state.day) === rule.season)
-    && (!rule.building || state.buildings.some(building => building.kind === rule.building))
+    && (!rule.building || state.buildings.some(building => !building.construction && building.kind === rule.building))
     && (!rule.crop || Object.values(state.plots).some(plot => !!plot.crop))
 }
 export function canApply(state: GameState, effects: Effect[]) {
@@ -54,7 +54,7 @@ export function applyEffects(state: GameState, effects: Effect[], duration = 2) 
     if (effect.water) for (const plot of Object.values(state.plots)) plot.watered = true
     if (effect.harvest) for (const plot of Object.values(state.plots)) if (plot.watered && plot.crop) plot.growth += effect.harvest
     if (effect.condition) {
-      const building = effect.condition < 0 ? state.buildings.find(b => b.condition > 40) : state.buildings.find(b => b.condition < 100)
+      const building = effect.condition < 0 ? state.buildings.find(b => b.condition > 40) : state.buildings.find(b => !b.construction && b.condition < 100)
       const protectedTown = effect.condition < 0 && state.buildings.some(b => b.kind === 'fire-station' && b.condition > 0)
       if (building) building.condition = Math.max(20, Math.min(100, building.condition + (protectedTown ? Math.ceil(effect.condition / 2) : effect.condition)))
     }

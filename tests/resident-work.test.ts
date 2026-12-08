@@ -62,11 +62,49 @@ describe('forest movement and resident production', () => {
     expect(valley.residents.assign('finn', 'miner', 'outpost').ok).toBe(true)
     expect(valley.actors.oren.path.some(p => world.props.get(key(Math.floor(p.x), Math.floor(p.y)))?.kind === 'pine')).toBe(true)
     expect(valley.actors.finn.path.some(p => world.props.get(key(Math.floor(p.x), Math.floor(p.y)))?.kind === 'pine')).toBe(true)
+    const { wood, stone } = state.bag
     for (let i = 0; i < 192; i++) advance()
     expect(state.residents.oren.produced?.wood).toBe(4)
     expect(state.residents.finn.produced?.stone).toBe(3)
-    expect(state.bag.wood).toBeGreaterThan(38)
-    expect(state.bag.stone).toBeGreaterThan(23)
+    expect(state.bag.wood).toBe(wood + 4)
+    expect(state.bag.stone).toBe(stone + 3)
+  })
+
+  it.each([
+    ['logger', 'forestry', 'pine', 'wood', 24, 32],
+    ['miner', 'mining', 'rock', 'stone', 21, 4],
+  ] as const)('matches the v0.3.3 single-shift output and walking for %s', (role, zone, prop, item, output, distance) => {
+    const state = createState()
+    state.minute = 540
+    state.bag = { wood: 20, stone: 20, food: 40, 'turnip-seed': 30 }
+    state.zones = []
+    state.tutorial.status = 'skipped'
+    state.buildings.push({ uid: 'store', kind: 'warehouse', level: 1, condition: 100, x: 71, y: 66 })
+    const valley = new Valley(state)
+    valley.world.tiles.fill('grass')
+    valley.world.props.clear()
+    editZone(state, zone, { x: 83, y: 64, width: 6, height: 2 })
+    for (let y = 64; y < 66; y++) for (let x = 83; x < 89; x++) {
+      valley.world.props.set(key(x, y), { x, y, kind: prop, variant: 1 })
+    }
+    valley.navigation.invalidate()
+    valley.reloadResidents()
+    const actor = valley.actors.mira
+    Object.assign(actor, { x: 82.5, y: 64.5 })
+    Object.assign(state.residents.mira, { x: actor.x, y: actor.y, fatigue: 0, lastWork: 0 })
+    expect(valley.residents.assign('mira', role, 'store').ok).toBe(true)
+    let previous = state.residents.mira.activity, deliveries = 0, walked = 0
+    for (let i = 0; i < 510; i++) {
+      const { x, y } = actor
+      valley.tick(MINUTE_MS)
+      const { activity } = state.residents.mira
+      if (activity === 'deliver' && previous !== activity) deliveries++
+      walked += Math.hypot(actor.x - x, actor.y - y)
+      previous = activity
+    }
+    expect(state.residents.mira.produced?.[item]).toBe(output)
+    expect(deliveries).toBe(1)
+    expect(walked).toBeCloseTo(distance, 1)
   })
 
   it('thins excessive canopy only in new worlds, retaining terrain, deposits, and the legacy starting area', () => {
@@ -124,24 +162,23 @@ describe('district-wide farm work', () => {
     expect(decodeSave(encodeSave(state)).state.plots).toEqual(state.plots)
   })
 
-  it('exposes absent labor and seasonal seeds while still harvesting, then honors developer seed rules', () => {
+  it('exposes absent labor and seasonal seeds after tilling, then honors developer seed rules', () => {
     const { valley, state, advance } = terrain()
     state.zones = []
     const field = editZone(state, 'agriculture', { x: 65, y: 67, width: 2, height: 2 })!
     expect(valley.residents.farms.overview()).toMatchObject({ valid: 4, open: 4, workers: 0 })
     for (const crop of state.content.crops) delete state.bag[crop.seed]
     expect(valley.residents.assign('mira', 'farmer', 'cooperative').ok).toBe(true)
+    for (let i = 0; i < 30; i++) advance()
     expect(valley.residents.farms.issue('mira')).toBe('seeds')
-    state.plots['65,67'] = { x: 65, y: 67, crop: 'turnip', growth: 2, planted: 1, watered: true }
-    for (let i = 0; i < 80; i++) advance()
-    expect(state.residents.mira.produced?.turnip).toBe(3)
-    expect(state.plots['65,67'].crop).toBeUndefined()
+    expect(Object.values(state.plots).filter(p => zoned(state, p.x, p.y, 'agriculture'))).toHaveLength(4)
+    expect(Object.values(state.plots).some(p => zoned(state, p.x, p.y, 'agriculture') && p.crop)).toBe(false)
     const rules = attachDebugRules(state)
     rules.switches.seeds = true
     rules.switches.instantCrops = true
     editZone(state, 'agriculture', field.bounds[0], field.id)
     for (let i = 0; i < 380; i++) advance()
-    expect(state.bag['turnip-seed']).toBeUndefined()
+    expect(state.residents.mira.produced?.turnip).toBeGreaterThan(0)
     expect(valley.residents.farms.overview().issue).toBeUndefined()
     expect(Object.values(state.plots).filter(p => zoned(state, p.x, p.y, 'agriculture') && p.cultivated)).toHaveLength(4)
   })

@@ -24,6 +24,7 @@ describe('Simulation clock', () => {
 
   it('freezes NPCs, growth, population, economy and events and settles midnight once after resuming', () => {
     const state = createState()
+    state.bag.food = 14
     state.minute = 1439
     state.clockCarry = MINUTE_MS - 12
     const valley = new Valley(state)
@@ -130,6 +131,7 @@ describe('Quest routes, completion and tutorials', () => {
 describe('Council and compatibility', () => {
   it('matches the council forecast to the actual settlement and reports actionable blockers', () => {
     const state = createState(), valley = new Valley(state)
+    state.bag.food = 14
     const estimate = councilReport(state)
     expect(estimate.arrivals).toBe(1)
     expect(estimate.requirements).toHaveLength(4)

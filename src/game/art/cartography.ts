@@ -42,7 +42,7 @@ export function drawStructures(g: CanvasRenderingContext2D, state: GameState, sx
     g.fillStyle = definition.art === 'road' ? '#d4b783' : '#3b4638'
     g.fillRect(x, y, w, h)
     if (definition.art === 'road') continue
-    g.fillStyle = mapInk.buildings; g.fillRect(x + 1, y, w - 1, Math.max(2, h - 2))
+    g.fillStyle = building.construction ? '#e2c079' : mapInk.buildings; g.fillRect(x + 1, y, w - 1, Math.max(2, h - 2))
     g.fillStyle = '#8e574c'; g.fillRect(x + 1, y, w - 1, 2)
   }
 }

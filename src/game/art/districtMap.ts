@@ -9,7 +9,7 @@ export const naturalName = (district: NaturalDistrict) => district.mineral
   ? t('district.natural.deposit', { mineral: t('district.mineral.' + district.mineral), id: district.id })
   : t('district.natural.' + district.kind, { id: district.id })
 
-export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, world: World, view: Bounds, natural = true, selected?: number, zoom = 1) {
+export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, world: World, view: Bounds, natural = true, selected?: number, zoom = 1, reserved: Bounds[] = []) {
   const visible = (r: Bounds) => r.x + r.width > view.x && r.y + r.height > view.y && r.x < view.x + view.width && r.y < view.y + view.height
   const labels: { text: string; r: Bounds; color: string; anchor?: Point; forestSize?: number }[] = []
   const units = 1 / zoom
@@ -39,11 +39,11 @@ export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, wor
     const r = z.bounds.filter(visible).sort((a, b) => b.width * b.height - a.width * a.height)[0]
     labels.push({ text: zoneName(z), r, color: zoneColors[z.kind] })
   }
-  g.font = 'bold ' + (zoom > 1 ? 11 * units : view.width < 64 ? 7 : 9) + 'px sans-serif'
+  g.font = 'bold ' + (zoom > 1 ? 14 * units : view.width < 64 ? 9 : 12) + 'px sans-serif'
   g.textAlign = 'left'
   g.lineWidth = 2.75 * units
   g.strokeStyle = '#283b32'
-  const occupied: Bounds[] = []
+  const occupied = [...reserved]
   let forestLabels = 0
   const forestLimit = zoom > 1 ? 18 : view.width < 64 ? 4 : 12
   labels.sort((a, b) => Number(!!a.anchor) - Number(!!b.anchor) || (b.forestSize ?? MAP_SIZE ** 2) - (a.forestSize ?? MAP_SIZE ** 2))
@@ -56,8 +56,8 @@ export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, wor
       ? Math.max(view.x * SCALE + 2 * units, Math.min((view.x + view.width) * SCALE - width - 2 * units, anchor.x * SCALE - width / 2))
       : Math.max(view.x, r.x) * SCALE + 2 * units
     const y = anchor ? Math.max(view.y * SCALE + 9 * units, anchor.y * SCALE) : Math.max(view.y, r.y) * SCALE + 9 * units
-    const height = 12 * units
-    if (anchor && occupied.some(b => b.x < x + width + 2 * units && b.x + b.width > x - 2 * units && b.y < y && b.y + b.height > y - height)) continue
+    const height = 15 * units
+    if (occupied.some(b => b.x < x + width + 2 * units && b.x + b.width > x - 2 * units && b.y < y && b.y + b.height > y - height)) continue
     occupied.push({ x, y: y - height, width, height })
     if (forestSize) forestLabels++
     g.strokeText(text, x, y, maxWidth)

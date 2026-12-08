@@ -133,6 +133,7 @@ export function propAt(world: World, state: GameState, x: number, y: number) {
 export function isBlocked(world: World, state: GameState, x: number, y: number) {
   if (!inBounds(x, y) || getTile(world, x, y) === 'water') return true
   const building = buildingAt(state, x, y)
+  if (building?.construction) return true
   if (building) return !state.content.buildings.find(b => b.id === building.kind)?.walkable
   const prop = propAt(world, state, x, y)
   return !!prop && constructionObstacle(prop.kind)

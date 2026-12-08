@@ -95,7 +95,7 @@ describe('construction and land clearing', () => {
     expect(quote.outcome.ok).toBe(true)
     expect(applyPlan(valley, 'till', points).ok).toBe(true)
     expect(state.player.energy).toBe(100 - quote.energy)
-    expect(state.bag.wood).toBe(38 + TIMBER_PER_TREE)
+    expect(state.bag.wood).toBe(createState().bag.wood + TIMBER_PER_TREE)
     expect(state.plots['62,61']).toBeDefined()
     expect(state.plots['62,63']).toBeUndefined()
   })
@@ -125,10 +125,10 @@ describe('construction and land clearing', () => {
     const previous = { ...encodeSave(state), version: 5 }
     const reloaded = decodeSave(previous)
     expect(reloaded.state).toEqual(state)
-    expect(reloaded.version).toBe(6)
+    expect(reloaded.version).toBe(7)
     expect(valley.useTool('hoe', { x: 64, y: 64 }).ok).toBe(true)
     expect(state.player.energy).toBe(97)
-    expect(state.bag.wood).toBe(42)
+    expect(state.bag.wood).toBe(previous.state.bag.wood + TIMBER_PER_TREE)
     expect(state.clearedVegetation?.['64,64']).toBe(true)
     const corrupt = encodeSave(state)
     corrupt.state.clearedVegetation!['128,1'] = true

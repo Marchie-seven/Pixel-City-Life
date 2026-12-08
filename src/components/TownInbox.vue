@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Bell, Check, CloudRain, Coins, Home, Package, Sprout, Star } from 'lucide-vue-next'
+import { Bell, Check, CloudRain, Coins, Hammer, Home, Package, Sprout, Star } from 'lucide-vue-next'
 import type { GameState } from '../types/game'
 import { gameClock, t, text } from '../i18n'
 import { label, msg } from '../types/localization'
 import { noticeText } from '../game/systems/noticeText'
 defineProps<{ state: GameState; tick: number }>()
-const icons = { stage: Star, quest: Check, ready: Check, migration: Home, ripe: Sprout, supplies: Package, finance: Coins, event: CloudRain, research: Sprout, appointment: Star, regional: Package }
+const icons = { stage: Star, quest: Check, ready: Check, migration: Home, ripe: Sprout, supplies: Package, finance: Coins, event: CloudRain, research: Sprout, appointment: Star, regional: Package, construction: Hammer }
 </script>
 <template>
   <div v-if="!state.notices.length" class="empty-box">{{ t('notice.empty') }}</div>

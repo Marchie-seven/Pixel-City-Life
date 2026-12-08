@@ -65,7 +65,17 @@ function draw() {
   g.translate(size / 2, size / 2); g.scale(zoom.value, zoom.value); g.translate(-pan.value.x * SCALE, -pan.value.y * SCALE)
   g.drawImage(chartTerrain(world), 0, 0)
   if (enabled.value.includes('buildings')) drawStructures(g, state)
-  drawDistricts(g, state, world, { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE }, natural.value && enabled.value.includes('resources'))
+  const village = villagePoint(state.seed, state.worldVersion, START)
+  const regions = [
+    { x: village.x, y: village.y - 7, text: t('living.village') },
+    { x: 25, y: 19, text: t('living.northwest') }, { x: 102, y: 106, text: t('living.southeast') },
+  ].filter(label => !fog.value || state.discovered.includes(region(label.x, label.y)))
+  g.font = 'bold 10px sans-serif'
+  const reserved = regions.map(label => {
+    const width = g.measureText(label.text).width + 6
+    return { x: label.x * SCALE - width / 2, y: label.y * SCALE - 13, width, height: 16 }
+  })
+  drawDistricts(g, state, world, { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE }, natural.value && enabled.value.includes('resources'), undefined, 1, reserved)
   if (fog.value) {
     const visited = new Set(state.discovered)
     g.fillStyle = '#1d3034ec'
@@ -74,14 +84,8 @@ function draw() {
   g.fillStyle = mapInk.route
   for (const p of route) if (!fog.value || state.discovered.includes(region(p.x, p.y))) g.fillRect(Math.floor(p.x * SCALE) - 1, Math.floor(p.y * SCALE) - 1, 3, 3)
   for (const p of visiblePlaces.value) if (p.layer !== 'buildings') glyph(g, Math.floor(p.point.x * SCALE), Math.floor(p.point.y * SCALE), mapInk[p.layer], p.layer === 'quests' ? 4 : 2)
-  const village = villagePoint(state.seed, state.worldVersion, START)
-  const regions = [
-    { x: village.x, y: village.y - 7, text: t('living.village') },
-    { x: 25, y: 19, text: t('living.northwest') }, { x: 102, y: 106, text: t('living.southeast') },
-  ]
   g.font = 'bold 10px sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#304539'; g.fillStyle = '#f5e8b7'
   for (const label of regions) {
-    if (fog.value && !state.discovered.includes(region(label.x, label.y))) continue
     g.strokeText(label.text, label.x * SCALE, label.y * SCALE)
     g.fillText(label.text, label.x * SCALE, label.y * SCALE)
   }

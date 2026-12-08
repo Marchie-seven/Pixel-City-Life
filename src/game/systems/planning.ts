@@ -137,7 +137,7 @@ export function buildingBatch(state: GameState, ids: string[], action: BuildingB
   const targets = state.buildings.flatMap(b => {
     if (!selected.has(b.uid)) return []
     const def = findBuilding(state, b.kind)
-    if (!def || (action === 'upgrade' ? b.level >= 3 || def.art === 'road' : action === 'repair' ? b.condition >= 100 : b.original)) return []
+    if (!def || b.construction && action !== 'remove' || (action === 'upgrade' ? b.level >= 3 || def.art === 'road' : action === 'repair' ? b.condition >= 100 : b.original)) return []
     return [{ b, def }]
   })
   const materials: Resources = {}

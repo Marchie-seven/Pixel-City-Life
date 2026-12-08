@@ -43,7 +43,7 @@ export function cityStats(state: GameState) {
   let housing = 0, jobs = 0, amenities = 0, operating = 0, upkeep = 0, revenue = 0, power = 0
   for (const building of state.buildings) {
     const def = findBuilding(state, building.kind)
-    if (!def) continue
+    if (!def || building.construction) continue
     housing += def.housing * building.level
     jobs += def.jobs * building.level
     amenities += def.amenity * building.level * building.condition / 100
@@ -57,7 +57,7 @@ export function cityStats(state: GameState) {
 }
 export function storage(state: GameState) {
   if (debugRules(state)) return Number.POSITIVE_INFINITY
-  return 280 + state.buildings.filter(b => findBuilding(state, b.kind)?.art === 'warehouse').reduce((sum, b) => sum + b.level * 220, 0)
+  return 280 + state.buildings.filter(b => !b.construction && findBuilding(state, b.kind)?.art === 'warehouse').reduce((sum, b) => sum + b.level * 220, 0)
 }
 export function storageSpace(state: GameState, used = byCount(state.bag)) {
   return Math.max(0, storage(state) - used)
@@ -82,7 +82,7 @@ export function upgradeQuote(def: BuildingDef, level: number) {
 }
 export function upgrade(state: GameState, building: Building): Outcome {
   const def = findBuilding(state, building.kind)
-  if (!def || def.art === 'road' || building.level >= 3) return { ok: false, text: msg('feedback.upgradeLimit') }
+  if (!def || building.construction || def.art === 'road' || building.level >= 3) return { ok: false, text: msg('feedback.upgradeLimit') }
   const cost = upgradeQuote(def, building.level)
   const check = buildCostCheck(state, cost.price, cost.materials)
   if (!check.ok) return check
@@ -212,7 +212,7 @@ export function settle(state: GameState) {
   }
   money(state, forecast.income)
   money(state, -forecast.stats.upkeep)
-  if (!forecast.paid) for (const building of state.buildings) building.condition = Math.max(35, building.condition - 4)
+  if (!forecast.paid) for (const building of state.buildings) if (!building.construction) building.condition = Math.max(35, building.condition - 4)
   state.satisfaction = forecast.satisfaction
   state.population += forecast.arrivals || (state.satisfaction < 35 && state.population > 2 ? -1 : 0)
   const stock = Object.fromEntries([...new Set(['wood', 'stone', 'food', 'brick', ...Object.keys(state.bag), ...Object.keys(state.dayStock)])].map(id => [id, state.bag[id] ?? 0]))

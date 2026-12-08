@@ -18,7 +18,7 @@ import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
 import { getTile, key, MAP_SIZE, noise, propAt, treeProp, TILE_SIZE, type Prop } from '../world'
 
-export interface Mode { tool: Tool; building: string; orientation: Orientation; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; planning?: PlanMode; quality: Quality }
+export interface Mode { tool: Tool; building: string; commissioned?: boolean; orientation: Orientation; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; planning?: PlanMode; quality: Quality }
 export interface SceneHooks {
   valley: Valley
   mode: () => Mode
@@ -264,8 +264,9 @@ export class ValleyScene extends Phaser.Scene {
         place('lamp-' + b.uid, lamp, (b.x + .18) * TILE_SIZE, y - 7, y - 6, 1)
         this.lampPoints.push({ x: (b.x + .18) * TILE_SIZE, y: y - 19 })
       }
-      place('b-' + b.uid, texture, (b.x + width / 2) * TILE_SIZE, y - (isPath ? 0 : 1), def.walkable ? -20 : y, isPath ? .77 : .94)
-      if (!['road', 'park', 'farm'].includes(def.art)) {
+      const sprite = b.construction ? this.texture('scaffold-' + width + ':' + height, () => this.scaffold(width, height)) : texture
+      place('b-' + b.uid, sprite, (b.x + width / 2) * TILE_SIZE, y - (isPath ? 0 : 1), def.walkable && !b.construction ? -20 : y, isPath ? .77 : .94)
+      if (!b.construction && !['road', 'park', 'farm'].includes(def.art)) {
         this.lampPoints.push({ x: (b.x + .63) * TILE_SIZE, y: y - 11 }, { x: (b.x + width - .63) * TILE_SIZE, y: y - 11 })
       }
       for (let py = b.y; py < b.y + height; py++) for (let px = b.x; px < b.x + width; px++) buildings.add(key(px, py))
@@ -298,6 +299,21 @@ export class ValleyScene extends Phaser.Scene {
       if (['pine', 'oak', 'flowers', 'reeds', 'grass'].includes(prop.kind)) this.swaying.push({ image, phase: noise(x, y, world.seed) * 7, strength: ['pine', 'oak'].includes(prop.kind) ? 1.5 : 3.4 })
     }
     for (const [id, image] of this.landscape) if (!placed.has(id)) { image.destroy(); this.landscape.delete(id) }
+  }
+  private scaffold(width: number, height: number) {
+    const canvas = document.createElement('canvas')
+    canvas.width = width * TILE_SIZE + 10; canvas.height = height * TILE_SIZE + 15
+    const g = canvas.getContext('2d')!, base = canvas.height - 3, right = canvas.width - 5
+    g.fillStyle = '#725740'; g.fillRect(5, base - height * 10, right - 5, height * 10)
+    g.fillStyle = '#b79561'; g.fillRect(7, base - height * 10 + 2, right - 9, height * 10 - 4)
+    for (let x = 6; x < right; x += 13) {
+      g.fillStyle = '#644d39'; g.fillRect(x, base - 23, 3, 22)
+      g.fillStyle = '#d5b17a'; g.fillRect(x + 1, base - 23, 1, 21)
+    }
+    g.fillStyle = '#e7c389'; g.fillRect(5, base - 19, right - 5, 3); g.fillRect(5, base - 7, right - 5, 2)
+    g.fillStyle = '#f2cf76'
+    for (let x = 8; x < right - 3; x += 10) g.fillRect(x, base - 5, 5, 3)
+    return canvas
   }
   private drawActors(time: number) {
     const { state, actors } = this.hooks.valley
@@ -372,8 +388,8 @@ export class ValleyScene extends Phaser.Scene {
     const def = findBuilding(this.hooks.valley.state, mode.building)
     const { x, y } = point
     const { width: w, height: h } = def ? footprint(def, mode.orientation) : { width: 1, height: 1 }
-    const placement = def && this.hooks.valley.placement(def.id, x, y, false, mode.orientation)
-    const valid = placement?.ok ?? true
+    const check = def && this.hooks.valley.placement(def.id, x, y, false, mode.orientation, mode.commissioned)
+    const valid = check?.ok ?? true
     const color = valid ? 0xece6ab : 0xdf9178
     this.cursor.fillStyle(color, .21).fillRect(x * 16, y * 16, w * 16, h * 16)
     this.cursor.lineStyle(1, color, .95).strokeRect(x * 16, y * 16, w * 16, h * 16)
@@ -382,14 +398,14 @@ export class ValleyScene extends Phaser.Scene {
       this.ghost ??= this.add.image(0, 0, sprite).setOrigin(.5, .94).setDepth(11002)
       this.ghost.setTexture(sprite).setVisible(true).setPosition((x + w / 2) * 16, (y + h) * 16 - 1).setAlpha(.56)
     }
-    if (placement && !placement.ok && this.lastPointer) {
+    if (check && !check.ok && this.lastPointer) {
       this.buildHint ??= this.add.text(0, 0, '', {
         fontFamily: '"Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif', fontSize: '13px', color: '#f7eddb',
         backgroundColor: '#49372e', padding: { x: 8, y: 5 }, wordWrap: { width: 235 },
       }).setOrigin(.5, 1).setDepth(11003)
-      const cacheKey = this.hooks.language() + JSON.stringify(placement.text)
+      const cacheKey = this.hooks.language() + JSON.stringify(check.text)
       if (cacheKey !== this.buildHintKey) {
-        this.buildHint.setText(this.hooks.translate(placement.text))
+        this.buildHint.setText(this.hooks.translate(check.text))
         this.buildHintKey = cacheKey
       }
       const camera = this.cameras.main

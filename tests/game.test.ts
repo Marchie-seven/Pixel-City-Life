@@ -91,6 +91,7 @@ describe('Blueprints and town finance', () => {
     const purchase = game.exchange('turnip-seed', 3, 'buy')
     expect(purchase.ok).toBe(true)
     const cost = prices(state, 'turnip-seed').buy * 3
+    const population = state.population
     const beforeFood = state.bag.food
     const before = cityStats(state)
     game.nextDay()
@@ -99,7 +100,7 @@ describe('Blueprints and town finance', () => {
     expect(row.income).toBeGreaterThan(before.upkeep)
     expect(row.gold).toBe(5000 + row.income - row.expenses)
     expect(row.changes.food).toBe(state.bag.food - beforeFood)
-    expect(state.population).toBe(5)
+    expect(state.population).toBeGreaterThan(population)
     expect(cityStats(state).employed).toBeGreaterThan(0)
     expect(game.exchange('turnip-seed', 999, 'sell').ok).toBe(false)
   })

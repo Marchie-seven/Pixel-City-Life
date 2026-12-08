@@ -16,7 +16,7 @@ import { legacyZones, validZones } from '../game/systems/zones'
 import { withMinerals } from '../data/minerals'
 import { regionalSave, validProduction } from './regional-saves'
 
-export const SAVE_VERSION = 6
+export const SAVE_VERSION = 7
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
 export interface SavedGame { version: number; state: GameState; savedAt: number; test?: true }
@@ -36,7 +36,7 @@ const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && val
 export function decodeSave(input: unknown): SavedGame {
   invariant(object(input), 'document')
   const version = input.version
-  invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
+  invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
   invariant(input.test === undefined || input.test === true, msg('dev.saveIsolation'))
@@ -64,6 +64,10 @@ export function decodeSave(input: unknown): SavedGame {
     invariant(object(building) && position(building) && typeof building.uid === 'string' && !buildingIds.has(building.uid) && typeof building.kind === 'string' && whole(building.level, 1, 3) && whole(building.condition, 0, 100) && (building.original === undefined || typeof building.original === 'boolean'), 'building')
     const def = buildingDefs.get(building.kind)
     invariant(def && (building.orientation === undefined || whole(building.orientation, 0, 3)), 'footprint')
+    const project = building.construction
+    invariant(project === undefined || object(project) && def.art !== 'road' && building.condition === 0 && building.level === 1 && !building.original
+      && whole(project.required, 100, 100_000_000) && project.required % 4 === 0 && whole(project.progress, 0, project.required - 1)
+      && whole(project.paid, 0, 1_000_000) && resourceMap(project.materials) && Object.keys(project.materials as object).every(id => itemIds.has(id)), msg('worksite.invalidSave'))
     const { width, height } = footprint(def, building.orientation as Orientation | undefined)
     invariant(building.x + width <= MAP_SIZE && building.y + height <= MAP_SIZE, 'footprint')
     buildingIds.add(building.uid)
@@ -102,7 +106,7 @@ export function decodeSave(input: unknown): SavedGame {
   const notices = experience.notices
   invariant(Array.isArray(notices) && notices.length <= 72 && notices.every(notice => object(notice)
     && whole(notice.day, 1) && whole(notice.minute, 0, 1439)
-    && ['migration', 'stage', 'quest', 'ready', 'ripe', 'supplies', 'finance', 'event', 'research', 'appointment', 'regional'].includes(String(notice.kind))
+    && ['migration', 'stage', 'quest', 'ready', 'ripe', 'supplies', 'finance', 'event', 'research', 'appointment', 'regional', 'construction'].includes(String(notice.kind))
     && (notice.subject === undefined || typeof notice.subject === 'string' && notice.subject.length <= 48)
     && (notice.amount === undefined || whole(notice.amount))), 'notices')
   const map = version < 3 ? { worldVersion: 1, worldType: 'valley', pins: [] } : state
@@ -117,7 +121,10 @@ export function decodeSave(input: unknown): SavedGame {
     && (person.workplace === null || (state.buildings as { uid: string }[]).some(b => b.uid === person.workplace))
     && activities.some(activity => activity === person.activity) && finite(person.hunger, 0, 100)
     && finite(person.fatigue, 0, 100) && finite(person.satisfaction, 0, 100) && resourceMap(person.cargo)
-    && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop) && (person.training === undefined || whole(person.training, 0, 3)) && (person.produced === undefined || resourceMap(person.produced))), 'residents')
+    && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop) && (person.training === undefined || whole(person.training, 0, 3)) && (person.produced === undefined || resourceMap(person.produced))
+    && (person.labor === undefined || object(person.labor) && typeof person.labor.target === 'string' && person.labor.target.length <= 220
+      && whole(person.labor.points, 0, 1_000_000) && whole(person.labor.stretch, 0, 1440)
+      && (person.labor.restUntil === undefined || whole(person.labor.restUntil, 0, 2e9)))), 'residents')
   const research = state.research ?? initialResearch()
   invariant(object(research) && whole(research.points, 0, 10000) && Array.isArray(research.unlocked) && Array.isArray(research.queue) && research.queue.length <= 3
     && [...research.unlocked, ...research.queue].every(id => !!technology(id))

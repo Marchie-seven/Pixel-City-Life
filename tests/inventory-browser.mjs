@@ -44,7 +44,7 @@ try {
   assert.ok(prepared.naturalCount > 0 && prepared.largest >= 28, JSON.stringify(prepared))
   archive.version = 5
   delete archive.state.clearedVegetation
-  archive.state.bag.food = 325
+  archive.state.bag = { food: 325, wood: 38, stone: 23, 'turnip-seed': 9, 'bean-seed': 4 }
   archive.state.quests.pantry = { status: 'active', start: {}, day: 1 }
   archive.state.content.items.find(item => item.id === 'stone').discardable = false
   await btn('Saves').click()

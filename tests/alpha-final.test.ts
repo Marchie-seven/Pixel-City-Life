@@ -4,7 +4,6 @@ import { surveyDistricts } from '../src/game/naturalDistricts'
 import { MINUTE_MS } from '../src/game/systems/clock'
 import { attachDebugRules } from '../src/game/systems/debugRules'
 import { byCount, stockOnHand, storage, trade } from '../src/game/systems/economy'
-import { FARM_WORK, farmWorkMinutes } from '../src/game/systems/farmWork'
 import { discardItem, discardLimit } from '../src/game/systems/inventory'
 import { applyPlan } from '../src/game/systems/planning'
 import { editZone } from '../src/game/systems/zones'
@@ -36,16 +35,15 @@ function tree(valley: Valley, point: Point, kind: 'pine' | 'rock' = 'pine') {
 
 describe('v0.3.2 final refinements', () => {
   it('uses one game clock for the faster work cadence, travel and growth at 1x, 2x and 4x', () => {
-    expect(farmWorkMinutes(0, 100)).toBe(Math.ceil(FARM_WORK.baseMinutes / 2))
     const snapshots = ([1, 2, 4] as const).map(speed => farmAtSpeed(speed, 150 / speed))
     for (const state of snapshots) {
       expect(state.minute).toBe(691)
       expect(Object.values(state.plots).filter(plot => plot.y === 81 && plot.crop)).toHaveLength(3)
-      expect(state.bag['turnip-seed']).toBe(6)
+      expect(state.bag['turnip-seed']).toBe(createState().bag['turnip-seed'] - 3)
     }
     expect(snapshots[1]).toMatchObject({ plots: snapshots[0].plots, residents: snapshots[0].residents })
     expect(snapshots[2]).toMatchObject({ plots: snapshots[0].plots, residents: snapshots[0].residents })
-    const realTime = ([1, 2, 4] as const).map(speed => farmAtSpeed(speed, 34))
+    const realTime = ([1, 2, 4] as const).map(speed => farmAtSpeed(speed, 37.5))
     expect(realTime.map(state => Object.values(state.plots).filter(plot => plot.y === 81 && plot.crop).length)).toEqual([0, 2, 3])
     const midnight = ([1, 2, 4] as const).map(speed => farmAtSpeed(speed, 900 / speed))
     expect(midnight.every(state => state.day === 2 && state.plots['81,81'].growth === 1)).toBe(true)
@@ -94,19 +92,20 @@ describe('v0.3.2 final refinements', () => {
     const state = createState()
     state.quests.pantry = { status: 'active', start: {}, day: 1 }
     state.bag.food = 18
+    const wood = state.bag.wood
     const stone = state.content.items.find(item => item.id === 'stone')!
     stone.discardable = false
     expect(discardLimit(state, 'food')).toBe(4)
     expect(discardItem(state, 'food', 5).ok).toBe(false)
     expect(discardItem(state, 'stone', 1).ok).toBe(false)
     expect(discardItem(state, 'wood', 1.5).ok).toBe(false)
-    expect(discardItem(state, 'wood', 39).ok).toBe(false)
+    expect(discardItem(state, 'wood', wood + 1).ok).toBe(false)
     expect(discardItem(state, 'food', 4).ok).toBe(true)
     expect(state.bag.food).toBe(14)
     attachDebugRules(state).switches.wood = true
-    expect(discardItem(state, 'wood', 38).ok).toBe(true)
+    expect(discardItem(state, 'wood', wood).ok).toBe(true)
     expect(state.bag.wood).toBeUndefined()
-    expect(state.production.consumed.wood).toBe(38)
+    expect(state.production.consumed.wood).toBe(wood)
     expect(decodeSave(encodeSave(state, true)).state.content.items.find(item => item.id === 'stone')?.discardable).toBe(false)
   })
 

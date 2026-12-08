@@ -29,7 +29,7 @@ describe('regional planning and production', () => {
     expect(applyPlan(game, 'till', area).ok).toBe(true)
     expect(applyPlan(game, 'plant', quote.effective).ok).toBe(true)
     expect(state.player.energy).toBe(91)
-    expect(state.bag['turnip-seed']).toBe(6)
+    expect(state.bag['turnip-seed']).toBe(createState().bag['turnip-seed'] - 3)
     expect(applyPlan(game, 'road', line).ok).toBe(true)
     expect(state.gold).toBe(5000 - 9 * 26)
     state.gold = 0
@@ -126,7 +126,7 @@ describe('regional planning and production', () => {
     const state = createState()
     const { logistics: _logistics, governance: _governance, production: _production, ...old } = state
     const upgraded = decodeSave({ version: 3, savedAt: 2, state: old })
-    expect(upgraded.version).toBe(6)
+    expect(upgraded.version).toBe(7)
     expect(upgraded.state.worldVersion).toBe(1)
     expect(upgraded.state.logistics.shipments).toEqual([])
     expect(upgraded.state.rank).toBe(state.rank)
