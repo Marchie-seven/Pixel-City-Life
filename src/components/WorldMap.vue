@@ -4,14 +4,15 @@ import type { Valley } from '../game/engine'
 import type { Outcome, Point } from '../types/game'
 import type { QuestMarker } from '../game/systems/questGuide'
 import { drawDistricts, naturalName, zoneName } from '../game/art/districtMap'
-import { entrance } from '../game/footprint'
+import { footprint, entrance } from '../game/footprint'
+import { districtType, workRadius } from '../game/systems/worksites'
 import { findBuilding } from '../game/systems/economy'
 import { chartTerrain, drawStructures, glyph, layers, mapInk, SCALE, type Layer } from '../game/art/cartography'
 import { contentT, t, text } from '../i18n'
 import { key, MAP_SIZE, REGIONS, region, START, propAt } from '../game/world'
 import { developerBuild } from '../game/systems/debugRules'
 import { villagePoint } from '../game/generation'
-const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[]; focusQuest?: boolean; teleport?: boolean }>()
+const props = defineProps<{ valley: Valley; tick: number; markers: QuestMarker[]; focusQuest?: boolean; teleport?: boolean; worksite?: string }>()
 const emit = defineEmits<{ change: []; testOutcome: [value: Outcome] }>()
 const canvas = ref<HTMLCanvasElement>()
 const zoom = ref(1), pan = ref<Point>({ x: 64, y: 64 })
@@ -33,15 +34,17 @@ const resourcePlaces = computed(() => {
   }
   return [...found.values()]
 })
+const npcRoster = computed(() => { void props.tick; return props.valley.state.content.npcs })
+const npcLabels = computed(() => npcRoster.value.map(npc => ({ id: npc.id, name: contentT(props.valley.state.content, 'npcs', npc.id, 'name') })))
 const visiblePlaces = computed(() => {
   void props.tick
   const { state, actors } = props.valley
   const places: Place[] = [
     ...props.markers.map((marker, i): Place => ({ id: 'quest-' + i, layer: 'quests', point: marker, name: text(marker.name, state.content), approach: marker.kind === 'building' ? 2 : 1 })),
-    ...state.content.npcs.filter(npc => actors[npc.id]).map((npc): Place => ({ id: npc.id, layer: 'npcs', point: actors[npc.id], name: contentT(state.content, 'npcs', npc.id, 'name') })),
+    ...(enabled.value.includes('npcs') ? npcLabels.value.filter(npc => actors[npc.id]).map((npc): Place => ({ ...npc, layer: 'npcs', point: actors[npc.id] })) : []),
     ...state.buildings.map((b): Place => {
       const def = findBuilding(state, b.kind)
-      return { id: b.uid, layer: 'buildings', point: def ? entrance(b, def) : b, name: contentT(state.content, 'buildings', b.kind, 'name'), approach: 4 }
+      return { id: b.uid, layer: 'buildings', point: def ? entrance(b, def) : b, name: b.name || contentT(state.content, 'buildings', b.kind, 'name'), approach: 4 }
     }),
     ...state.pins.map((pin, i): Place => ({ id: 'pin-' + i, layer: 'pins', point: { x: pin.x + .5, y: pin.y + .5 }, name: t('living.pinNumber', { number: i + 1 }) })),
     ...resourcePlaces.value.filter(p => propAt(props.valley.world, state, Math.floor(p.point.x), Math.floor(p.point.y))),
@@ -83,11 +86,43 @@ function draw() {
   }
   g.fillStyle = mapInk.route
   for (const p of route) if (!fog.value || state.discovered.includes(region(p.x, p.y))) g.fillRect(Math.floor(p.x * SCALE) - 1, Math.floor(p.y * SCALE) - 1, 3, 3)
-  for (const p of visiblePlaces.value) if (p.layer !== 'buildings') glyph(g, Math.floor(p.point.x * SCALE), Math.floor(p.point.y * SCALE), mapInk[p.layer], p.layer === 'quests' ? 4 : 2)
+  const marked = new Set<number>()
+  for (const p of visiblePlaces.value) if (p.layer !== 'buildings') {
+    const x = Math.floor(p.point.x * SCALE), y = Math.floor(p.point.y * SCALE)
+    if (p.layer === 'npcs') {
+      const pixel = (x >> 1) + MAP_SIZE * SCALE * (y >> 1)
+      if (marked.has(pixel)) continue
+      marked.add(pixel)
+    }
+    glyph(g, x, y, mapInk[p.layer], p.layer === 'quests' ? 4 : 2)
+  }
   g.font = 'bold 10px sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#304539'; g.fillStyle = '#f5e8b7'
   for (const label of regions) {
     g.strokeText(label.text, label.x * SCALE, label.y * SCALE)
     g.fillText(label.text, label.x * SCALE, label.y * SCALE)
+  }
+  const site = state.buildings.find(b => b.uid === props.worksite)
+  const def = site && findBuilding(state, site.kind)
+  if (site && def) {
+    const size = footprint(def, site.orientation), kind = districtType(state, site)
+    const areas = state.zones.filter(zone => site.workZone !== undefined ? zone.id === site.workZone : kind && zone.kind === kind)
+    g.lineWidth = 1.5 / zoom.value
+    g.fillStyle = '#f3d26b38'; g.strokeStyle = '#f9d46e'
+    for (const zone of areas) for (const r of zone.bounds) {
+      g.fillRect(r.x * SCALE, r.y * SCALE, r.width * SCALE, r.height * SCALE)
+      g.strokeRect(r.x * SCALE, r.y * SCALE, r.width * SCALE, r.height * SCALE)
+    }
+    if (kind === 'mining' || kind === 'forestry') {
+      const point = entrance(site, def), r = workRadius(site)
+      g.setLineDash([3, 3]); g.beginPath()
+      g.moveTo((point.x - r) * SCALE, point.y * SCALE)
+      g.lineTo(point.x * SCALE, (point.y - r) * SCALE)
+      g.lineTo((point.x + r) * SCALE, point.y * SCALE)
+      g.lineTo(point.x * SCALE, (point.y + r) * SCALE)
+      g.closePath(); g.stroke(); g.setLineDash([])
+    }
+    g.lineWidth = 3 / zoom.value; g.strokeStyle = '#fff7ce'
+    g.strokeRect(site.x * SCALE, site.y * SCALE, size.width * SCALE, size.height * SCALE)
   }
   glyph(g, Math.floor(state.player.x * SCALE), Math.floor(state.player.y * SCALE), '#fff0b4', 4)
 }
@@ -140,7 +175,9 @@ function up(e: PointerEvent) {
 }
 onMounted(() => {
   const target = props.focusQuest ? visiblePlaces.value.find(p => p.layer === 'quests') : undefined
-  if (target) locate(target)
+  const site = props.valley.state.buildings.find(b => b.uid === props.worksite)
+  if (site) { zoom.value = 2; center(site); draw() }
+  else if (target) locate(target)
   else if (props.valley.destination) { zoom.value = 2; center(props.valley.destination.point); draw() }
   else draw()
 })

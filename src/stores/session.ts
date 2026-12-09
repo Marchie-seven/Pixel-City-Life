@@ -3,6 +3,7 @@ import { markRaw, ref, shallowRef, toRaw, triggerRef } from 'vue'
 import { errorText, msg, type Message } from '../types/localization'
 import { DEFAULT_NAME } from '../data/content'
 import { createState, Valley } from '../game/engine'
+import { rehouse } from '../game/systems/housing'
 import { dawnNarrative, startMainQuest } from '../game/systems/narrative'
 import { decodeSave, encodeSave, IndexedSaveRepository, type SavedGame, type Slot } from '../services/saves'
 import type { Content, GameState, Outcome, Settings } from '../types/game'
@@ -200,6 +201,8 @@ export const useSession = defineStore('valley', () => {
     edited.selectedCrop = content.crops.some(c => c.id === current.selectedCrop) ? current.selectedCrop : content.crops[0].id
     edited.marketStock = Object.fromEntries(Object.entries(edited.marketStock).filter(([id]) => content.items.some(item => item.id === id)))
     edited.residents = Object.fromEntries(Object.entries(edited.residents).filter(([id]) => content.npcs.some(npc => npc.id === id)))
+    edited.population = content.npcs.length
+    rehouse(edited)
     edited.quests = Object.fromEntries(Object.entries(edited.quests).filter(([id]) => content.quests.some(q => q.id === id)))
     if (edited.trackedQuest && !content.quests.some(quest => quest.id === edited.trackedQuest)) edited.trackedQuest = null
     edited.activeEvents = edited.activeEvents.filter(active => {

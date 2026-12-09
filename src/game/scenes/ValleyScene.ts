@@ -14,6 +14,9 @@ import { MINUTE_MS } from '../systems/clock'
 import { drawToolEffect, dusk, lanternTexture, paintAmbience } from './ambience'
 import type { Valley } from '../engine'
 import { actorSprite, buildingSprite, cropSprite, propSprite } from '../art/sprites'
+import { actorArtKey } from '../art/actors'
+import { roadSprite } from '../art/roads'
+import { roadCorners, roadMask, roadType } from '../world'
 import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
 import { getTile, key, MAP_SIZE, noise, propAt, treeProp, TILE_SIZE, type Prop } from '../world'
@@ -132,8 +135,8 @@ export class ValleyScene extends Phaser.Scene {
     }
     const simulationTime = (valley.state.day * 1440 + valley.state.minute) * MINUTE_MS + valley.state.clockCarry
     this.drawActors(simulationTime)
-    this.revealPeople()
     if (time - this.lastOverlay > 70) {
+      this.revealPeople(camera.worldView)
       if (this.debugLayer && debugRules(valley.state)) drawDebugOverlay(this.debugLayer, valley, camera.worldView)
       paintAmbience(this.climate, camera.worldView, valley.state, time, valley.world.seed, mode.quality, this.water)
       this.lightWindows(time, mode.quality)
@@ -171,7 +174,7 @@ export class ValleyScene extends Phaser.Scene {
     return id
   }
   private actorTexture(direction: Parameters<typeof actorSprite>[0], step: number, shirt: string, player = false, id = '') {
-    return this.texture('actor-' + direction + '-' + step + '-' + shirt + '-' + player + '-' + id, () => actorSprite(direction, step, shirt, player, id))
+    return this.texture('actor-' + direction + '-' + step + '-' + shirt + '-' + player + '-' + actorArtKey(id), () => actorSprite(direction, step, shirt, player, id))
   }
   private movePointer(pointer: Phaser.Input.Pointer) {
     const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y)
@@ -265,7 +268,7 @@ export class ValleyScene extends Phaser.Scene {
         this.lampPoints.push({ x: (b.x + .18) * TILE_SIZE, y: y - 19 })
       }
       const sprite = b.construction ? this.texture('scaffold-' + width + ':' + height, () => this.scaffold(width, height)) : texture
-      place('b-' + b.uid, sprite, (b.x + width / 2) * TILE_SIZE, y - (isPath ? 0 : 1), def.walkable && !b.construction ? -20 : y, isPath ? .77 : .94)
+      if (!isPath) place('b-' + b.uid, sprite, (b.x + width / 2) * TILE_SIZE, y - 1, def.walkable && !b.construction ? -20 : y, .94)
       if (!b.construction && !['road', 'park', 'farm'].includes(def.art)) {
         this.lampPoints.push({ x: (b.x + .63) * TILE_SIZE, y: y - 11 }, { x: (b.x + width - .63) * TILE_SIZE, y: y - 11 })
       }
@@ -273,6 +276,13 @@ export class ValleyScene extends Phaser.Scene {
     }
     for (let y = fromY; y <= toY; y++) for (let x = fromX; x <= toX; x++) {
       const coordinate = key(x, y)
+      const road = roadType(world, state, x, y)
+      if (road) {
+        const mask = roadMask(world, state, x, y)
+        const corners = roadCorners(world, state, x, y, mask)
+        const texture = this.texture('road-tile-' + road + '-' + mask + '-' + corners, () => roadSprite(road, mask, corners))
+        place('road-' + coordinate, texture, (x + .5) * TILE_SIZE, (y + 1) * TILE_SIZE, -65, 1)
+      }
       if (getTile(world, x, y) === 'water' && noise(x, y, world.seed) > .58) this.water.push({ x, y })
       if (buildings.has(coordinate)) continue
       const plot = state.plots[coordinate]
@@ -318,25 +328,37 @@ export class ValleyScene extends Phaser.Scene {
   private drawActors(time: number) {
     const { state, actors } = this.hooks.valley
     const known = new Set<string>()
+    const view = this.cameras.main.worldView
     for (const npc of state.content.npcs) {
       const actor = actors[npc.id]
-      if (!actor || Math.abs(actor.x - state.player.x) > 30 || Math.abs(actor.y - state.player.y) > 25) continue
+      if (!actor || actor.x * TILE_SIZE < view.left - 32 || actor.x * TILE_SIZE > view.right + 32
+        || actor.y * TILE_SIZE < view.top - 36 || actor.y * TILE_SIZE > view.bottom + 36) continue
       known.add(npc.id)
       const frame = actor.tool ? 1 + Math.floor(time / 160) % 3 : actor.walking ? Math.floor(time / 136) % 4 : (time + npc.id.charCodeAt(0) * 13) % 4400 < 110 ? 4 : 0
       const texture = this.actorTexture(actor.direction, frame, npc.color, false, npc.id)
       let image = this.actors.get(npc.id)
       if (!image) { image = this.add.image(0, 0, texture).setOrigin(.5, .88); this.actors.set(npc.id, image) }
-      image.setTexture(texture).setPosition(Math.round(actor.x * TILE_SIZE), Math.round(actor.y * TILE_SIZE)).setDepth(image.y)
+      if (image.texture.key !== texture) image.setTexture(texture)
+      image.setPosition(Math.round(actor.x * TILE_SIZE), Math.round(actor.y * TILE_SIZE))
+      if (image.depth !== image.y) image.setDepth(image.y)
     }
     for (const [id, image] of this.actors) if (!known.has(id)) { image.destroy(); this.actors.delete(id) }
   }
-  private revealPeople() {
-    const people = [this.player, ...this.actors.values()]
+  private revealPeople(view: Phaser.Geom.Rectangle) {
+    const lanes = new Map<number, Sprite[]>()
+    for (const person of [this.player, ...this.actors.values()]) {
+      const lane = Math.floor(person.x / TILE_SIZE)
+      const occupants = lanes.get(lane) ?? []
+      occupants.push(person); lanes.set(lane, occupants)
+    }
     for (const { image, alpha } of this.canopies) {
-      const obscures = people.some(person => {
-        if (person.depth > image.depth || Math.abs(person.x - image.x) > image.width / 2 + 4) return false
-        return person.y >= image.y - image.height * .8
-      })
+      if (image.x < view.left - 40 || image.x > view.right + 40 || image.y < view.top - 40 || image.y > view.bottom + 64) continue
+      const reach = image.width / 2 + 4
+      let obscures = false
+      for (let lane = Math.floor((image.x - reach) / TILE_SIZE); !obscures && lane <= Math.floor((image.x + reach) / TILE_SIZE); lane++) {
+        obscures = lanes.get(lane)?.some(person => person.depth <= image.depth && Math.abs(person.x - image.x) <= reach
+          && person.y >= image.y - image.height * .8) ?? false
+      }
       const target = obscures ? .27 : alpha
       image.setAlpha(Math.abs(image.alpha - target) < .015 ? target : Phaser.Math.Linear(image.alpha, target, .35))
     }

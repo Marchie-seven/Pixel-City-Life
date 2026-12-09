@@ -126,7 +126,7 @@ describe('regional planning and production', () => {
     const state = createState()
     const { logistics: _logistics, governance: _governance, production: _production, ...old } = state
     const upgraded = decodeSave({ version: 3, savedAt: 2, state: old })
-    expect(upgraded.version).toBe(7)
+    expect(upgraded.version).toBe(9)
     expect(upgraded.state.worldVersion).toBe(1)
     expect(upgraded.state.logistics.shipments).toEqual([])
     expect(upgraded.state.rank).toBe(state.rank)

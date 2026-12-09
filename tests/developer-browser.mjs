@@ -55,7 +55,7 @@ async function readDownload(name, scope = dialog) {
 async function development() {
   await page.goto(dev)
   await button('Skip prologue').click()
-  await expect(page.locator('.version')).toHaveText('v0.3.4')
+  await expect(page.locator('.version')).toHaveText('v0.4.0')
   await expect(mapCanvas).toBeVisible()
   await expect(page.locator('.test-banner')).toHaveCount(0)
   await pause()
@@ -145,7 +145,7 @@ async function development() {
   await toast('upgraded')
   await tTab('Residents').click()
   await button('Add 10 · Residents', dialog).click()
-  await expect(dialog).toContainText('Population 14 · Active characters 20')
+  await expect(dialog).toContainText('Population 20 · Active characters 20')
   await button('Residents & jobs', dialog).click()
   await dialog.getByRole('button', { name: /^Test Resident 1(?:\s|$)/ }).click()
   await dialog.getByLabel('Assignment').selectOption('farmer')
@@ -201,7 +201,7 @@ async function development() {
   await button('Settle and advance days', dialog).click()
   await tTab('Residents').click()
   await button('Set population to 100', dialog).click()
-  await expect(dialog).toContainText('Population 100 · Active characters 106')
+  await expect(dialog).toContainText('Population 100 · Active characters 100')
   await tTab('Performance').click()
   const sampled = await page.evaluate(() => new Promise(resolve => {
     const samples = []
@@ -280,7 +280,7 @@ try {
   if (preview) {
     await page.goto(preview)
     await button('Skip prologue').click()
-    await expect(page.locator('.version')).toHaveText('v0.3.4')
+    await expect(page.locator('.version')).toHaveText('v0.4.0')
     await press('F8')
     await expect(dialog).toHaveCount(0)
     await button('Settings').click()

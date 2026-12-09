@@ -27,7 +27,13 @@ function draw() {
   drawDistricts(g, state, world, { x: sx, y: sy, width: cols, height: rows })
   g.fillStyle = mapInk.route
   for (const point of route) g.fillRect(px(point.x), py(point.y), 2, 2)
-  for (const actor of Object.values(actors)) glyph(g, px(actor.x), py(actor.y), mapInk.npcs, 2)
+  const occupied = new Set<number>()
+  for (const { id } of state.content.npcs) {
+    const actor = actors[id]
+    if (!bound(actor.x, actor.y)) continue
+    const x = px(actor.x), y = py(actor.y), pixel = (x >> 1) + cols * SCALE * (y >> 1)
+    if (!occupied.has(pixel)) { occupied.add(pixel); glyph(g, x, y, mapInk.npcs, 2) }
+  }
   for (const pin of state.pins) glyph(g, px(pin.x + .5), py(pin.y + .5), mapInk.pins, 2)
   for (const mark of props.markers ?? []) {
     const x = px(mark.x), y = py(mark.y)

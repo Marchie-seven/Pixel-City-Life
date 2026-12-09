@@ -29,7 +29,7 @@ function paintTile(g: Brush, world: World, x: number, y: number) {
   const patch = Math.min(4, Math.floor((Math.sin(x * .34 + y * .22) + Math.cos(y * .4 - x * .13) + 2.7 + random(1) * .8) / 1.16))
   const palettes = tile === 'forest' ? forest : grass
   rect(g, palettes[patch], 0, 0, 16, 16)
-  if (tile === 'water') {
+  if (tile === 'water' || tile === 'bridge') {
     const depth = around.filter(side => side === 'water' || side === 'bridge').length
     rect(g, depth < 4 ? '#579b96' : '#4e8f91', 0, 0, 16, 16)
     around.forEach((side, i) => {
@@ -43,54 +43,6 @@ function paintTile(g: Brush, world: World, x: number, y: number) {
       const px = Math.floor(random(4 + i) * 10), py = 2 + Math.floor(random(8 + i) * 12)
       rect(g, i % 2 ? '#468489' : '#6aa8a2', px, py, 2 + Math.floor(random(31 + i) * 6), 1)
       if (random(17 + i) > .7) rect(g, '#82b4a7', px + 1, py - 1, 3, 1)
-    }
-    return
-  }
-  if (tile === 'bridge') {
-    rect(g, '#5b9996', 0, 0, 16, 16)
-    for (let j = 1; j < 16; j += 4) {
-      rect(g, '#8c694d', 0, j, 16, 4)
-      rect(g, j % 3 ? '#bd9864' : '#c8a271', 0, j, 16, 3)
-      rect(g, '#d1b284', 2 + (j % 4), j, 6, 1)
-    }
-    rect(g, '#655043', 0, 0, 16, 2)
-    rect(g, '#d8b67b', 0, 0, 16, 1)
-    rect(g, '#73543f', 0, 14, 16, 2)
-    rect(g, '#d2ac74', 0, 14, 16, 1)
-    rect(g, '#6d513e', 1, 0, 2, 4)
-    rect(g, '#6d513e', 1, 12, 2, 4)
-    for (const row of [5, 8, 11]) {
-      rect(g, '#85664d', 2, row, 1, 1)
-      rect(g, '#917755', 13, row + 1, 1, 1)
-      rect(g, '#ddbc83', 5 + row % 4, row, 7, 1)
-    }
-    return
-  }
-  if (tile === 'road') {
-    rect(g, '#d5b886', 0, 0, 16, 16)
-    const vertical = around[0] === 'road' && around[2] === 'road'
-    const horizontal = around[1] === 'road' && around[3] === 'road'
-    if (vertical) {
-      rect(g, '#c4a375', 4, 0, 1, 16)
-      rect(g, '#e1c591', 6, 0, 2, 16)
-    }
-    if (horizontal) {
-      rect(g, '#c6aa7d', 0, 4, 16, 1)
-      rect(g, '#e1c591', 0, 6, 16, 2)
-    }
-    around.forEach((side, i) => {
-      if (side !== 'road' && side !== 'bridge') {
-        feather(g, '#b6ad72', i, 3, x, y, seed)
-        feather(g, side === 'forest' ? forest[patch] : grass[patch], i, 2, x, y, seed)
-        const offset = 1 + Math.floor(random(i + 11) * 11)
-        rect(g, grass[patch], i === 1 ? 12 : i === 3 ? 2 : offset, i === 0 ? 2 : i === 2 ? 12 : offset, i % 2 ? 2 : 5, i % 2 ? 5 : 2)
-      }
-    })
-    for (let i = 0; i < 7; i++) rect(g, i % 2 ? '#e0c38a' : '#c2a575', 3 + Math.floor(random(17 + i) * 9), 3 + Math.floor(random(23 + i) * 9), i % 3 === 0 ? 2 : 1, 1)
-    if (random(61) > .71) {
-      const px = 3 + Math.floor(random(63) * 10), py = 3 + Math.floor(random(64) * 9)
-      rect(g, '#ac9870', px, py, 3, 2)
-      rect(g, '#e6d29e', px, py, 2, 1)
     }
     return
   }

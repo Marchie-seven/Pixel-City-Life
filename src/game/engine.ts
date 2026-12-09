@@ -2,13 +2,13 @@ import { defaultContent, DEFAULT_NAME } from '../data/content'
 import { label, msg, type DisplayText } from '../types/localization'
 import type { Content, Direction, GameState, Interaction, Outcome, Point, Speed, Tool } from '../types/game'
 import { climateWaters, forecast } from './systems/calendar'
-import { buildCharge, buildCostCheck, byCount, cityStats, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade } from './systems/economy'
+import { buildCharge, buildCostCheck, byCount, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade } from './systems/economy'
 import { farmAction, grow, irrigateWells } from './systems/farming'
 import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } from './systems/narrative'
 import { advanceClock, setClockSpeed } from './systems/clock'
 import { advanceTutorial, startTutorial } from './systems/tutorial'
 import { recordNotice } from './systems/notices'
-import { START, buildingAt, canStand, constructionObstacle, getTile, inBounds, key, propAt, region, safePosition, type World } from './world'
+import { roadType, START, buildingAt, canStand, constructionObstacle, getTile, inBounds, key, propAt, region, safePosition, type World } from './world'
 
 import { DEFAULT_SEED, villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
 import { Navigation } from './pathfinding'
@@ -24,7 +24,8 @@ import { Transport, initialLogistics } from './systems/transport'
 import { emptyProduction, industryDay } from './systems/production'
 import { addGovernance } from './systems/governance'
 import { prosperity } from './systems/prosperity'
-import { changeTestRoster, MAX_TEST_POPULATION } from './systems/testResidents'
+import { autonomousDay } from './systems/automation'
+import { rehouse } from './systems/housing'
 
 export { DEFAULT_SEED } from './generation'
 export const DAY_START = 8 * 60
@@ -45,7 +46,7 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
       { uid: 'cooperative', kind: 'farm', x: 54, y: 66, level: 1, condition: 100 },
       { uid: 'riverside', kind: 'cottage', x: 66, y: 65, level: 1, condition: 100 },
     ].filter(entry => content.buildings.some(building => building.id === entry.kind)).map(entry => ({ ...entry, ...anchor(entry) })),
-    plots: {}, depleted: {}, discovered: [region(start.x, start.y)], population: 4, satisfaction: 72,
+    plots: {}, depleted: {}, discovered: [region(start.x, start.y)], homes: {}, residentSerial: 1, autoManage: false, population: content.npcs.length, satisfaction: 72,
     stage: 0, reputation: 0, friendships: {}, counters: { explore: 1 }, quests: {}, flags: [],
     activeEvents: [], eventLog: [], ledger: [], dayIncome: 0, dayExpenses: 0, dayStock: {},
     serial: 1, selectedCrop: content.crops[0]?.id ?? '', content: structuredClone(content), priceEffects: [], equippedTool: 'hand',
@@ -58,6 +59,7 @@ export function createState(name = DEFAULT_NAME, seed = DEFAULT_SEED, content = 
   }
   state.zones = legacyZones(state)
   state.zoneSerial = state.zones.length + 1
+  rehouse(state)
   state.dayStock = { ...state.bag, brick: 0 }
   dawnNarrative(state)
   state.trackedQuest = state.content.quests.find(quest => quest.type === 'main' && state.quests[quest.id]?.status === 'active')?.id ?? null
@@ -84,17 +86,21 @@ export class Valley {
     this.world = worldFor(state.seed, state.worldVersion, state.worldType)
     this.navigation = new Navigation(this.world, state)
     this.transport = new Transport(state, this.world)
+    state.population = state.content.npcs.length
+    rehouse(state)
     Object.assign(state.player, safePosition(this.world, state, state.player))
     this.residents = new ResidentLife(state, this.world, this.navigation)
   }
   refresh() {
     this.revision++
-    const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0) + ':' + Number(!!b.construction)).join('/') + ':' + Object.keys(this.state.depleted).filter(where => this.world.props.get(where)?.kind === 'rock').join('/')
+    const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0) + ':' + b.level + ':' + Number(!!b.construction)).join('/') + ':' + Object.keys(this.state.depleted).filter(where => this.world.props.get(where)?.kind === 'rock').join('/')
     if (this.navigationKey !== topology) {
+      rehouse(this.state)
       this.navigationKey = topology
       this.navigation.invalidate()
       if (this.destination) this.guide(this.destination.point, this.destination.approach)
     }
+    this.residents.syncRoster()
     advanceTutorial(this.state)
     announceReadyQuests(this.state)
     const step = promotion(this.state)
@@ -112,8 +118,7 @@ export class Valley {
     const startX = Math.floor(player.x), startY = Math.floor(player.y)
     this.moving = false
     if (!magnitude) return
-    const tile = getTile(this.world, Math.floor(player.x), Math.floor(player.y))
-    const path = tile === 'road' || tile === 'bridge' || findBuilding(this.state, buildingAt(this.state, Math.floor(player.x), Math.floor(player.y))?.kind ?? '')?.art === 'road'
+    const path = roadType(this.world, this.state, Math.floor(player.x), Math.floor(player.y))
     const step = delta * (path ? .00575 : .005)
     const nextX = player.x + dx / magnitude * step
     const nextY = player.y + dy / magnitude * step
@@ -139,6 +144,7 @@ export class Valley {
     const started = rules ? performance.now() : 0
     const revision = this.residents.revision
     const logistics = this.transport.revision
+    const researchCount = this.state.research.unlocked.length
     let minutes = 0
     const changed = advanceClock(this.state, delta, () => {
       minutes++
@@ -154,7 +160,7 @@ export class Valley {
       }
     }, step => this.residents.walk(step), rules?.rate)
     if (rules) { this.timings.logicMs = performance.now() - started; this.timings.gameMinutes = minutes; this.timings.updates++ }
-    if (this.residents.revision !== revision || this.transport.revision !== logistics) this.refresh()
+    if (this.residents.revision !== revision || this.transport.revision !== logistics || this.state.research.unlocked.length !== researchCount) this.refresh()
     return changed
   }
   nextDay(rest = true) {
@@ -167,9 +173,7 @@ export class Valley {
     for (const building of state.buildings) {
       if (state.production.industries[building.uid]) industryDay(state, building.uid).expenses = (findBuilding(state, building.kind)?.upkeep ?? 0) * building.level
     }
-    const population = state.population
     const finance = settle(state)
-    if (debugEnabled(state, 'migration') && changeTestRoster(state, Math.min(state.population, MAX_TEST_POPULATION) - Math.min(population, MAX_TEST_POPULATION))) this.reloadResidents()
     state.day++
     state.marketStock = {}
     state.minute = rest ? DAY_START : 0
@@ -194,9 +198,10 @@ export class Valley {
     dawnRegion(state)
     this.refresh()
     this.residents.rebuild()
+    autonomousDay(this)
     return result(true, msg('feedback.newDay', { day: state.day, weather: msg('weather.' + state.weather) }))
   }
-  reloadResidents() { this.residents = new ResidentLife(this.state, this.world, this.navigation, this.actors) }
+  reloadResidents() { this.residents = new ResidentLife(this.state, this.world, this.navigation) }
   placement(kind: string, x: number, y: number, terrainOnly = false, orientation: Orientation = 0, commissioned = false): Outcome {
     const state = this.state
     const def = findBuilding(state, kind)
@@ -275,7 +280,6 @@ export class Valley {
       money(state, Math.floor((building.construction?.paid ?? def.price) * .22))
       const salvage = building.construction ? {} : Object.fromEntries(Object.entries(def.materials).map(([id, n]) => [id, Math.floor(n / 3)]))
       if (byCount(state.bag) + byCount(salvage) <= storage(state)) updateBag(state, salvage)
-      state.population = Math.min(state.population, Math.max(2, cityStats(state).housing))
       outcome = result(true, msg('feedback.removed', { building: label('buildings', def.id, 'name') }))
     }
     if (outcome.ok && !defer) { this.refresh(); this.residents.rebuild() }
@@ -335,6 +339,7 @@ export class Valley {
   meet(id: string) {
     if (!this.state.counters['visit:' + id]) count(this.state, 'visit', 1, id)
     this.state.counters.talked = (this.state.counters.talked ?? 0) + 1
+    this.residents.syncRoster()
     advanceTutorial(this.state)
     announceReadyQuests(this.state)
   }

@@ -48,6 +48,7 @@ export interface Content {
   translations?: ContentTranslations
 }
 export interface Building extends Point {
+  name?: string; workZone?: number; recipe?: 'tools';
   construction?: import('../game/systems/construction').Construction
   orientation?: import('../game/footprint').Orientation
   uid: string; kind: string; level: number; condition: number; original?: boolean
@@ -77,6 +78,8 @@ export interface GameState {
   name: string; seed: string; player: Point & { direction: Direction; energy: number };
   day: number; minute: number; speed: Speed; weather: Weather; gold: number; bag: Resources;
   buildings: Building[]; plots: Record<string, Plot>; depleted: Record<string, number>; discovered: string[];
+  homes: Record<string, string>; residentSerial: number;
+  autoManage: boolean;
   population: number; satisfaction: number; stage: number; reputation: number; friendships: Record<string, number>;
   counters: Record<string, number>; quests: Record<string, QuestProgress>; flags: string[];
   activeEvents: ActiveEvent[]; eventLog: { day: number; id: string; text: string }[];

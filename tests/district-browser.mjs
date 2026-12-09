@@ -33,7 +33,7 @@ try {
   await mkdir('test-results', { recursive: true })
   await page.addInitScript(() => { if (!localStorage.getItem('pcl-locale')) localStorage.setItem('pcl-locale', 'en-US') })
   await page.goto(url)
-  await expect(page.locator('.version')).toHaveText('v0.3.4')
+  await expect(page.locator('.version')).toHaveText('v0.4.0')
   const film = page.locator('.opening-frame canvas')
   await expect(film).toBeVisible()
   const foreground = () => film.evaluate(c => Array.from(c.getContext('2d').getImageData(150, 170, 87, 43).data))

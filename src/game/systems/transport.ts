@@ -1,13 +1,14 @@
 import type { Building, GameState, Point, Resources } from '../../types/game'
 import { entrance, footprint } from '../footprint'
-import { zoned } from './zones'
+import { eligibleDistrict, rawWorksite } from './worksites'
 import { productionRecipe } from './mineralRecipes'
 import { managedIndustries } from '../../data/regional-content'
-import { buildingAt, getTile, inBounds, isBlocked, key, MAP_SIZE, propAt, type Prop, type World } from '../world'
+import { inBounds, isBlocked, key, MAP_SIZE, roadType, type World } from '../world'
 import { activePolicy } from './governance'
 import { byCount, findBuilding, storage, updateBag } from './economy'
 import { industryDay, logFlow } from './production'
 import { stock, unlimitedItem } from './debugRules'
+import type { Resident } from './residents'
 
 const neighbors = [[1, 0], [-1, 0], [0, -1], [0, 1]]
 const MAX_TRIPS = 12
@@ -16,10 +17,8 @@ export interface Logistics { shipments: Shipment[]; reserves: Record<string, Res
 export const initialLogistics = (): Logistics => ({ shipments: [], reserves: {}, provenance: {}, sequence: 1 })
 const time = (state: GameState) => (state.day - 1) * 1440 + state.minute
 const roadLevel = (world: World, state: GameState, x: number, y: number) => {
-  const b = buildingAt(state, x, y)
-  if (b?.kind === 'stone-road') return 2
-  if (b && findBuilding(state, b.kind)?.art === 'road') return 1
-  return ['road', 'bridge'].includes(getTile(world, x, y)) ? 1 : 0
+  const road = roadType(world, state, x, y)
+  return road === 'paved' ? 2 : road ? 1 : 0
 }
 function doorway(world: World, state: GameState, building: Building) {
   const def = findBuilding(state, building.kind)
@@ -60,7 +59,7 @@ export class Transport {
   private snapshot = ''
   constructor(readonly state: GameState, readonly world: World) {}
   private synchronize() {
-    const topology = this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + Number(b.condition > 0)).join('/')
+    const topology = this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0) + ':' + Number(b.condition > 0)).join('/')
       + '/' + (activePolicy(this.state, 'paving') ? 'p' : '') + '/' + Number(this.state.research.unlocked.includes('transport'))
     if (topology !== this.snapshot) { this.snapshot = topology; this.cached.clear() }
   }
@@ -151,21 +150,9 @@ export class Transport {
     if (!this.cachedRoute(building)) return 'roads'
     const shipment = state.logistics.shipments.find(entry => entry.source === building.uid)
     if (shipment) return shipment.phase === 'supply' ? 'incoming' : 'shipping'
-    if ((building.kind === 'timber-yard' || building.kind === 'ore-quarry') && !this.rawMaterial(building)) return 'resources'
     const bin = state.logistics.reserves[building.uid] ?? {}
     const recipe = productionRecipe(state, building, def)
     if (Object.entries(recipe.input).some(([id, count]) => stock(state, id) < count - (bin[id] ?? 0))) return 'materials'
-  }
-  private rawMaterial(building: Building): Prop | undefined {
-    const { state, world } = this
-    const quarry = building.kind === 'ore-quarry'
-    for (let radius = 1; radius <= 9; radius++) {
-      for (let y = building.y - radius; y <= building.y + radius; y++) for (let x = building.x - radius; x <= building.x + radius; x++) {
-        if (Math.max(Math.abs(x - building.x), Math.abs(y - building.y)) !== radius) continue
-        const prop = propAt(world, state, x, y)
-        if (prop && zoned(state, x, y, quarry ? 'mining' : 'forestry') && (quarry ? prop.kind === 'rock' : prop.kind === 'oak' || prop.kind === 'pine')) return prop
-      }
-    }
   }
   step(force = false) {
     this.finish()
@@ -173,18 +160,31 @@ export class Transport {
     if (!force && state.minute % 120 !== 0) return
     this.synchronize()
     const busy = new Set(state.logistics.shipments.map(s => s.source))
+    const workers = new Map<string, Resident[]>()
+    for (const person of Object.values(state.residents)) if (person.workplace && person.profession === 'artisan' && person.activity === 'work') {
+      const staff = workers.get(person.workplace) ?? []
+      staff.push(person); workers.set(person.workplace, staff)
+    }
     for (const building of state.buildings) {
       if (!managedIndustries.has(building.kind) || !building.condition || busy.has(building.uid) || state.logistics.shipments.length >= MAX_TRIPS) continue
       const def = findBuilding(state, building.kind)
       if (!def || !byCount(def.output)) continue
-      const entrancePoint = entrance(building, def)
-      if (building.kind !== 'ore-quarry' && building.kind !== 'timber-yard' && !zoned(state, entrancePoint.x, entrancePoint.y, 'industry')) continue
-      const staff = Object.values(state.residents).filter(r => r.workplace === building.uid && (r.profession === 'artisan' || r.profession === 'miner' || r.profession === 'logger') && r.activity === 'work')
+      const raw = rawWorksite(building.kind)
+      if (!raw && !eligibleDistrict(state, building, 'industry')) continue
+      const staff = workers.get(building.uid) ?? []
       const record = industryDay(state, building.uid)
       if (force || state.minute >= 480 && state.minute < 1080) record.attempts++
       const route = this.cachedRoute(building)
-      if (!staff.length || !route) continue
+      if (!route) continue
       const bin = state.logistics.reserves[building.uid] ?? {}
+      if (raw) {
+        if (!byCount(bin)) continue
+        record.batches++
+        this.dispatch(building, route, 'delivery', bin)
+        delete state.logistics.reserves[building.uid]
+        continue
+      }
+      if (!staff.length) continue
       const recipe = productionRecipe(state, building, def)
       if (Object.entries(recipe.input).some(([id, count]) => (bin[id] ?? 0) < count)) {
         const needed = Object.fromEntries(Object.entries(recipe.input).map(([id, amount]): [string, number] => [id, Math.max(0, amount - (bin[id] ?? 0))]).filter(([, count]) => count > 0))
@@ -193,18 +193,8 @@ export class Transport {
         this.dispatch(building, route, 'supply', needed)
         continue
       }
-      let products = recipe.output
-      if (building.kind === 'timber-yard' || building.kind === 'ore-quarry') {
-        const resource = this.rawMaterial(building)
-        if (!resource) continue
-        if (building.kind === 'ore-quarry') {
-          const id = resource.mineral ?? (state.worldVersion >= 3 ? 'stone' : 'ore')
-          if (!state.content.items.some(item => item.id === id)) continue
-          products = { [id]: 3 }
-        }
-        state.depleted[key(resource.x, resource.y)] = state.day + 4
-        this.revision++
-      }
+      const products = recipe.output
+      for (const person of staff) person.workExperience = Math.min(100000, (person.workExperience ?? 0) + 120)
       for (const [id, amount] of Object.entries(recipe.input)) {
         bin[id] -= amount
         if (!unlimitedItem(state, id)) logFlow(state, id, -amount, 'production', building.uid)

@@ -2,6 +2,7 @@ import type { BuildingDef, Content, CropDef, DialogueChoice, EventDef, ItemDef, 
 
 export const DEFAULT_NAME = 'Foxglove Valley'
 
+import { withPhaseTwo } from './phaseTwo'
 import { withRegionalContent } from './regional-content'
 import { withLivingContent } from './living-content'
 
@@ -103,5 +104,5 @@ const events: EventDef[] = [
   { id: 'lost', name: 'The Lost Pouch', description: 'A small pouch sits by the bridge rail.', chance: .29, duration: 2, requires: { day: 2 }, choices: [choice('Return it to Oren', 'Oren buys you lunch and remembers your kindness.', [{ items: { food: 3 }, friendship: { oren: 4 }, flag: 'returned-pouch' }]), choice('Take it to the market', 'Nora adds it to the lost property box.', [{ friendship: { nora: 2 } }])] },
   { id: 'discovery', name: 'Glass in the Reeds', description: 'Something blue catches the light underneath the footbridge.', chance: .22, duration: 3, requires: { day: 4 }, choices: [choice('Climb down to look', 'You find a piece of river glass.', [{ energy: -12, items: { keepsake: 1 }, flag: 'found-glass' }]), choice('Mark it on the map', 'Jun adds the spot to the valley survey.', [{ friendship: { jun: 3 } }])] },
 ]
-export const defaultContent: Content = withRegionalContent(withLivingContent({ buildings, crops, items, npcs, stories, quests, events }))
+export const defaultContent: Content = withPhaseTwo(withRegionalContent(withLivingContent({ buildings, crops, items, npcs, stories, quests, events })))
 

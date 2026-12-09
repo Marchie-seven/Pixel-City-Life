@@ -21,6 +21,8 @@ import WorldMap from './components/WorldMap.vue'
 import ZonePanel from './components/ZonePanel.vue'
 import ToolWheel from './components/ToolWheel.vue'
 import ResidentPanel from './components/ResidentPanel.vue'
+import WorksiteSettings from './components/WorksiteSettings.vue'
+import HousingDetails from './components/HousingDetails.vue'
 import ResearchPanel from './components/ResearchPanel.vue'
 import RegionPanel from './components/RegionPanel.vue'
 import LeadershipPanel from './components/LeadershipPanel.vue'
@@ -136,6 +138,7 @@ const dialogueLine = computed(() => {
 })
 const sideQuests = computed(() => state.value.content.quests.filter(quest => quest.giver === npc.value?.id && !declined.value.includes(quest.id)
   && (available(state.value, quest) || state.value.quests[quest.id]?.status === 'active')))
+const homestead = computed(() => state.value.buildings.find(entry => entry.uid === 'homestead'))
 const building = computed(() => { void miniTick.value; return state.value.buildings.find(b => b.uid === detail.value) })
 const constructionStatus = computed(() => {
   void miniTick.value
@@ -152,13 +155,13 @@ function constructionHint(def: BuildingDef) {
   if (lockedByScience(def)) return t('living.buildResearch', { technology: t('living.tech.' + def.technology) })
   if (lockedByStage(def)) {
     const goal = stages[def.stage]
-    return t('city.requirements', { population: n(goal.population), buildings: n(goal.buildings), gold: gold(goal.gold), satisfaction: goal.satisfaction })
+    return t('phase.lockedStage', { stage: t('stage.' + def.stage), population: n(goal.population) })
   }
   const checked = buildCostCheck(state.value, def.price, def.materials)
   return checked.ok ? ct('buildings', def.id, 'description') : translate(checked.text)
 }
 const expansionPanels = ['residents', 'research', 'region', 'leadership', 'pause']
-const modalHeading = (name: Panel) => name === 'dialogue' && npc.value ? ct('npcs', npc.value.id, 'name') : name === 'manage' && buildingDef.value ? ct('buildings', buildingDef.value.id, 'name') : t(expansionPanels.includes(name) ? 'living.' + name : (['industry', 'policies', 'bulk'].includes(name)) ? 'alpha.' + name : name === 'developer' ? 'dev.title' : name === 'inbox' ? 'notice.title' : name === 'zones' ? 'panel.zones' : 'p.' + (name || 'menu'))
+const modalHeading = (name: Panel) => name === 'dialogue' && npc.value ? ct('npcs', npc.value.id, 'name') : name === 'manage' && buildingDef.value ? building.value?.name || ct('buildings', buildingDef.value.id, 'name') : t(expansionPanels.includes(name) ? 'living.' + name : (['industry', 'policies', 'bulk'].includes(name)) ? 'alpha.' + name : name === 'developer' ? 'dev.title' : name === 'inbox' ? 'notice.title' : name === 'zones' ? 'panel.zones' : 'p.' + (name || 'menu'))
 const art = new Map<string, string>()
 const avatar = computed(() => npc.value ? actorSprite('down', 0, npc.value.color, false, npc.value.id).toDataURL() : '')
 const editingInventory = ref(false)
@@ -326,7 +329,7 @@ function interact(interaction: Interaction) {
   if (!found) return
   const def = findBuilding(state.value, found.kind)
   if (def?.art === 'market' && !found.construction) { show('shop'); return }
-  if (found.uid === 'homestead') { show('rest'); return }
+  if (found.uid === 'homestead') { show('rest', false, false, found.uid); return }
   openBuilding(found.uid)
 }
 function openBuilding(uid: string) { detail.value = uid; buildingAction.value = ''; show('manage') }
@@ -498,7 +501,7 @@ onUnmounted(() => {
       <div class="header-inner">
         <button class="brand" :aria-label="t('nav.brand')" @click="show('menu')">
           <img :src="'./assets/valley.png'" alt="" />
-          <span><strong>{{ t('meta.brand') }}</strong><small>{{ t('alpha.edition') }}</small></span>
+          <span><strong>{{ t('meta.brand') }}</strong><small>{{ t('alpha.edition', { version: 'v' + version }) }}</small></span>
         </button>
         <nav class="nav-tabs" :aria-label="t('nav.menus')">
           <button :class="{ active: !panel || !['city', 'ledger', 'journal', 'events'].includes(panel) }" @click="close"><Compass :size="17" /> {{ t('nav.explore') }}</button>
@@ -634,7 +637,7 @@ onUnmounted(() => {
           <button class="news-link" @click="show('events')"><Bell :size="15" /> {{ t('hud.news') }}<span v-if="newsCount" class="notify">{{ newsCount }}</span></button>
           <button class="inbox-link" :title="t('notice.open')" :aria-label="t('notice.title')" @click="show('inbox')"><Sparkles :size="15" /> {{ t('notice.title') }}<span v-if="unreadNotices" class="notify">{{ unreadNotices }}</span></button>
           <span class="save-status" :title="translate(status)"><i /> {{ translate(status) }}</span>
-          <span class="version">v{{ version.replace('-alpha', ' Alpha') }}</span>
+          <span class="version">v{{ version }}</span>
         </div>
       </footer>
     </main>
@@ -669,16 +672,17 @@ onUnmounted(() => {
           <button class="button" @click="show('zones')"><MapIcon :size="16" />{{ t('panel.zones') }}</button>
           <button class="button" @click="show('policies')"><BookOpen :size="16" />{{ t('alpha.policies') }}</button>
         </div>
+        <div v-if="page.name === 'city'" class="worksite-card"><label class="checkline"><input type="checkbox" :checked="state.autoManage" @change="state.autoManage = !state.autoManage; game.dirty()" /> {{ t('phase.automatic') }}</label><p>{{ t('phase.automaticHelp') }}</p></div>
         <CityPanel :state="state" :tick="valley.revision" :ledger="page.name === 'ledger'" @navigate="action => action === 'help' ? openGuide('building') : show(action)" />
       </template>
       <div v-else-if="page.name === 'residents'">
         <button class="button" @click="show('zones')">{{ t('panel.zones') }}</button>
-        <ResidentPanel :key="page.id" :initial-site="page.site" :valley="valley" :tick="miniTick" @action="result => report(result, true)" @locate="show('map')" />
+        <ResidentPanel :key="page.id" :initial-site="page.site" :valley="valley" :tick="miniTick" @action="result => report(result, true)" @locate="show('map')" @worksite="site => show('map', false, false, site)" />
       </div>
       <ResearchPanel v-else-if="page.name === 'research'" :state="state" :tick="miniTick" @action="result => report(result, true)" @build="show('build')" />
       <RegionPanel v-else-if="page.name === 'region'" :state="state" :tick="miniTick" @action="result => report(result, true)" />
       <IndustryPanel v-else-if="page.name === 'industry'" :valley="valley" :tick="miniTick" />
-      <GovernancePanel v-else-if="page.name === 'policies'" :valley="valley" :tick="miniTick" @action="outcome => report(outcome, true)" />
+      <GovernancePanel v-else-if="page.name === 'policies'" :valley="valley" :tick="miniTick" @action="outcome => { if (outcome.ok) valley.refresh(); report(outcome, true) }" />
       <BuildingBatch v-else-if="page.name === 'bulk'" :valley="valley" :tick="miniTick" :confirming="confirmingBatch" @confirmation="confirmingBatch = $event" @action="outcome => report(outcome, true)" />
       <LeadershipPanel v-else-if="page.name === 'leadership'" :transport="valley.transport" :state="state" :tick="miniTick" @action="result => report(result, true)" />
       <JournalPanel v-else-if="page.name === 'journal' || page.name === 'events'" :state="state" :tick="miniTick" :initial="page.name === 'events' ? 'events' : 'quests'" :focus="page.journal" :has-location="!!questMarkers.length" @track="trackQuest" @locate="locateQuest" @result="report" @change="() => { valley.refresh(); game.dirty(); miniTick++ }" />
@@ -687,7 +691,7 @@ onUnmounted(() => {
       <ZonePanel v-else-if="page.name === 'zones'" :valley="valley" @change="coverage => { if (coverage) valley.residents.update(true); game.dirty(); miniTick++ }" @failure="report" />
       <div v-else-if="page.name === 'map'" class="survey-world">
         <button class="button" @click="show('zones')"><MapIcon :size="16" />{{ t('panel.zones') }}</button>
-        <WorldMap :valley="valley" :tick="miniTick" :markers="questMarkers" :focus-quest="page.questMap" :teleport="page.teleport && game.testing" @test-outcome="outcome => report(outcome, true)" @change="game.dirty(); miniTick++" />
+        <WorldMap :worksite="page.site" :valley="valley" :tick="miniTick" :markers="questMarkers" :focus-quest="page.questMap" :teleport="page.teleport && game.testing" @test-outcome="outcome => report(outcome, true)" @change="game.dirty(); miniTick++" />
         <div v-if="activeQuest">
           <div v-if="activeQuest" class="survey-target">
             <strong>{{ ct('quests', activeQuest.id, 'name') }}</strong>
@@ -718,6 +722,7 @@ onUnmounted(() => {
       <div v-else-if="page.name === 'rest'" class="rest-panel">
         <span class="rest-icon"><Moon :size="30" /></span><h3>{{ t('rest.confirm') }}</h3>
         <p>{{ t('rest.details') }}</p>
+        <HousingDetails v-if="page.site && homestead?.uid === page.site && homestead" :state="state" :building="homestead" :tick="miniTick" />
         <p v-if="!state.speed" class="notice">{{ t('feedback.resumeToSleep') }}</p>
         <div class="button-row"><button v-if="!state.speed" class="button" @click="changeSpeed(state.resumeSpeed)"><Play :size="16" /> {{ t('clock.resume', { speed: state.resumeSpeed }) }}</button><button class="button primary" :disabled="!state.speed" @click="rest"><Moon :size="16" /> {{ t('rest.sleep') }}</button><button class="button" @click="close">{{ t('rest.keepExploring') }}</button></div>
       </div>
@@ -758,6 +763,8 @@ onUnmounted(() => {
 
       <div v-else-if="page.name === 'manage' && building && buildingDef" class="manage-panel">
         <div class="dialogue-profile"><img :src="displayArt(buildingDef, building.level, building.orientation)" alt="" /><div><strong>{{ constructionStatus ? t('worksite.site') : t('build.level', { level: building.level, condition: building.condition }) }}</strong><p>{{ ct('buildings', buildingDef.id, 'description') }}</p><small v-if="!constructionStatus">{{ t('build.running', { upkeep: gold(buildingDef.upkeep * building.level), jobs: buildingDef.jobs * building.level, housing: buildingDef.housing * building.level }) }}</small></div></div>
+        <WorksiteSettings v-if="!building.construction && buildingDef.jobs > 0" :key="building.uid" :state="state" :building="building" :tick="miniTick" @change="outcome => { valley.residents.rebuild(); report(outcome, true) }" @map="show('map', false, false, building.uid)" />
+        <HousingDetails v-if="buildingDef.housing > 0" :state="state" :building="building" :tick="miniTick" />
         <div v-if="constructionStatus" class="worksite-card">
           <strong>{{ t('worksite.progress', { percent: constructionStatus.percent, count: constructionStatus.crew }) }}</strong>
           <progress :value="constructionStatus.order.progress" :max="constructionStatus.order.required" :aria-label="t('worksite.site')" />
@@ -773,7 +780,7 @@ onUnmounted(() => {
           <button v-if="!constructionStatus" class="button" :disabled="building.condition >= 100" @click="manage('repair')">{{ t('build.repair', { price: gold(Math.max(8, Math.ceil(buildingDef.price * (100 - building.condition) / 340))) }) }}</button>
           <button v-if="!building.original && !buildingAction" class="button danger" @click="buildingAction = 'remove'">{{ t('build.remove') }}</button>
           <div v-if="buildingAction === 'remove'" class="notice"><strong>{{ t('build.removeQuestion', { building: ct('buildings', buildingDef.id, 'name') }) }}</strong><button class="button danger" @click="manage('remove')">{{ t('build.confirmRemoval') }}</button><button class="button" @click="buildingAction = ''">{{ t('ui.cancel') }}</button></div>
-          <button v-if="building.uid === 'homestead'" class="button" @click="show('rest')"><Moon :size="16" /> {{ t('build.rest') }}</button>
+          <button v-if="building.uid === 'homestead'" class="button" @click="show('rest', false, false, building.uid)"><Moon :size="16" /> {{ t('build.rest') }}</button>
           <button v-if="!constructionStatus && buildingDef.art === 'clinic' && buildingDef.id !== 'fire-station'" class="button primary" @click="report(valley.visitFacility(building.uid, 'care'), true)"><Heart :size="16" /> {{ t('build.clinic') }}</button>
           <button v-if="!constructionStatus && buildingDef.art === 'hall'" class="button primary" @click="report(valley.visitFacility(building.uid, 'grant'), true)"><Coins :size="16" /> {{ t('build.grant') }}</button>
         </div>

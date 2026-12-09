@@ -100,15 +100,18 @@ describe('Blueprints and town finance', () => {
     expect(row.income).toBeGreaterThan(before.upkeep)
     expect(row.gold).toBe(5000 + row.income - row.expenses)
     expect(row.changes.food).toBe(state.bag.food - beforeFood)
-    expect(state.population).toBeGreaterThan(population)
+    expect(state.population).toBe(population)
     expect(cityStats(state).employed).toBeGreaterThan(0)
     expect(game.exchange('turnip-seed', 999, 'sell').ok).toBe(false)
   })
   it('promotes a growing settlement and makes storage and civic services meaningful', () => {
     const state = createState(), game = new Valley(state)
     place(game, 'park')
-    game.nextDay(); game.nextDay()
-    expect(state.stage).toBe(1)
+    state.population = stages[1].population
+    state.research.unlocked.push('agriculture')
+    state.governance.active.push('irrigation')
+    state.quests.basket = { day: 1, start: {}, status: 'complete' }
+    expect(promotion(state)).toBe(1)
     state.bag.wood = 60; state.bag.stone = 60
     const capacity = storage(state)
     place(game, 'warehouse')
@@ -121,10 +124,9 @@ describe('Blueprints and town finance', () => {
     expect(game.visitFacility(clinic.uid, 'care').ok).toBe(false)
     const next = stages[4]
     state.population = next.population
-    state.satisfaction = next.satisfaction
-    state.gold = next.gold
-    const sample = state.buildings[0]
-    state.buildings = [...state.buildings, ...Array.from({ length: next.buildings }, (_, i) => ({ ...sample, uid: 'sample-' + i }))]
+    state.research.unlocked.push('services')
+    state.governance.active.push('schools', 'welfare')
+    state.quests['district-charter'] = { day: 1, start: {}, status: 'complete' }
     expect(promotion(state)).toBe(4)
   })
   it('stops workshop production in a shortage and keeps depleted treasuries nonnegative', () => {

@@ -1,5 +1,5 @@
 import type { GameState, Point } from '../types/game'
-import { buildingAt, getTile, inBounds, isBlocked, MAP_SIZE, type World } from './world'
+import { inBounds, isBlocked, MAP_SIZE, roadType, type World } from './world'
 
 const neighbors = [[0, -1], [-1, 0], [1, 0], [0, 1]]
 const center = (index: number): Point => ({ x: index % MAP_SIZE + .5, y: Math.floor(index / MAP_SIZE) + .5 })
@@ -44,6 +44,9 @@ export class Navigation {
   private componentCount = 0
   constructor(private world: World, private state: GameState) {}
   get searches() { return this.search }
+  cachedRoute(start: Point, end: Point, approach: number) {
+    return this.cache.get([Math.floor(start.y) * MAP_SIZE + Math.floor(start.x), Math.floor(end.y) * MAP_SIZE + Math.floor(end.x), approach].join('/'))
+  }
   invalidate() {
     this.cache.clear()
     if (this.componentCount) this.components.fill(0)
@@ -111,9 +114,8 @@ export class Navigation {
       for (const [dx, dy] of neighbors) {
         const nx = x + dx, ny = y + dy
         if (isBlocked(world, state, nx, ny)) continue
-        const next = ny * MAP_SIZE + nx, tile = getTile(world, nx, ny)
-        const built = buildingAt(state, nx, ny)
-        const onRoad = tile === 'road' || tile === 'bridge' || built && state.content.buildings.some(def => def.id === built.kind && def.art === 'road')
+        const next = ny * MAP_SIZE + nx
+        const onRoad = roadType(world, state, nx, ny)
         const score = cost + (onRoad ? 1 : 2)
         if (visited[next] === run && costs[next] <= score) continue
         visited[next] = run
@@ -122,7 +124,7 @@ export class Navigation {
         frontier.push({ cell: next, cost: score, estimate: score + Math.max(0, distance(nx, ny) - radius) })
       }
     }
-    if (this.cache.size >= 80) this.cache.delete(this.cache.keys().next().value!)
+    if (this.cache.size >= (this.state.population > 100 ? 2200 : 80)) this.cache.delete(this.cache.keys().next().value!)
     this.cache.set(id, path)
     return path
   }

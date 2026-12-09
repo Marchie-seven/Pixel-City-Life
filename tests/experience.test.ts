@@ -25,6 +25,8 @@ describe('Simulation clock', () => {
   it('freezes NPCs, growth, population, economy and events and settles midnight once after resuming', () => {
     const state = createState()
     state.bag.food = 14
+    state.buildings[0].level = 2
+    state.buildings.find(building => building.uid === 'cooperative')!.level = 2
     state.minute = 1439
     state.clockCarry = MINUTE_MS - 12
     const valley = new Valley(state)
@@ -42,7 +44,8 @@ describe('Simulation clock', () => {
     valley.tick(1)
     expect(state.day).toBe(2)
     expect(state.ledger.map(row => row.day)).toEqual([1])
-    expect(state.population).toBe(5)
+    expect(state.population).toBeGreaterThan(before.population)
+    expect(Object.keys(valley.actors)).toHaveLength(state.population)
     expect(state.notices.some(note => note.kind === 'migration')).toBe(true)
     valley.setSpeed(0)
     const paused = structuredClone(state)
@@ -132,18 +135,22 @@ describe('Council and compatibility', () => {
   it('matches the council forecast to the actual settlement and reports actionable blockers', () => {
     const state = createState(), valley = new Valley(state)
     state.bag.food = 14
+    state.buildings[0].level = 2
+    state.buildings.find(building => building.uid === 'cooperative')!.level = 2
+    const initial = state.population
     const estimate = councilReport(state)
-    expect(estimate.arrivals).toBe(1)
-    expect(estimate.requirements).toHaveLength(4)
+    expect(estimate.arrivals).toBeGreaterThan(0)
+    expect(estimate.requirements).toEqual([{ key: 'population', current: initial, goal: 50 }])
+    expect(estimate.development.next?.met).toEqual({ population: false, science: false, policy: false, quest: false })
     expect(estimate.unlocks.map(def => def.id)).toEqual(['warehouse', 'workshop'])
     valley.nextDay()
-    expect(state.population).toBe(4 + estimate.arrivals)
+    expect(state.population).toBe(initial + estimate.arrivals)
     expect(state.satisfaction).toBe(estimate.satisfaction)
-    state.population = 8; state.bag.food = 0; state.satisfaction = 40
+    state.buildings[0].level = 1; state.bag.food = 0; state.satisfaction = 40
     const blocked = councilReport(state)
     expect(blocked.arrivals).toBe(0)
-    expect(blocked.blocks).toEqual(['housing', 'jobs', 'food', 'satisfaction'])
-    expect(blocked.advice.map(entry => entry.text.key)).toEqual(expect.arrayContaining(['advisor.housing', 'advisor.jobs', 'advisor.food', 'advisor.satisfaction']))
+    expect(blocked.blocks).toEqual(['housing', 'food', 'satisfaction'])
+    expect(blocked.advice.map(entry => entry.text.key)).toEqual(expect.arrayContaining(['advisor.housing', 'advisor.food', 'advisor.satisfaction']))
     expect(forecastTown(state).satisfaction).toBe(settle(state).satisfaction)
   })
 

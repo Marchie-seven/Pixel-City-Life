@@ -1,6 +1,7 @@
 import type { Content } from '../types/game'
 import { contentStrings } from '../data/content-strings'
 import { contentCategories, isLocale, msg, type Message } from '../types/localization'
+import { ROSTER_LIMIT } from '../game/systems/population'
 import { MAP_SIZE } from '../game/world'
 
 export const categories = contentCategories
@@ -33,7 +34,7 @@ export function validateContent(input: unknown): { data?: Content; issues: Messa
   for (const category of categories) {
     const entries = input[category]
     ids[category] = new Set()
-    if (!Array.isArray(entries) || entries.length > 240) { issues.push(msg('editor.array', { category: msg('editor.' + category) })); continue }
+    if (!Array.isArray(entries) || entries.length > (category === 'npcs' ? ROSTER_LIMIT : 240)) { issues.push(msg(category === 'npcs' ? 'phase.rosterLimit' : 'editor.array', { category: msg('editor.' + category), count: ROSTER_LIMIT })); continue }
     for (const [index, entry] of entries.entries()) {
       if (!object(entry) || !isId(entry.id) || ids[category].has(entry.id)) issues.push(msg('editor.entryId', { category: msg('editor.' + category), index }))
       else ids[category].add(entry.id)

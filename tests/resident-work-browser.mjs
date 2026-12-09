@@ -30,7 +30,7 @@ const planted = (data, cells) => cells.filter(cell => data?.state.plots[key(cell
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.3.4')
+  await expect(page.locator('.version')).toHaveText('v0.4.0')
   await button('Skip prologue').click()
   await pause()
   await expect.poll(async () => (await current()).state.speed).toBe(0)
@@ -126,6 +126,7 @@ try {
   await expect.poll(async () => (await current(true)).state.zones[0].bounds.reduce((sum, area) => sum + area.width * area.height, 0)).toBe(12)
   await close()
   await page.keyboard.press('Space')
+  await expect(page.locator('.clock-state')).toContainText('100×')
   await expect.poll(async () => planted(await current(true), setup.other), { timeout: 45000 }).toBe(4)
   await expect.poll(async () => {
     const save = await current(true)
@@ -134,12 +135,18 @@ try {
   await button('Town Hall').click()
   await button('Residents & jobs', dialog).click()
   await expect(dialog.locator('.farm-overview')).toContainText('/12 tiles')
-  await expect(dialog).toContainText('resows reachable agricultural districts')
+  await expect(dialog).toContainText('Sowing uses carried seeds first')
   await page.screenshot({ path: 'test-results/v032-farm-crew.png', animations: 'disabled' })
   assert.deepEqual((await current()).state.zones, normal.state.zones)
   assert.deepEqual((await current()).state.plots, normal.state.plots)
   console.log('PASS · all eight initial tiles cultivated, four added tiles cultivated, harvest and replanting continue, normal save stays isolated')
   assert.deepEqual(problems, [])
+} catch (error) {
+  const saved = await current(true).catch(() => undefined)
+  if (saved) console.error('Farm test checkpoint', { day: saved.state.day, minute: saved.state.minute, speed: saved.state.speed,
+    residents: Object.fromEntries(farmCrew.map(id => [id, saved.state.residents[id]?.activity])), zones: saved.state.zones })
+  await page.screenshot({ path: 'test-results/v040-resident-work-failure.png' }).catch(() => {})
+  throw error
 } finally {
   await browser.close()
 }

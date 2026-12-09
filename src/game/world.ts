@@ -122,6 +122,22 @@ export function buildingAt(state: GameState, x: number, y: number): Building | u
   }
   return index.cells.get(key(x, y))
 }
+export function roadType(world: World, state: GameState, x: number, y: number) {
+  const base = getTile(world, x, y)
+  if (base === 'bridge') return 'bridge'
+  const built = buildingAt(state, x, y)
+  if (built?.kind === 'stone-road') return 'paved'
+  if (base === 'road' || built && state.content.buildings.some(def => def.id === built.kind && def.art === 'road')) return 'dirt'
+}
+export const roadNeighbors = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const
+export function roadMask(world: World, state: GameState, x: number, y: number) {
+  return roadNeighbors.reduce((mask, [dx, dy], index) => mask | (roadType(world, state, x + dx, y + dy) ? 1 << index : 0), 0)
+}
+export function roadCorners(world: World, state: GameState, x: number, y: number, mask: number) {
+  const diagonals = [[-1, -1, 9], [1, -1, 3], [1, 1, 6], [-1, 1, 12]] as const
+  return diagonals.reduce((corners, [dx, dy, edges], index) =>
+    corners | ((mask & edges) === edges && roadType(world, state, x + dx, y + dy) ? 1 << index : 0), 0)
+}
 export function propAt(world: World, state: GameState, x: number, y: number) {
   const pos = key(x, y)
   const prop = world.props.get(pos)
@@ -139,8 +155,11 @@ export function isBlocked(world: World, state: GameState, x: number, y: number) 
   return !!prop && constructionObstacle(prop.kind)
 }
 export function canStand(world: World, state: GameState, x: number, y: number) {
-  const radius = .22
-  return [-radius, radius].every(dx => [-radius, radius].every(dy => !isBlocked(world, state, Math.floor(x + dx), Math.floor(y + dy))))
+  const left = Math.floor(x - .22), right = Math.floor(x + .22)
+  const top = Math.floor(y - .22), bottom = Math.floor(y + .22)
+  return !isBlocked(world, state, left, top)
+    && (right === left || !isBlocked(world, state, right, top))
+    && (bottom === top || !isBlocked(world, state, left, bottom) && (right === left || !isBlocked(world, state, right, bottom)))
 }
 export function safePosition(world: World, state: GameState, point: Point): Point {
   if (canStand(world, state, point.x, point.y)) return point

@@ -331,6 +331,8 @@ blockquote { margin: 0 0 12px; padding: 13px; background: #eeeee0; border-left: 
 .build-toolbar > span { display: inline-flex; gap: 6px; align-items: center; color: #6e7b68; font-size: 12px; }
 .commission-toggle { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .worksite-card { display: grid; gap: 8px; padding: 12px; border: 1px solid #b7b698; border-radius: 6px; margin: 12px 0; }
+.modal-scroll label.checkline { display: flex; align-items: center; gap: 7px; }
+.modal-scroll .checkline input[type=checkbox] { width: 15px; height: 15px; min-height: 0; flex: none; margin: 0; padding: 0; accent-color: #667f51; }
 .worksite-card progress { width: 100%; accent-color: #758b54; }
 .worksite-card p { margin: 0; }
 .worksite-card .button { justify-self: start; }

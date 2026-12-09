@@ -1,4 +1,7 @@
+import { breakthrough, populationLimit, STAGE_LIMITS } from './stageProgress'
 import { migrationCapacity } from './migration'
+import { addResidents, removeResidents, rosterSlots } from './population'
+import { rehouse } from './housing'
 import { prosperity } from './prosperity'
 import type { Building, BuildingDef, GameState, Outcome, Resources } from '../../types/game'
 import { label, msg } from '../../types/localization'
@@ -7,13 +10,7 @@ import { activePolicy, policyUpkeep } from './governance'
 import { allocateInventory, emptyProduction, industryDay, logFlow, type Flow } from './production'
 import { debugEnabled, debugRules, stock, unlimitedItem } from './debugRules'
 
-export const stages = [
-  { population: 1, buildings: 1, gold: 0, satisfaction: 0 },
-  { population: 6, buildings: 5, gold: 350, satisfaction: 58 },
-  { population: 13, buildings: 9, gold: 900, satisfaction: 67 },
-  { population: 25, buildings: 14, gold: 1300, satisfaction: 75 },
-  { population: 40, buildings: 20, gold: 1900, satisfaction: 82 },
-]
+export const stages = STAGE_LIMITS.map((cap, stage) => ({ population: stage === 0 ? 1 : STAGE_LIMITS[stage - 1], cap }))
 export function findBuilding(state: GameState, kind: string) { return state.content.buildings.find(def => def.id === kind) }
 export function byCount(resources: Resources) { return Object.values(resources).reduce((sum, n) => sum + n, 0) }
 export function updateBag(state: Pick<GameState, 'bag'> & Partial<Pick<GameState, 'production'>>, changes: Resources, flow: Flow = 'usage', source?: string, unitPrice = 0, ignoreWaiver = false) {
@@ -139,9 +136,7 @@ export function trade(state: GameState, id: string, quantity: number, direction:
   return { ok: true, text: msg(direction === 'buy' ? 'feedback.bought' : 'feedback.sold', { quantity, item: label('items', id, 'name') }) }
 }
 export function promotion(state: GameState) {
-  const stats = cityStats(state)
-  const next = stages[state.stage + 1]
-  if (next && state.population >= next.population && stats.operating >= next.buildings && state.gold >= next.gold && state.satisfaction >= next.satisfaction) {
+  if (breakthrough(state).next?.eligible) {
     state.stage++
     return state.stage
   }
@@ -185,14 +180,18 @@ export function forecastTown(state: GameState) {
   const satisfaction = Math.round(Math.max(0, Math.min(100, state.satisfaction + (target - state.satisfaction) * .24)))
   const housing = Math.max(0, stats.housing - state.population)
   const jobs = Math.max(0, stats.jobs - state.population)
-  const blocks: ('housing' | 'jobs' | 'food' | 'satisfaction')[] = []
+  const blocks: ('housing' | 'jobs' | 'food' | 'satisfaction' | 'roster' | 'populationCap')[] = []
   if (!housing) blocks.push('housing')
   if (!jobs) blocks.push('jobs')
   const prosperityScore = prosperity(state).score
   const capacityLimits = migrationCapacity(state.stage, state.population, availableFood, satisfaction, prosperityScore, debugEnabled(state, 'migration'))
   if (!fed || capacityLimits.foodCapacity < 1) blocks.push('food')
   if (satisfaction < MIGRATION_SATISFACTION) blocks.push('satisfaction')
-  const arrivals = blocks.length ? 0 : Math.min(housing, jobs, capacityLimits.migrationCap, capacityLimits.demand, capacityLimits.foodCapacity)
+  const slots = rosterSlots(state)
+  if (!slots) blocks.push('roster')
+  const roomUnderCap = Math.max(0, populationLimit(state) - state.population)
+  if (!roomUnderCap) blocks.push('populationCap')
+  const arrivals = blocks.length ? 0 : Math.min(housing, jobs, capacityLimits.migrationCap, capacityLimits.demand, capacityLimits.foodCapacity, slots, roomUnderCap)
   return { stats, foodRequired, availableFood, fed, income, paid, satisfaction, housing, jobs, arrivals, prosperityScore, ...capacityLimits, blocks, idle, inventory: inventory.bag, operations, ration: unlimitedItem(state, 'food') ? 0 : Math.min(foodRequired, availableFood) }
 }
 export function settle(state: GameState) {
@@ -214,7 +213,9 @@ export function settle(state: GameState) {
   money(state, -forecast.stats.upkeep)
   if (!forecast.paid) for (const building of state.buildings) if (!building.construction) building.condition = Math.max(35, building.condition - 4)
   state.satisfaction = forecast.satisfaction
-  state.population += forecast.arrivals || (state.satisfaction < 35 && state.population > 2 ? -1 : 0)
+  if (forecast.arrivals) forecast.arrivals = addResidents(state, forecast.arrivals)
+  else if (state.satisfaction < 35 && state.population > 2) removeResidents(state, 1)
+  rehouse(state)
   const stock = Object.fromEntries([...new Set(['wood', 'stone', 'food', 'brick', ...Object.keys(state.bag), ...Object.keys(state.dayStock)])].map(id => [id, state.bag[id] ?? 0]))
   state.ledger = state.ledger.filter(row => row.day !== state.day)
   state.ledger.push({ day: state.day, income: state.dayIncome, expenses: state.dayExpenses, gold: state.gold, resources: stock, quotes, production: state.production, changes: Object.fromEntries(Object.entries(stock).map(([id, count]) => [id, count - (state.dayStock[id] ?? 0)])) })

@@ -25,10 +25,11 @@ describe('Bilingual catalogs and legacy saves', () => {
 
   it('has matching message parameters and translates every authored game text field', () => {
     const source = contentStrings(defaultContent)
-    expect(Object.keys(chineseContent).sort()).toEqual([...source.keys()].sort())
-    expect(Object.values(chineseContent).every(Boolean)).toBe(true)
+    const translated = { ...chineseContent, ...defaultContent.translations?.['zh-CN'] }
+    expect(Object.keys(translated).sort()).toEqual([...source.keys()].sort())
+    expect(Object.values(translated).every(Boolean)).toBe(true)
     for (const [key, english] of source) {
-      expect(t('content.' + key, {}, { locale: 'zh-CN' }), key).toBe(chineseContent[key])
+      expect(t('content.' + key, {}, { locale: 'zh-CN' }), key).toBe(translated[key])
       expect(t('content.' + key, {}, { locale: 'en-US' }), key).toBe(english)
     }
     const params = (value: string) => [...value.matchAll(/[{]([A-Za-z]+)[}]/g)].map(match => match[1]).sort()
@@ -56,7 +57,7 @@ describe('Bilingual catalogs and legacy saves', () => {
     expect(text(blocked.text, state.content)).toContain('outside the map')
     expect(JSON.stringify(state)).toBe(before)
     expect(decodeSave(JSON.parse(JSON.stringify(encodeSave(state)))).state).toEqual(state)
-    expect(state.content.translations).toBeUndefined()
+    expect(state.content.translations).toEqual(defaultContent.translations)
   })
 
   it('supports explicit custom translations, keeps edited source text, and rejects dangling paths', () => {

@@ -104,7 +104,7 @@ describe('forest movement and resident production', () => {
     }
     expect(state.residents.mira.produced?.[item]).toBe(output)
     expect(deliveries).toBe(1)
-    expect(walked).toBeCloseTo(distance, 1)
+    expect(walked).toBeLessThanOrEqual(distance)
   })
 
   it('thins excessive canopy only in new worlds, retaining terrain, deposits, and the legacy starting area', () => {

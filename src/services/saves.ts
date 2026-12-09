@@ -16,7 +16,11 @@ import { legacyZones, validZones } from '../game/systems/zones'
 import { withMinerals } from '../data/minerals'
 import { regionalSave, validProduction } from './regional-saves'
 
-export const SAVE_VERSION = 7
+import { addResidents, ROSTER_LIMIT } from '../game/systems/population'
+import { withPhaseTwo } from '../data/phaseTwo'
+import { rehouse } from '../game/systems/housing'
+
+export const SAVE_VERSION = 9
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
 export interface SavedGame { version: number; state: GameState; savedAt: number; test?: true }
@@ -36,7 +40,7 @@ const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && val
 export function decodeSave(input: unknown): SavedGame {
   invariant(object(input), 'document')
   const version = input.version
-  invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
+  invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
   invariant(input.test === undefined || input.test === true, msg('dev.saveIsolation'))
@@ -48,7 +52,9 @@ export function decodeSave(input: unknown): SavedGame {
   const validated = validateContent(state.content)
   invariant(validated.data, validated.issues[0] ?? 'content')
   const previousContent = state.research === undefined ? withLivingContent(validated.data) : validated.data
-  const content = version < 4 ? withRegionalContent(previousContent) : version < 5 ? withMinerals(previousContent) : previousContent
+  const legacyContent = version < 4 ? withRegionalContent(previousContent) : version < 5 ? withMinerals(previousContent) : previousContent
+  const content = version < 9 ? withPhaseTwo(legacyContent) : legacyContent
+  const npcIds = new Set(content.npcs.map(npc => npc.id))
   const itemIds = new Set(content.items.map(item => item.id))
   const cropIds = new Set(content.crops.map(crop => crop.id))
   const buildingDefs = new Map(content.buildings.map(building => [building.id, building]))
@@ -64,6 +70,8 @@ export function decodeSave(input: unknown): SavedGame {
     invariant(object(building) && position(building) && typeof building.uid === 'string' && !buildingIds.has(building.uid) && typeof building.kind === 'string' && whole(building.level, 1, 3) && whole(building.condition, 0, 100) && (building.original === undefined || typeof building.original === 'boolean'), 'building')
     const def = buildingDefs.get(building.kind)
     invariant(def && (building.orientation === undefined || whole(building.orientation, 0, 3)), 'footprint')
+    invariant((building.name === undefined || typeof building.name === 'string' && building.name.trim().length > 0 && building.name.length <= 42)
+      && (building.workZone === undefined || whole(building.workZone, 1)) && (building.recipe === undefined || building.recipe === 'tools' && building.kind === 'workshop'), 'building')
     const project = building.construction
     invariant(project === undefined || object(project) && def.art !== 'road' && building.condition === 0 && building.level === 1 && !building.original
       && whole(project.required, 100, 100_000_000) && project.required % 4 === 0 && whole(project.progress, 0, project.required - 1)
@@ -115,13 +123,14 @@ export function decodeSave(input: unknown): SavedGame {
   const marketStock = state.marketStock ?? {}
   invariant(resourceMap(marketStock) && Object.entries(marketStock as object).every(([id, count]) => itemIds.has(id) && whole(count, 0, 100)), 'marketStock')
   const residents = state.residents ?? {}
-  invariant(object(residents) && Object.entries(residents).every(([id, person]) => content.npcs.some(npc => npc.id === id)
+  invariant(object(residents) && Object.entries(residents).every(([id, person]) => npcIds.has(id)
     && position(person, true) && ['up', 'down', 'left', 'right'].includes(String(person.direction))
     && (person.profession === null || professions.some(role => role === person.profession))
-    && (person.workplace === null || (state.buildings as { uid: string }[]).some(b => b.uid === person.workplace))
+    && (person.workplace === null || typeof person.workplace === 'string' && buildingIds.has(person.workplace))
     && activities.some(activity => activity === person.activity) && finite(person.hunger, 0, 100)
     && finite(person.fatigue, 0, 100) && finite(person.satisfaction, 0, 100) && resourceMap(person.cargo)
     && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop) && (person.training === undefined || whole(person.training, 0, 3)) && (person.produced === undefined || resourceMap(person.produced))
+    && (person.manualJob === undefined || typeof person.manualJob === 'boolean') && (person.workExperience === undefined || whole(person.workExperience, 0, 100000))
     && (person.labor === undefined || object(person.labor) && typeof person.labor.target === 'string' && person.labor.target.length <= 220
       && whole(person.labor.points, 0, 1_000_000) && whole(person.labor.stretch, 0, 1440)
       && (person.labor.restUntil === undefined || whole(person.labor.restUntil, 0, 2e9)))), 'residents')
@@ -145,7 +154,18 @@ export function decodeSave(input: unknown): SavedGame {
   const zoneSerial = version < 5 ? biggestZone + 1 : state.zoneSerial
   const zoneOverlay = version < 5 ? true : state.zoneOverlay
   invariant(whole(zoneSerial, biggestZone + 1) && typeof zoneOverlay === 'boolean', msg('district.invalidSave'))
-  return { version: SAVE_VERSION, ...(input.test ? { test: true as const } : {}), state: { ...state, ...experience, ...regional, zones, zoneSerial, zoneOverlay, content, residents, marketStock, research, rank, region, worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool } as unknown as GameState, savedAt: input.savedAt }
+  const homes = state.homes ?? {}
+  const autoManage = state.autoManage ?? false
+  invariant(typeof autoManage === 'boolean', 'statistics')
+  const residentSerial = state.residentSerial ?? 1
+  invariant(object(homes) && Object.keys(homes).length <= ROSTER_LIMIT && Object.values(homes).every(uid => typeof uid === 'string') && whole(residentSerial, 1), msg('housing.invalid'))
+  const restored = { ...state, ...experience, ...regional, zones, zoneSerial, zoneOverlay, content: { ...content }, residents, marketStock, research, rank, region,
+    worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool, homes, residentSerial, autoManage } as unknown as GameState
+  if (version < 9) for (const resident of Object.values(restored.residents)) if (resident.profession && resident.manualJob === undefined) resident.manualJob = true
+  if (version < 8) addResidents(restored, Math.max(0, restored.population - restored.content.npcs.length))
+  restored.population = restored.content.npcs.length
+  rehouse(restored)
+  return { version: SAVE_VERSION, ...(input.test ? { test: true as const } : {}), state: restored, savedAt: input.savedAt }
 }
 
 export function encodeSave(state: GameState, test = false): SavedGame {

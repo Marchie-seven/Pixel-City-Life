@@ -164,15 +164,16 @@ describe('Specialty Districts', () => {
     state.satisfaction = 97
     state.gold = 40000
     state.stage = 4
+    const initial = state.population
     const forecast = forecastTown(state)
     expect(forecast.arrivals).toBeGreaterThan(2)
     state.stage = 0
     expect(forecastTown(state).arrivals).toBeLessThan(forecast.arrivals)
     state.stage = 4
-    state.bag.food = 2
+    state.bag.food = 4
     expect(forecastTown(state).arrivals).toBe(2)
     state.bag.food = 100
     expect(settle(state).arrivals).toBe(forecast.arrivals)
-    expect(state.population).toBe(4 + forecast.arrivals)
+    expect(state.population).toBe(initial + forecast.arrivals)
   })
 })

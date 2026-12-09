@@ -9,7 +9,8 @@ import { cropHarvest } from './farming'
 import { logFlow } from './production'
 import { clearingQuote, removeVegetation } from './landClearing'
 import type { Resident } from './residents'
-import { zoned, type Zone } from './zones'
+import { type Zone } from './zones'
+import { inWorkDistrict } from './worksites'
 
 type Task = 'harvest' | 'water' | 'firstPlant' | 'till' | 'replant'
 export type FarmIssue = 'seeds' | 'season' | 'unreachable' | 'storage' | 'growing' | 'weather' | 'noFields' | 'idle'
@@ -75,6 +76,7 @@ export class FarmWork {
   target(id: string, actor: Point) {
     const { state, nav } = this
     const { seed, inSeason } = this.crops(state.residents[id])
+    const site = state.buildings.find(b => b.uid === state.residents[id]?.workplace)
     const crops = new Map(state.content.crops.map(crop => [crop.id, crop]))
     const cropAt = (where: string) => crops.get(state.plots[where]?.crop ?? '')
     const current = this.targets.get(id)
@@ -82,7 +84,7 @@ export class FarmWork {
       const { point } = current
       const where = key(point.x, point.y)
       const task = this.task(where, seed, cropAt(where))
-      if (task === current.task && zoned(state, point.x, point.y, 'agriculture') && this.usable(point, where) && nav.canReach(actor, point)) return point
+      if (task === current.task && inWorkDistrict(state, site, 'agriculture', point) && this.usable(point, where) && nav.canReach(actor, point)) return point
     }
     this.release(id)
     let best: { point: Point; task: Task } | undefined
@@ -90,7 +92,7 @@ export class FarmWork {
     let valid = false, blocked = false, needsSeed = false, growing = false, snowed = false
     for (const field of this.fields()) {
       const where = key(field.x, field.y)
-      if (!this.usable(field, where)) continue
+      if (!inWorkDistrict(state, site, 'agriculture', field) || !this.usable(field, where)) continue
       valid = true
       if (this.reservations.has(where)) continue
       const crop = cropAt(where)
@@ -121,7 +123,8 @@ export class FarmWork {
     this.release(id)
     const { state } = this
     const where = key(point.x, point.y)
-    if (!zoned(state, point.x, point.y, 'agriculture') || !this.usable(point, where)) return
+    const site = state.buildings.find(b => b.uid === person.workplace)
+    if (!inWorkDistrict(state, site, 'agriculture', point) || !this.usable(point, where)) return
     const plot = state.plots[where]
     const crop = state.content.crops.find(c => c.id === plot?.crop)
     const { seed } = this.crops(person)

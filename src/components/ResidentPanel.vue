@@ -4,11 +4,22 @@ import { contentT, gameClock, n, t } from '../i18n'
 import type { Outcome } from '../types/game'
 import type { Valley } from '../game/engine'
 import { WORK_RULES, WORK_SHIFT } from '../game/systems/workRules'
+import { rawWorksite } from '../game/systems/worksites'
 import { jobSites, professions, vacancies, type Profession } from '../game/systems/residents'
 const props = defineProps<{ valley: Valley; tick: number; initialSite?: string }>()
-const emit = defineEmits<{ action: [result: Outcome]; locate: [] }>()
+const emit = defineEmits<{ action: [result: Outcome]; locate: []; worksite: [id: string] }>()
 const state = computed(() => { void props.tick; return props.valley.state })
 const selection = ref<string[]>([])
+const query = ref(''), page = ref(1), pageSize = 30
+const allResidents = computed(() => { void props.tick; return props.valley.state.content.npcs })
+const roster = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return term ? allResidents.value.filter(person => contentT(state.value.content, 'npcs', person.id, 'name').toLowerCase().includes(term)) : allResidents.value
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(roster.value.length / pageSize)))
+const pageResidents = computed(() => roster.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+watch(query, () => { page.value = 1 })
+watch(pageCount, max => { page.value = Math.min(max, page.value) })
 const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
 const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
 const farmOverview = computed(() => { void props.tick; return props.valley.residents.farms.overview() })
@@ -25,14 +36,15 @@ const workIssueKey = computed(() => {
     const blocker = props.valley.transport.productionBlocker(workplace.value)
     return blocker ? 'workStatus.' + blocker : undefined
   }
-  if (person.activity === 'waiting-input') return 'workStatus.materials'
+  if (person.activity === 'waiting-input') return workplace.value && rawWorksite(workplace.value.kind) ? 'phase.bufferFull' : 'workStatus.materials'
   if (person.activity !== 'waiting') return
-  if (person.profession === 'logger' || person.profession === 'miner') return 'workStatus.resources'
+  if (person.profession === 'logger' || person.profession === 'miner') return 'phase.' + (props.valley.residents.gatheringIssues.get(selected.value) ?? 'unavailable')
   if (person.profession === 'hauler') return 'workStatus.noCargo'
   return 'farmWork.issue.idle'
 })
 const assignmentTarget = computed(() => { void props.tick; return props.valley.actors[selected.value]?.path.at(-1) })
-const home = computed(() => props.valley.residents.home(selected.value))
+const home = computed(() => { void props.tick; return props.valley.residents.home(selected.value) })
+const residence = computed(() => { void props.tick; return state.value.buildings.find(building => building.uid === state.value.homes[selected.value]) })
 const role = ref<Profession | ''>('')
 const siteId = ref('')
 const sites = computed(() => { void props.tick; return role.value ? jobSites(state.value, role.value) : [] })
@@ -54,9 +66,10 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
       <p v-if="farmOverview.issue">{{ t('farmWork.issue.' + farmOverview.issue) }}</p>
       <p v-else-if="farmOverview.open && farmOverview.workers">{{ t('farmWork.expandCrew') }}</p>
     </div>
+    <div v-if="state.population > pageSize" class="button-row"><input v-model="query" :aria-label="t('phase.searchResidents')" :placeholder="t('phase.searchResidents')" /><button class="button" :disabled="page <= 1" @click="page--">{{ t('phase.prev') }}</button><span>{{ t('phase.page', { page, total: pageCount }) }}</span><button class="button" :disabled="page >= pageCount" @click="page++">{{ t('phase.next') }}</button></div>
     <div class="resident-grid">
       <div class="resident-list">
-        <div v-for="person of state.content.npcs" :key="person.id" class="resident-choice">
+        <div v-for="person of pageResidents" :key="person.id" class="resident-choice">
         <input v-model="selection" type="checkbox" :aria-label="t('alpha.selectResident', { name: contentT(state.content, 'npcs', person.id, 'name') })" :value="person.id" />
         <button class="button" :class="{ primary: selected === person.id }" @click="selected = person.id">
           <i :style="{ background: person.color }" /><span>{{ contentT(state.content, 'npcs', person.id, 'name') }}</span>
@@ -68,7 +81,7 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <h3>{{ contentT(state.content, 'npcs', npc.id, 'name') }}</h3>
         <small>{{ contentT(state.content, 'npcs', npc.id, 'job') }} · {{ t('living.activity.' + resident.activity) }}</small>
         <p>{{ contentT(state.content, 'npcs', npc.id, 'bio') }}</p>
-        <p v-if="resident.profession && workplace">{{ t('dev.assignedWork', { role: t('living.role.' + resident.profession), place: contentT(state.content, 'buildings', workplace.kind, 'name') }) }}</p>
+        <p v-if="resident.profession && workplace">{{ t('dev.assignedWork', { role: t('living.role.' + resident.profession), place: workplace.name || contentT(state.content, 'buildings', workplace.kind, 'name') }) }}</p>
         <p v-if="taskProgress">{{ t('worksite.task', { percent: taskProgress }) }}</p>
         <p v-if="currentAction">{{ t('dev.currentAction', { action: t('tool.' + currentAction) }) }}</p>
         <div class="resident-needs">
@@ -76,10 +89,12 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
             {{ t('living.' + metric) }} <meter :value="resident[metric]" min="0" max="100" /> {{ n(Math.round(resident[metric])) }}%
           </label>
         </div>
+        <p class="resident-housing"><strong>{{ t('housing.residence') }}</strong> · {{ residence ? contentT(state.content, 'buildings', residence.kind, 'name') : t('housing.unhousedStatus') }} <span v-if="residence">· {{ t('housing.housedStatus') }}</span></p>
         <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} <span v-if="home"> · {{ t('living.homeAddress', { x: Math.floor(home.x), y: Math.floor(home.y) }) }}</span> · {{ t('living.shift', { start: gameClock(WORK_SHIFT.start), end: gameClock(WORK_SHIFT.end) }) }}</p>
         <p v-if="workIssueKey" class="work-issue">{{ t(workIssueKey) }}</p>
         <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
+        <label class="checkline"><input type="checkbox" :checked="resident.manualJob" @change="resident.manualJob = !resident.manualJob; emit('action', { ok: true, text: '' })" /> {{ t('phase.manual') }}</label>
         <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">
           <option value="">{{ t('living.unassignedRole') }}</option>
           <option v-for="profession of professions" :key="profession" :value="profession">{{ t('living.role.' + profession) }}</option>
@@ -87,9 +102,10 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <label v-if="role">{{ t('living.workplace') }}<select v-model="siteId">
           <option value="">{{ t(sites.length ? 'living.chooseSite' : 'living.noSites') }}</option>
           <option v-for="site of sites" :key="site.uid" :value="site.uid" :disabled="!vacancies(state, site, npc.id, role) || (site.condition <= 0 && !site.construction)">
-            {{ contentT(state.content, 'buildings', site.kind, 'name') }} ({{ site.x }}, {{ site.y }}) · {{ t('living.slots', { count: vacancies(state, site, npc.id, role) }) }} <template v-if="site.construction"> · {{ t('worksite.site') }}</template>
+            {{ site.name || contentT(state.content, 'buildings', site.kind, 'name') }} ({{ site.x }}, {{ site.y }}) · {{ t('living.slots', { count: vacancies(state, site, npc.id, role) }) }} <template v-if="site.construction"> · {{ t('worksite.site') }}</template>
           </option>
         </select></label>
+        <button v-if="siteId" class="button" @click="emit('worksite', siteId)">{{ t('phase.viewWorksite') }}</button>
         <p v-if="role">{{ t(role === 'builder' && sites.some(site => site.uid === siteId && site.construction) ? 'worksite.builder' : 'living.work.' + role) }}</p>
         <p>{{ t('alpha.training', { level: resident.training ?? 0 }) }} · {{ t('alpha.selected', { count: selection.length || 1 }) }}</p>
         <p v-if="resident.produced">{{ t('alpha.totalOutput') }} · <span v-for="(amount, id) of resident.produced" :key="id">{{ n(amount) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>

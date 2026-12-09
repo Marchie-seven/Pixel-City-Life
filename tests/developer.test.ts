@@ -88,7 +88,7 @@ describe('developer resources and permissions', () => {
   it('adds assignable residents, advances settlement once, and rebases dates and coordinates safely', () => {
     const { tool, state, valley, rules } = testWorld()
     expect(tool.stat('population', 10, true).ok).toBe(true)
-    expect(state.population).toBe(14)
+    expect(state.population).toBe(20)
     expect(Object.keys(valley.actors)).toHaveLength(20)
     expect(valley.residents.assign('pcl-test-resident-1', 'farmer', 'cooperative').ok).toBe(true)
     expect(tool.advance(3).ok).toBe(true)

@@ -6,7 +6,8 @@ import { climateWaters, DAYS_PER_SEASON, SEASONS, SEASON_LENGTH } from './calend
 import { debugEnabled, debugRules, resetDebugRules, type DebugSwitch } from './debugRules'
 import { announceReadyQuests, claim, refreshDailyQuest, triggerEvent } from './narrative'
 import { grantTechnology, technologies, technology, type Technology } from './research'
-import { changeTestRoster, MAX_TEST_POPULATION } from './testResidents'
+import { addResidents, MAX_TEST_POPULATION, removeResidents, rosterSlots } from './population'
+import { rehouse } from './housing'
 
 export const result = (ok: boolean, key: string): Outcome => ({ ok, text: msg('dev.' + key) })
 const done = () => result(true, 'updated')
@@ -27,9 +28,11 @@ function setStat(valley: Valley, field: TestStat, value: number, add: boolean): 
   else if (field === 'science') state.research.points = next
   else if (field === 'governance') state.governance.points = next
   else if (field === 'population') {
-    const changed = changeTestRoster(state, next - old)
-    state.population = next
-    if (changed) valley.reloadResidents()
+    if (next > old && next - old > rosterSlots(state)) return invalid()
+    if (next > old) addResidents(state, next - old, true)
+    else if (next < old) removeResidents(state, old - next, true)
+    rehouse(state)
+    valley.residents.syncRoster()
   } else state[field] = next
   announceReadyQuests(state)
   return done()
@@ -213,7 +216,13 @@ export class DeveloperTools {
       return result(true, 'teleported')
     })
   }
-  event(id: string) { return this.run(() => triggerEvent(this.state, id)) }
+  event(id: string) {
+    return this.run(() => {
+      const outcome = triggerEvent(this.state, id)
+      if (outcome.ok) this.valley.residents.syncRoster()
+      return outcome
+    })
+  }
   chapter(id: string) { return this.run(() => currentChapter(this.state, id)) }
   quest(id: string) {
     return this.run(() => {
@@ -223,6 +232,7 @@ export class DeveloperTools {
       this.state.quests[id] ??= { status: 'active', start: {}, day: this.state.day }
       const outcome = claim(this.state, id, quest.giver, true)
       if (!outcome.ok && !prior) delete this.state.quests[id]
+      if (outcome.ok) this.valley.residents.syncRoster()
       return outcome
     })
   }

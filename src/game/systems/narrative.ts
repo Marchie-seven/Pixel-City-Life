@@ -4,6 +4,9 @@ import { label, msg, type DisplayText } from '../../types/localization'
 import { hash, noise } from '../world'
 import { climateWaters, seasonOf } from './calendar'
 import { cityStats, money, updateBag } from './economy'
+import { addResidents, removeResidents } from './population'
+import { populationLimit } from './stageProgress'
+import { rehouse } from './housing'
 import { addGovernance } from './governance'
 import { recordNotice } from './notices'
 import { debugEnabled, debugRules, stock } from './debugRules'
@@ -48,7 +51,11 @@ export function applyEffects(state: GameState, effects: Effect[], duration = 2) 
     if (effect.energy && (effect.energy > 0 || !debugEnabled(state, 'energy'))) state.player.energy = Math.max(0, Math.min(100, state.player.energy + effect.energy))
     if (effect.friendship) for (const [id, amount] of Object.entries(effect.friendship)) state.friendships[id] = Math.max(0, Math.min(100, (state.friendships[id] ?? 0) + amount))
     if (effect.satisfaction) state.satisfaction = Math.max(0, Math.min(100, state.satisfaction + effect.satisfaction))
-    if (effect.population) state.population = Math.max(state.population > cityStats(state).housing ? state.population : 1, Math.min(cityStats(state).housing, state.population + effect.population))
+    if (effect.population) {
+      if (effect.population > 0) addResidents(state, Math.min(effect.population, Math.max(0, Math.min(cityStats(state).housing, populationLimit(state)) - state.population)))
+      else removeResidents(state, Math.min(-effect.population, Math.max(0, state.population - 1)))
+      rehouse(state)
+    }
     if (effect.flag && !state.flags.includes(effect.flag)) state.flags.push(effect.flag)
     if (effect.weather) { state.weather = effect.weather; climateWaters(state) }
     if (effect.water) for (const plot of Object.values(state.plots)) plot.watered = true

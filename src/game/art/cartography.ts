@@ -39,9 +39,13 @@ export function drawStructures(g: CanvasRenderingContext2D, state: GameState, sx
     const x = (building.x - sx) * SCALE, y = (building.y - sy) * SCALE
     const { width, height } = footprint(definition, building.orientation)
     const w = width * SCALE, h = height * SCALE
-    g.fillStyle = definition.art === 'road' ? '#d4b783' : '#3b4638'
-    g.fillRect(x, y, w, h)
-    if (definition.art === 'road') continue
+    if (definition.art === 'road') {
+      const paved = building.kind === 'stone-road'
+      g.fillStyle = paved ? '#aaa796' : minimapColors.road; g.fillRect(x, y, w, h)
+      g.fillStyle = paved ? '#7d8278' : '#baa270'; g.fillRect(x, y + h - 1, w, 1)
+      continue
+    }
+    g.fillStyle = '#3b4638'; g.fillRect(x, y, w, h)
     g.fillStyle = building.construction ? '#e2c079' : mapInk.buildings; g.fillRect(x + 1, y, w - 1, Math.max(2, h - 2))
     g.fillStyle = '#8e574c'; g.fillRect(x + 1, y, w - 1, 2)
   }

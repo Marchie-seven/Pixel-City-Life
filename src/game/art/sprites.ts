@@ -122,7 +122,8 @@ const slate: Roof = ['#465667', '#596f86', '#70869a', '#879bae']
 const gold: Roof = ['#6f563e', '#997747', '#b99556', '#ceaa6b']
 
 export function buildingSprite(art: BuildingArt, width: number, height: number, level = 1, kind = '', orientation = 0) {
-  const floors = art === 'cottage' || art === 'apartment' ? (level - 1) * 12 : 0
+  const industry = art === 'workshop' || art === 'warehouse'
+  const floors = (level - 1) * (art === 'cottage' || art === 'apartment' ? 12 : industry ? 7 : 0)
   const w = Math.max(18, width * 16 + 10), h = Math.max(19, height * 16 + 15 + floors)
   const node = canvas(w, h)
   const g = node.getContext('2d')!
@@ -295,6 +296,24 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     poly(g, level === 2 ? '#e2b476' : '#c98b8b', [[right - 5, bodyTop - 10], [right + 2, bodyTop - 8], [right - 5, bodyTop - 5]])
   }
   if (art === 'workshop') rect(g, light, left + 4, ground - 5, 4, 3)
+  if (industry && level > 1) {
+    if (kind === 'ore-quarry') {
+      for (let i = 0; i < level; i++) { rect(g, '#695f54', left + i * 6, ground - 12, 4, 13); rect(g, '#a2a79a', left + i * 6, ground - 13, 5, 3) }
+      rect(g, '#463c35', left, ground - 2, right - left, 2)
+      if (level === 3) rect(g, '#e3ad6b', right - 11, bodyTop - 11, 10, 3)
+    } else if (kind === 'timber-yard' || kind === 'sawmill') {
+      for (let i = 0; i < level + 1; i++) { rect(g, '#705137', left, ground - 2 - i * 3, 15, 3); rect(g, '#c19457', left + 11, ground - 2 - i * 3, 3, 2) }
+      if (level === 3) { rect(g, '#5d5141', right - 9, bodyTop - 6, 3, 18); rect(g, '#c7a974', right - 15, bodyTop - 6, 13, 3) }
+    } else if (art === 'warehouse') {
+      rect(g, '#6b5b4a', left, ground - 13, 13, 13)
+      for (let y = ground - 11; y < ground; y += 3) rect(g, '#b09570', left + 2, y, 9, 1)
+      if (level === 3) { rect(g, '#8a7054', right - 12, ground - 10, 12, 11); rect(g, '#d1ba85', right - 10, ground - 12, 8, 3) }
+    } else {
+      roof(g, left - 2, left + (level === 3 ? 21 : 14), bodyTop - 3, bodyTop + 7, slate)
+      rect(g, '#59564d', left + 2, bodyTop + 7, level === 3 ? 16 : 10, ground - bodyTop - 8)
+      if (level === 3) { window(g, left + 5, bodyTop + 9, 8, 7); rect(g, '#dc9652', right - 7, 6, 5, 10) }
+    }
+  }
   if (kind === 'sawmill') {
     for (let n = 0; n < 4; n++) { rect(g, '#846341', right - 18, ground - 7 + n * 2, 15, 2); rect(g, '#d0ad71', right - 17, ground - 7 + n * 2, 12, 1) }
   } else if (kind === 'forge') {

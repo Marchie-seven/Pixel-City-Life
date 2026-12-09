@@ -1,5 +1,6 @@
 import type { Direction } from '../../types/game'
 import { canvas, oval, rect } from './pixels'
+import { hash } from '../world'
 
 type Look = [skin: string, hair: string, highlight: string, trousers: string, headwear: 'hat' | 'bun' | 'braid' | 'short' | 'hood', accent: string]
 const neighbours: Record<string, Look> = {
@@ -16,10 +17,24 @@ const neighbours: Record<string, Look> = {
 }
 const farmer: Look = ['#e8b68e', '#66483d', '#a0694a', '#425b60', 'hat', '#c68a64']
 
+const newcomerLooks: Look[] = [
+  ['#e8b599', '#734532', '#bc7e56', '#435863', 'braid', '#f2ca87'],
+  ['#bd8863', '#433d37', '#89724c', '#586857', 'hat', '#d88d66'],
+  ['#8e5d49', '#313032', '#805b50', '#504460', 'short', '#d4b38b'],
+  ['#f0c6a2', '#8b6346', '#c1a46a', '#4a585e', 'hood', '#aea6d0'],
+  ['#d39b78', '#634550', '#a76b58', '#436356', 'bun', '#edba7d'],
+  ['#ae7457', '#483c3d', '#8a6860', '#514d75', 'braid', '#8dbbb2'],
+  ['#ecc1a2', '#986750', '#d2a274', '#5b5261', 'short', '#c0c982'],
+  ['#9f7056', '#514638', '#947b58', '#4b6367', 'hood', '#dcb081'],
+]
+const actorVariant = (id: string) => id.startsWith('pcl-') ? hash(id) % newcomerLooks.length : undefined
+export function actorArtKey(id: string) { return actorVariant(id) ?? id }
+
 export function actorSprite(direction: Direction, frame: number, shirt: string, player = false, id = '') {
   const node = canvas(22, 29)
   const g = node.getContext('2d')!
-  const [skin, hair, highlight, trousers, headwear, accent] = player ? farmer : neighbours[id] ?? neighbours.mira
+  const variant = actorVariant(id)
+  const [skin, hair, highlight, trousers, headwear, accent] = player ? farmer : variant === undefined ? neighbours[id] ?? neighbours.mira : newcomerLooks[variant]
   const outline = '#403d38', boots = '#57473c'
   const stepping = frame === 1 || frame === 3
   const bob = stepping ? 1 : 0
