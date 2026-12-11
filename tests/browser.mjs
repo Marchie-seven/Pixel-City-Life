@@ -84,8 +84,8 @@ try {
   await page.goto(base)
   await button('跳过开场').click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
-  await expect(page.locator('.version')).toHaveText('v0.4.0')
-  await expect(page.getByText('v0.4.0 · 人口、住房与村民自治', { exact: true })).toBeVisible()
+  await expect(page.locator('.version')).toHaveText('v0.4.2')
+  await expect(page.getByText('v0.4.2 · 职业与个人收入', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '毛地黄河谷' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '在河谷扎根' })).toBeVisible()
   await expect(page.locator('.world-canvas canvas')).toBeVisible()
@@ -307,6 +307,11 @@ try {
   await toast('Sold 1 × Turnip')
   await close()
   await expect(page.locator('.quest-preview')).toContainText('Ready to turn in')
+  if (!(await page.locator('.interaction-hint').filter({ hasText: 'Nora Reed' }).isVisible())) {
+    await page.keyboard.down('a')
+    try { await expect(page.locator('.interaction-hint')).toContainText('Nora Reed') }
+    finally { await page.keyboard.up('a') }
+  }
   await page.keyboard.press('e')
   await button('Turn in and claim reward', modal()).click()
   await toast('Completed: Counter Service')
@@ -351,7 +356,7 @@ try {
   const download = page.waitForEvent('download')
   await button('Export current', modal()).click()
   const archive = JSON.parse(await readFile(await (await download).path(), 'utf8'))
-  assert.equal(archive.version, 9)
+  assert.equal(archive.version, 11)
   assert.equal(archive.state.content.buildings.find(b => b.id === 'cottage').description, cottage.description)
   assert.equal(archive.state.content.translations['zh-CN']['buildings.cottage.description'], customDescription)
   assert.equal(archive.state.locale, undefined)
@@ -466,7 +471,7 @@ try {
     await expect(legacy.locator('.tutorial-strip')).toHaveCount(0)
     await button('Saves', legacy).click()
     await button('Save current', legacy.getByRole('dialog')).click()
-    await expect.poll(async () => (await saved(legacy, 2)).version).toBe(9)
+    await expect.poll(async () => (await saved(legacy, 2)).version).toBe(11)
     const migrated = (await saved(legacy, 2)).state
     assert.equal(migrated.population, Math.max(original.state.population, original.state.content.npcs.length))
     assert.equal(Object.keys(migrated.residents).length, migrated.population)

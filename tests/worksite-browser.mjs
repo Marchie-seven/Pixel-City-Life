@@ -30,7 +30,7 @@ async function save(close = true) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.4.0')
+  await expect(page.locator('.version')).toHaveText('v0.4.2')
   await button('Skip prologue').click()
   await button('Pause time').click()
   await expect.poll(async () => (await archive())?.state.speed).toBe(0)
@@ -71,7 +71,7 @@ try {
   await page.locator('.slot-row').nth(1).click()
   await dialog.locator('input[type=file]').setInputFiles({ name: 'v6-worksite-seed.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(setup.old)) })
   await expect(dialog).toHaveCount(0)
-  await expect.poll(async () => (await archive())?.version).toBe(9)
+  await expect.poll(async () => (await archive())?.version).toBe(11)
   const box = await page.locator('.world-canvas canvas').boundingBox()
   const zoom = Math.min(2.35, Math.max(1.25, box.width / 430))
   const { player, gold } = setup.old.state
@@ -130,7 +130,7 @@ try {
   await expect(dialog.locator('progress')).toHaveAttribute('value', String(progress))
   await page.screenshot({ path: 'test-results/v033-worksite-restored.png' })
   assert.deepEqual(errors, [])
-  console.log('PASS · v6 import, commissioned site, missing materials, batch assignment, 4× progress, pause and v9 refresh')
+  console.log('PASS · v6 import, commissioned site, missing materials, batch assignment, 4× progress, pause and v11 refresh')
 } catch (error) {
   await page.screenshot({ path: 'test-results/v033-worksite-failure.png' })
   throw error

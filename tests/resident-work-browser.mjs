@@ -30,7 +30,7 @@ const planted = (data, cells) => cells.filter(cell => data?.state.plots[key(cell
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.4.0')
+  await expect(page.locator('.version')).toHaveText('v0.4.2')
   await button('Skip prologue').click()
   await pause()
   await expect.poll(async () => (await current()).state.speed).toBe(0)

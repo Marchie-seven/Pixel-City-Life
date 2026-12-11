@@ -80,7 +80,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
       await expect(panel).toHaveCount(0)
       await stop()
       const start = (await save()).state
-      assert.equal(start.worldVersion, 4)
+      assert.equal(start.worldVersion, 6)
       dx = Math.floor(start.player.x) - 63
       dy = Math.floor(start.player.y) - 63
     }

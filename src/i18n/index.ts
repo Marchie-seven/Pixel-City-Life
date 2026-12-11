@@ -15,6 +15,8 @@ import { update031 } from './update031'
 import { update032 } from './update032'
 import { update033 } from './update033'
 import { update034 } from './update034'
+import { update042Jobs } from './update042Jobs'
+import { update041 } from './update041'
 import { update042 } from './update042'
 import { update040 } from './update040'
 
@@ -28,7 +30,7 @@ function preferredLocale(): Locale {
   return defaultLocale
 }
 
-const rows = (ui + messages + update012 + living020 + update021 + update030 + update031 + update032 + update033 + update034 + update040 + update042).trim().split('\n').filter(Boolean).map(line => line.split('|'))
+const rows = (ui + messages + update012 + living020 + update021 + update030 + update031 + update032 + update033 + update034 + update040 + update042 + update041 + update042Jobs).trim().split('\n').filter(Boolean).map(line => line.split('|'))
 export const catalogs = Object.fromEntries(locales.map((locale, index) => [
   locale, Object.fromEntries(rows.map(([key, ...values]) => [key, values[index]])),
 ])) as Record<Locale, Record<string, string>>

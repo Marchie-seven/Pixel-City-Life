@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import type { Building, GameState, Outcome } from '../types/game'
 import { msg } from '../types/localization'
 import { zoneName } from '../game/art/districtMap'
-import { districtType, workRadius } from '../game/systems/worksites'
+import { districtType, occupationDistrict, workRadius } from '../game/systems/worksites'
+import { jobSites, professions } from '../game/systems/residents'
 import { t } from '../i18n'
 const props = defineProps<{ state: GameState; building: Building; tick: number }>()
 const emit = defineEmits<{ change: [outcome: Outcome]; map: [] }>()
@@ -11,7 +12,12 @@ const name = ref(props.building.name ?? '')
 const district = ref(props.building.workZone ?? '')
 const recipe = ref(props.building.recipe ?? '')
 const kind = computed(() => districtType(props.state, props.building))
-const zones = computed(() => { void props.tick; return props.state.zones.filter(zone => !kind.value || zone.kind === kind.value) })
+const zones = computed(() => {
+  void props.tick
+  const matching = new Set(professions.filter(role => jobSites(props.state, role).includes(props.building)).map(occupationDistrict).filter(Boolean))
+  if (kind.value) matching.add(kind.value)
+  return props.state.zones.filter(zone => !matching.size || matching.has(zone.kind))
+})
 function save() {
   const label = name.value.trim()
   if (label) props.building.name = label

@@ -6,8 +6,8 @@ import { MAP_SIZE, generateWorld, getTile, hash, key, noise, type PropKind, type
 
 export const worldTypes = ['valley', 'forest', 'highland', 'archipelago', 'plains', 'random'] as const
 export type WorldType = typeof worldTypes[number]
-export type WorldVersion = 1 | 2 | 3 | 4
-export const GENERATOR_VERSION = 4
+export type WorldVersion = 1 | 2 | 3 | 4 | 5 | 6
+export const GENERATOR_VERSION = 6
 export const DEFAULT_SEED = 'foxglove-1978'
 const profiles = {
   valley: { lakes: 3, size: 10, woods: .51, rocks: .013, river: 3 },
@@ -37,9 +37,9 @@ export function worldFor(seedText: string, version: WorldVersion, type: WorldTyp
   if (version === 1 || version >= 3 && seedText === DEFAULT_SEED && type === 'valley') {
     const world = generateWorld(seedText)
     const village = { x: 49, y: 50, width: 39, height: 26 }
-    if (version === 4) thinCanopy(world, village)
-    if (version >= 3) placeDeposits(world, village, false)
-    world.districts = surveyDistricts(world)
+    if (version >= 4) thinCanopy(world, village)
+    if (version >= 3) placeDeposits(world, village, false, version >= 6 ? 'clustered' : version >= 5 ? 'compact' : 'classic')
+    world.districts = surveyDistricts(world, version >= 6)
     return world
   }
   const seed = hash(seedText), shift = villagePoint(seedText, version, { x: 0, y: 0 })
@@ -99,9 +99,9 @@ export function worldFor(seedText: string, version: WorldVersion, type: WorldTyp
     for (let y = Math.min(far, branch); y <= Math.max(far, branch); y++) road(edge, y)
   }
   const village = { x: 50 + shift.x, y: 57 + shift.y, width: 22, height: 15 }
-  if (version === 4) thinCanopy(world, village)
-  if (version >= 3) placeDeposits(world, village, actual === 'highland')
-  world.districts = surveyDistricts(world)
+  if (version >= 4) thinCanopy(world, village)
+  if (version >= 3) placeDeposits(world, village, actual === 'highland', version >= 6 ? 'clustered' : version >= 5 ? 'compact' : 'classic')
+  world.districts = surveyDistricts(world, version >= 6)
   return world
 }
 

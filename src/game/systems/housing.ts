@@ -1,7 +1,7 @@
 import type { Building, GameState } from '../../types/game'
 
 export function homeCapacity(state: GameState, building: Building) {
-  if (building.construction) return 0
+  if (building.construction && !building.construction.upgradeTo) return 0
   return (state.content.buildings.find(def => def.id === building.kind)?.housing ?? 0) * building.level
 }
 
@@ -19,7 +19,14 @@ export function rehouse(state: GameState) {
   }))
   const homes: Record<string, string> = {}
   const waiting: string[] = []
+  const residents = new Set(state.content.npcs.map(npc => npc.id))
+  for (const building of state.buildings) {
+    if (!building.owner || !residents.has(building.owner) || homes[building.owner] || !spaces.get(building.uid)) continue
+    homes[building.owner] = building.uid
+    spaces.set(building.uid, spaces.get(building.uid)! - 1)
+  }
   for (const npc of state.content.npcs) {
+    if (homes[npc.id]) continue
     const home = state.homes[npc.id]
     const space = spaces.get(home) ?? 0
     if (space <= 0) { waiting.push(npc.id); continue }

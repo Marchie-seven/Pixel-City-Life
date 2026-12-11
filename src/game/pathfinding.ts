@@ -36,6 +36,7 @@ class Frontier {
 
 export class Navigation {
   private cache = new Map<string, Point[]>()
+  private traversal = new Uint8Array(MAP_SIZE ** 2)
   private costs = new Uint16Array(MAP_SIZE ** 2)
   private parents = new Int16Array(MAP_SIZE ** 2)
   private visited = new Uint32Array(MAP_SIZE ** 2)
@@ -43,12 +44,16 @@ export class Navigation {
   private components = new Int32Array(MAP_SIZE ** 2)
   private componentCount = 0
   constructor(private world: World, private state: GameState) {}
+  roadVersion = 0
+  topology = 0
   get searches() { return this.search }
   cachedRoute(start: Point, end: Point, approach: number) {
     return this.cache.get([Math.floor(start.y) * MAP_SIZE + Math.floor(start.x), Math.floor(end.y) * MAP_SIZE + Math.floor(end.x), approach].join('/'))
   }
   invalidate() {
+    this.topology++
     this.cache.clear()
+    this.traversal.fill(0)
     if (this.componentCount) this.components.fill(0)
     this.componentCount = 0
   }
@@ -83,6 +88,12 @@ export class Navigation {
     }
     return component
   }
+  private travel(x: number, y: number) {
+    if (!inBounds(x, y)) return 3
+    if (this.state.population < 50) return isBlocked(this.world, this.state, x, y) ? 3 : roadType(this.world, this.state, x, y) ? 1 : 2
+    const cell = y * MAP_SIZE + x
+    return this.traversal[cell] ||= isBlocked(this.world, this.state, x, y) ? 3 : roadType(this.world, this.state, x, y) ? 1 : 2
+  }
   route(start: Point, end: Point, approach = 0): Point[] {
     const sx = Math.floor(start.x), sy = Math.floor(start.y), ex = Math.floor(end.x), ey = Math.floor(end.y)
     if (!inBounds(sx, sy) || !inBounds(ex, ey)) return []
@@ -113,10 +124,10 @@ export class Navigation {
       }
       for (const [dx, dy] of neighbors) {
         const nx = x + dx, ny = y + dy
-        if (isBlocked(world, state, nx, ny)) continue
+        const travel = this.travel(nx, ny)
+        if (travel === 3) continue
         const next = ny * MAP_SIZE + nx
-        const onRoad = roadType(world, state, nx, ny)
-        const score = cost + (onRoad ? 1 : 2)
+        const score = cost + travel
         if (visited[next] === run && costs[next] <= score) continue
         visited[next] = run
         costs[next] = score
@@ -124,7 +135,7 @@ export class Navigation {
         frontier.push({ cell: next, cost: score, estimate: score + Math.max(0, distance(nx, ny) - radius) })
       }
     }
-    if (this.cache.size >= (this.state.population > 100 ? 2200 : 80)) this.cache.delete(this.cache.keys().next().value!)
+    if (this.cache.size >= (this.state.population >= 50 ? 2600 : 120)) this.cache.delete(this.cache.keys().next().value!)
     this.cache.set(id, path)
     return path
   }

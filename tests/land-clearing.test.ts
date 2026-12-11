@@ -125,7 +125,7 @@ describe('construction and land clearing', () => {
     const previous = { ...encodeSave(state), version: 5 }
     const reloaded = decodeSave(previous)
     expect(reloaded.state).toEqual(state)
-    expect(reloaded.version).toBe(9)
+    expect(reloaded.version).toBe(11)
     expect(valley.useTool('hoe', { x: 64, y: 64 }).ok).toBe(true)
     expect(state.player.energy).toBe(97)
     expect(state.bag.wood).toBe(previous.state.bag.wood + TIMBER_PER_TREE)

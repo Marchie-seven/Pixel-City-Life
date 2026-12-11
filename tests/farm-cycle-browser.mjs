@@ -34,7 +34,7 @@ async function residents() {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.4.0')
+  await expect(page.locator('.version')).toHaveText('v0.4.2')
   await button('Skip prologue').click()
   await button('Pause time').click()
   await expect.poll(async () => (await record(1))?.state.speed).toBe(0)

@@ -11,11 +11,12 @@ const props = defineProps<{ state: GameState; tick: number; initial: 'quests' | 
 const emit = defineEmits<{ result: [value: Outcome]; change: []; track: [id: string | null]; locate: [id: string] }>()
 const tab = ref(props.initial)
 const filter = ref<'active' | 'available' | 'complete'>('active')
+const category = ref<'all' | QuestDef['type']>('all')
 const empty = { active: 'quest.emptyActive', available: 'quest.emptyAvailable', complete: 'quest.emptyComplete' }
 const entries = computed(() => {
   void props.tick
-  return props.state.content.quests.filter(quest => filter.value === 'available'
-    ? available(props.state, quest) : props.state.quests[quest.id]?.status === filter.value)
+  return props.state.content.quests.filter(quest => (category.value === 'all' || quest.type === category.value)
+    && (filter.value === 'available' ? available(props.state, quest) : props.state.quests[quest.id]?.status === filter.value))
 })
 const events = computed(() => {
   void props.tick
@@ -45,13 +46,14 @@ function chronicle(entry: GameState['eventLog'][number]) {
   <div class="button-row panel-tabs"><button class="button" :class="{ primary: tab === 'quests' }" @click="tab = 'quests'"><ClipboardList :size="16" /> {{ t('quest.list') }}</button><button class="button" :class="{ primary: tab === 'events' }" @click="tab = 'events'"><Sparkles :size="16" /> {{ t('hud.news') }}</button></div>
   <div v-if="tab === 'quests'" ref="focused">
     <div class="segmented"><button v-for="value in (['active', 'available', 'complete'] as const)" :key="value" :class="{ selected: filter === value }" @click="filter = value">{{ t('quest.' + value) }}</button></div>
+    <label class="quest-filter">{{ t('v041.questFilter') }}<select v-model="category"><option value="all">{{ t('v041.allQuests') }}</option><option v-for="type in (['main', 'side', 'daily'] as const)" :key="type" :value="type">{{ t('quest.' + type) }}</option></select></label>
     <section v-for="quest in entries" :key="quest.id" class="quest-entry" :class="{ focused: focus === quest.id, tracked: state.trackedQuest === quest.id }">
       <div class="subheading">
         <h3 v-if="filter === 'active'"><button class="quest-title" :aria-pressed="state.trackedQuest === quest.id" @click="emit('track', quest.id)">
           <Compass :size="16" /> {{ contentT(state.content, 'quests', quest.id, 'name') }}
         </button></h3>
         <h3 v-else>{{ contentT(state.content, 'quests', quest.id, 'name') }}</h3>
-        <span class="soft-tag">{{ quest.type === 'daily' && dailyQuest(state)?.id === quest.id ? t('quest.today', { type: t('quest.daily') }) : t('quest.' + quest.type) }}</span>
+        <span class="soft-tag quest-category" :data-type="quest.type">{{ quest.type === 'daily' && dailyQuest(state)?.id === quest.id ? t('quest.today', { type: t('quest.daily') }) : t('quest.' + quest.type) }}</span>
       </div>
       <p>{{ contentT(state.content, 'quests', quest.id, 'description') }}</p>
       <QuestDetails :state="state" :quest="quest" />

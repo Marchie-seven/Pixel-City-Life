@@ -8,6 +8,7 @@ import { activePolicy } from './governance'
 import { byCount, findBuilding, storage, updateBag } from './economy'
 import { industryDay, logFlow } from './production'
 import { stock, unlimitedItem } from './debugRules'
+import { creditLabor } from './residentEconomy'
 import type { Resident } from './residents'
 
 const neighbors = [[1, 0], [-1, 0], [0, -1], [0, 1]]
@@ -194,7 +195,10 @@ export class Transport {
         continue
       }
       const products = recipe.output
-      for (const person of staff) person.workExperience = Math.min(100000, (person.workExperience ?? 0) + 120)
+      for (const person of staff) if (person.labor?.managedMinutes) {
+        creditLabor(person, person.labor.managedMinutes)
+        person.labor.managedMinutes = 0
+      }
       for (const [id, amount] of Object.entries(recipe.input)) {
         bin[id] -= amount
         if (!unlimitedItem(state, id)) logFlow(state, id, -amount, 'production', building.uid)

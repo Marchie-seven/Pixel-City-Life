@@ -1,8 +1,8 @@
 import { defaultContent, DEFAULT_NAME } from '../data/content'
 import { label, msg, type DisplayText } from '../types/localization'
-import type { Content, Direction, GameState, Interaction, Outcome, Point, Speed, Tool } from '../types/game'
+import type { Building, Content, Direction, GameState, Interaction, Outcome, Point, Speed, Tool } from '../types/game'
 import { climateWaters, forecast } from './systems/calendar'
-import { buildCharge, buildCostCheck, byCount, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade } from './systems/economy'
+import { buildCharge, buildCostCheck, byCount, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade, upgradeQuote } from './systems/economy'
 import { farmAction, grow, irrigateWells } from './systems/farming'
 import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } from './systems/narrative'
 import { advanceClock, setClockSpeed } from './systems/clock'
@@ -13,7 +13,7 @@ import { roadType, START, buildingAt, canStand, constructionObstacle, getTile, i
 import { DEFAULT_SEED, villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
 import { Navigation } from './pathfinding'
 import { legacyZones, zoned } from './systems/zones'
-import { constructionBlocked, createConstruction } from './systems/construction'
+import { constructionBlocked, createConstruction, unspentMaterials } from './systems/construction'
 import { clearLand, clearingMessage, clearingQuote, landCells } from './systems/landClearing'
 import { entrance, footprint, type Orientation } from './footprint'
 import { ResidentLife } from './systems/residents'
@@ -24,6 +24,7 @@ import { Transport, initialLogistics } from './systems/transport'
 import { emptyProduction, industryDay } from './systems/production'
 import { addGovernance } from './systems/governance'
 import { prosperity } from './systems/prosperity'
+import { privatePayment } from './systems/residentEconomy'
 import { autonomousDay } from './systems/automation'
 import { rehouse } from './systems/housing'
 
@@ -74,10 +75,12 @@ export class Valley {
   route: Point[] = []
   destination?: { point: Point; approach: number }
   private navigationKey = ''
+  private roadKey = ''
   residents: ResidentLife
   readonly timings = { logicMs: 0, gameMinutes: 0, updates: 0 }
   get actors() { return this.residents.actors }
   revision = 0
+  resourceRevision = 0
   moving = false
   action?: { tool: Tool; target: Point }
 
@@ -98,6 +101,9 @@ export class Valley {
       rehouse(this.state)
       this.navigationKey = topology
       this.navigation.invalidate()
+      const roads = this.state.buildings.filter(b => findBuilding(this.state, b.kind)?.art === 'road')
+        .map(b => b.kind + ':' + b.x + ':' + b.y + ':' + Number(!!b.construction)).join('/')
+      if (roads !== this.roadKey) { this.roadKey = roads; this.navigation.roadVersion++ }
       if (this.destination) this.guide(this.destination.point, this.destination.approach)
     }
     this.residents.syncRoster()
@@ -209,8 +215,8 @@ export class Valley {
     if (!debugEnabled(state, 'ignoreLocks') && (def.office !== undefined && state.rank < def.office || def.prosperity !== undefined && prosperity(state, this.transport).score < def.prosperity)) return result(false, msg('alpha.buildCivic', { score: def.prosperity ?? 0, office: def.office ?? 1 }))
     if (!debugEnabled(state, 'ignoreLocks') && state.stage < def.stage) return result(false, msg('feedback.blueprintLocked'))
     if (!debugEnabled(state, 'ignoreLocks') && def.technology && !hasTechnology(state, def.technology)) return result(false, msg('living.buildResearch', { technology: msg('living.tech.' + def.technology) }))
-    const staged = commissioned && def.art !== 'road' && !debugEnabled(state, 'instantBuild')
-    const blocksTravel = staged || !def.walkable
+    const staged = commissioned && !debugEnabled(state, 'instantBuild')
+    const blocksTravel = !def.walkable
     const { width, height } = footprint(def, orientation)
     for (let py = y; py < y + height; py++) for (let px = x; px < x + width; px++) {
       const where = { x: px, y: py }
@@ -218,9 +224,9 @@ export class Valley {
       const tile = getTile(this.world, px, py)
       if (tile === 'water') return result(false, msg('district.water', where))
       const occupied = buildingAt(state, px, py)
-      const pave = kind === 'stone-road' && tile !== 'bridge' && (occupied?.kind === 'road' || tile === 'road' && !occupied)
+      const pave = kind === 'stone-road' && tile !== 'bridge' && (occupied?.kind === 'road' && !occupied.construction || tile === 'road' && !occupied)
       if (!pave && (tile === 'road' || tile === 'bridge')) return result(false, msg('district.existingRoad', where))
-      if (!pave && !['grass', 'forest', 'soil'].includes(tile)) return result(false, msg('district.ground', where))
+      if (!pave && !['grass', 'forest', 'soil'].includes(tile) && !(def.art === 'road' && tile === 'sand')) return result(false, msg('district.ground', where))
       if (occupied && !pave) return result(false, msg('district.building', where))
       if (state.plots[key(px, py)]) return result(false, msg('district.field', where))
       const prop = propAt(this.world, state, px, py)
@@ -230,23 +236,26 @@ export class Valley {
     }
     return terrainOnly ? result(true, '') : buildCostCheck(state, def.price, staged ? {} : def.materials)
   }
-  build(kind: string, x: number, y: number, orientation: Orientation = 0, commissioned = false) {
+  build(kind: string, x: number, y: number, orientation: Orientation = 0, commissioned = false, owner?: string) {
     const state = this.state
     const def = findBuilding(state, kind)
     if (!def) return result(false, msg('feedback.unknownBlueprint'))
-    const staged = commissioned && def.art !== 'road' && !debugEnabled(state, 'instantBuild')
-    const check = this.placement(kind, x, y, false, orientation, commissioned)
+    const staged = !!owner || commissioned && !debugEnabled(state, 'instantBuild')
+    const check = this.placement(kind, x, y, !!owner, orientation, commissioned)
     if (!check.ok) return check
     const { width, height } = footprint(def, orientation)
     const clearing = clearingQuote(this.world, this.state, landCells(x, y, width, height))
     const waived = debugEnabled(state, 'freeBuild')
     const paid = waived || debugEnabled(state, 'gold') ? 0 : def.price
-    if (staged) money(state, -paid)
+    if (owner) {
+      if (!def.housing || state.buildings.some(b => b.owner === owner) || !privatePayment(state, owner, def.price, def.materials)) return result(false, msg('v041.privateFunds'))
+    } else if (staged) money(state, -paid)
     else buildCharge(state, def)
     const previousRoad = kind === 'stone-road' && buildingAt(this.state, x, y)
     if (previousRoad && previousRoad.kind === 'road') this.state.buildings = this.state.buildings.filter(b => b !== previousRoad)
-    this.state.buildings.push({ uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: staged ? 0 : 100, ...(orientation ? { orientation } : {}),
-      ...(staged ? { construction: createConstruction(def, waived, paid) } : {}) })
+    const overRoad = previousRoad && previousRoad.kind === 'road'
+    this.state.buildings.push({ ...(owner ? { owner } : {}), uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: staged ? 0 : 100, ...(orientation ? { orientation } : {}),
+      ...(staged ? { construction: { ...createConstruction(def, waived && !owner, owner ? def.price : paid), ...(owner ? { prepaid: true as const } : {}), ...(overRoad ? { overRoad: true as const } : {}) } } : {}) })
     const recovery = clearLand(this.state, clearing)
     if (!staged) count(state, 'build', 1, kind)
     const stage = this.refresh()
@@ -254,6 +263,15 @@ export class Valley {
     const building = label('buildings', def.id, 'name')
     const confirmation = staged ? msg('worksite.placed', { building }) : stage === undefined ? msg('feedback.built', { building }) : msg('feedback.builtPromoted', { building, stage: msg('stage.' + stage) })
     return result(true, clearingMessage(confirmation, recovery))
+  }
+  commissionHomeUpgrade(building: Building, owner: string) {
+    const def = findBuilding(this.state, building.kind)
+    if (!def?.housing || building.owner !== owner || building.construction || building.level >= 3) return false
+    const quote = upgradeQuote(def, building.level)
+    if (!privatePayment(this.state, owner, quote.price, quote.materials)) return false
+    building.construction = { ...createConstruction({ ...def, materials: quote.materials }, false, quote.price), prepaid: true, upgradeTo: building.level + 1 }
+    this.refresh()
+    return true
   }
   manage(uid: string, action: 'upgrade' | 'remove' | 'repair', defer = false) {
     const state = this.state
@@ -277,7 +295,13 @@ export class Valley {
       if (building.original) return result(false, msg('feedback.protected'))
       this.transport.refund(uid)
       state.buildings.splice(index, 1)
-      money(state, Math.floor((building.construction?.paid ?? def.price) * .22))
+      if (building.construction?.overRoad) state.buildings.push({ uid: 'build-' + state.serial++, kind: 'road', level: 1, condition: 100, x: building.x, y: building.y })
+      const refund = Math.floor((building.construction?.paid ?? def.price) * .22)
+      if (building.owner) {
+        const account = state.residents[building.owner]?.account
+        if (account) account.savings = Math.min(1e9, account.savings + refund)
+        if (building.construction?.prepaid) updateBag(state, unspentMaterials(building.construction), 'transfer')
+      } else money(state, refund)
       const salvage = building.construction ? {} : Object.fromEntries(Object.entries(def.materials).map(([id, n]) => [id, Math.floor(n / 3)]))
       if (byCount(state.bag) + byCount(salvage) <= storage(state)) updateBag(state, salvage)
       outcome = result(true, msg('feedback.removed', { building: label('buildings', def.id, 'name') }))
@@ -287,6 +311,7 @@ export class Valley {
   }
   useTool(tool: Tool, point: Point) {
     const outcome = farmAction(this.world, this.state, tool, point)
+    if (outcome.ok && (tool === 'hand' || tool === 'hoe' || tool === 'pick')) this.resourceRevision++
     if (outcome.ok) { this.action = { tool, target: point }; this.refresh() }
     return outcome
   }
@@ -348,7 +373,7 @@ export class Valley {
     const candidates: { target: Interaction; distance: number }[] = []
     // The HUD is sampled between frames. Give its still-visible target a brief interaction margin.
     const margin = (type: Interaction['type'], id: string) => displayed?.type === type && displayed.id === id ? .8 : 0
-    for (const npc of this.state.content.npcs) {
+    for (const npc of this.residents.nearby(focus.x - 3, focus.y - 3, focus.x + 3, focus.y + 3)) {
       const actor = this.actors[npc.id]
       if (!actor) continue
       const distance = Math.hypot(focus.x - actor.x, focus.y - actor.y)

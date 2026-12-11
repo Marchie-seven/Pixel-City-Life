@@ -7,6 +7,7 @@ export const WORK_RULES = {
   farmer: { minutes: 23, stretch: 270, cargo: 24 },
   logger: { minutes: 45, stretch: 270, cargo: 24 },
   miner: { minutes: 50, stretch: 270, cargo: 24 },
+  'road-worker': { minutes: 30, stretch: 280, cargo: 24 },
   builder: { minutes: 35, stretch: 280, cargo: 24 },
   hauler: { minutes: 10, stretch: 270, cargo: 48 },
   merchant: { minutes: 120, stretch: 280, cargo: 24 },

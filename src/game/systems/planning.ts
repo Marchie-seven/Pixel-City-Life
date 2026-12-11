@@ -6,6 +6,7 @@ import { clearLand, clearingMessage, clearingQuote, timberRecovery } from './lan
 import { seasonOf } from './calendar'
 import { debugEnabled, stock } from './debugRules'
 import { buildCostCheck, findBuilding, money, removeResources, updateBag, upgradeQuote } from './economy'
+import { createConstruction } from './construction'
 import { count } from './narrative'
 
 export type PlanMode = 'road' | 'till' | 'plant'
@@ -50,11 +51,12 @@ export function rectangle(from: Point, to: Point, limit = PLAN_LIMIT) {
 function add(target: Resources, source: Resources, multiplier = 1) {
   for (const [item, quantity] of Object.entries(source)) target[item] = (target[item] ?? 0) + quantity * multiplier
 }
-export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], kind = 'road') {
+export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], kind = 'road', commissioned = false) {
   const { state, world } = valley
   const cells = [...new Map(selection.map(point => [key(point.x, point.y), point])).values()]
   const materials: Resources = {}
   const def = mode === 'road' ? findBuilding(state, kind) : undefined
+  const staged = !!def && commissioned && !debugEnabled(state, 'instantBuild')
   const crop = mode === 'plant' ? state.content.crops.find(entry => entry.id === state.selectedCrop) : undefined
   const invalid: Point[] = []
   const skipped = new Set<string>()
@@ -92,28 +94,36 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
   else if (!effective.length) outcome = { ok: false, text: msg(mode === 'road' ? 'district.roadAlready' : 'clearing.noSoil') }
   else if (mode === 'plant' && (!crop || !crop.seasons.includes(seasonOf(state.day)))) outcome = planResult(false, 'planSeason')
   else if (state.player.energy < energy) outcome = { ok: false, text: msg('clearing.stamina', { energy }) }
-  else if (mode === 'road') outcome = buildCostCheck(state, cost, materials)
+  else if (mode === 'road') outcome = buildCostCheck(state, cost, staged ? {} : materials)
   else if (Object.entries(materials).some(([id, amount]) => stock(state, id) < amount)) outcome = { ok: false, text: msg('feedback.moreSeeds') }
-  const recovery = timberRecovery(state, clearing.wood, materials)
-  return { effective, invalid, cost, materials, energy, outcome, crop, clearing, recovery }
+  const recovery = timberRecovery(state, clearing.wood, staged ? {} : materials)
+  return { staged, effective, invalid, cost, materials, energy, outcome, crop, clearing, recovery }
 }
-export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind = 'road') {
-  const quote = quotePlan(valley, mode, points, kind)
+export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind = 'road', commissioned = false) {
+  const quote = quotePlan(valley, mode, points, kind, commissioned)
   if (!quote.outcome.ok) return quote.outcome
   const state = valley.state
   money(state, -quote.cost)
-  removeResources(state, quote.materials)
+  if (!quote.staged) removeResources(state, quote.materials)
   state.player.energy -= quote.energy
   const recovery = clearLand(state, quote.clearing)
+  const oldRoads = new Set<string>()
   if (mode === 'road' && kind === 'stone-road') {
     const paving = new Set(quote.effective.map(p => key(p.x, p.y)))
-    state.buildings = state.buildings.filter(b => b.kind !== 'road' || !paving.has(key(b.x, b.y)))
+    state.buildings = state.buildings.filter(b => {
+      const coordinate = key(b.x, b.y)
+      if (b.kind !== 'road' || !paving.has(coordinate)) return true
+      oldRoads.add(coordinate)
+      return false
+    })
   }
   for (const p of quote.effective) {
     const id = key(p.x, p.y)
     if (mode === 'road') {
-      state.buildings.push({ ...p, uid: 'build-' + state.serial++, kind, level: 1, condition: 100 })
-      count(state, 'build', 1, kind)
+      const def = findBuilding(state, kind)!
+      const construction = quote.staged ? { ...createConstruction(def, debugEnabled(state, 'freeBuild'), debugEnabled(state, 'gold') || debugEnabled(state, 'freeBuild') ? 0 : def.price), ...(oldRoads.has(id) ? { overRoad: true as const } : {}) } : undefined
+      state.buildings.push({ ...p, uid: 'build-' + state.serial++, kind, level: 1, condition: construction ? 0 : 100, ...(construction ? { construction } : {}) })
+      if (!construction) count(state, 'build', 1, kind)
     } else if (mode === 'till') {
       state.plots[id] = { ...p, growth: 0, watered: state.weather === 'Rain', planted: state.day }
       count(state, 'till')

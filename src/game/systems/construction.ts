@@ -11,9 +11,13 @@ export interface Construction {
   required: number
   materials: Resources
   paid: number
+  prepaid?: true
+  upgradeTo?: number
+  overRoad?: true
 }
 
 export function constructionMinutes(def: BuildingDef) {
+  if (def.art === 'road') return 30
   if (def.id === 'cottage') return 540
   if (def.art === 'cottage') return Math.max(960, def.width * def.height * 180)
   if (def.art === 'apartment') return Math.max(2200, def.width * def.height * 220)
@@ -34,6 +38,7 @@ function due(project: Construction, progress: number) {
   }))
 }
 export function constructionMissing(state: GameState, project: Construction) {
+  if (project.prepaid) return {}
   return Object.fromEntries(Object.entries(due(project, project.progress + 1)).filter(([id, amount]) => stock(state, id) < amount))
 }
 
@@ -46,16 +51,20 @@ export function advanceConstruction(state: GameState, building: Building, points
     const until = Math.min(project.required, (Math.floor(project.progress * 4 / project.required) + 1) * project.required / 4)
     const next = Math.min(until, project.progress + remaining)
     const materials = due(project, next)
-    if (Object.entries(materials).some(([id, amount]) => stock(state, id) < amount)) return 'materials'
-    removeResources(state, materials, building.uid)
+    if (!project.prepaid) {
+      if (Object.entries(materials).some(([id, amount]) => stock(state, id) < amount)) return 'materials'
+      removeResources(state, materials, building.uid)
+    }
     remaining -= next - project.progress
     project.progress = next
   }
   if (project.progress < project.required) return 'work'
   delete building.construction
   building.condition = 100
-  count(state, 'build', 1, building.kind)
+  if (project.upgradeTo) building.level = project.upgradeTo
+  count(state, project.upgradeTo ? 'upgrade' : 'build', 1, building.kind)
   recordNotice(state, 'construction', { subject: building.kind })
   return 'complete'
 }
+export function unspentMaterials(project: Construction) { return due(project, project.required) }
 export const constructionBlocked = () => ({ ok: false, text: msg('worksite.unfinished') })

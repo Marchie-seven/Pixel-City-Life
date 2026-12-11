@@ -85,8 +85,10 @@ export function removeResidents(state: GameState, amount: number, test = false) 
   const effects = [...content.quests.flatMap(quest => quest.reward), ...content.stories.flatMap(story => story.choices.flatMap(choice => choice.effects ?? [])),
     ...content.events.flatMap(event => [...(event.start ?? []), ...event.choices.flatMap(choice => choice.effects ?? [])])]
   for (const effect of effects) for (const id of Object.keys(effect.friendship ?? {})) referenced.add(id)
+  const owners = new Set(state.buildings.map(b => b.owner).filter(Boolean))
   const gone = new Set(content.npcs.filter(({ id }) => !referenced.has(id) &&
-    (test ? isNewcomer(id) : id.startsWith(newPrefix) && !state.residents[id]?.profession && !Object.keys(state.residents[id]?.cargo ?? {}).length))
+    (test ? isNewcomer(id) : id.startsWith(newPrefix) && !state.residents[id]?.profession && !Object.keys(state.residents[id]?.cargo ?? {}).length)
+    && !owners.has(id))
     .slice(-amount).map(({ id }) => id))
   if (!gone.size) return 0
   content.npcs = content.npcs.filter(npc => !gone.has(npc.id))

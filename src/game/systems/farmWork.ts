@@ -22,8 +22,11 @@ export class FarmWork {
   private readonly issues = new Map<string, FarmIssue>()
   private readonly tutorialBeds = new Set<string>()
   private zoneSource?: Zone[]
-  private cells: Point[] = []
+  private cells: (Point & { key: string })[] = []
+  private districts = new Map<number, typeof this.cells>()
+  private readonly cropsById = new Map<string, CropDef>()
   constructor(private state: GameState, private world: World, private nav: Navigation) {
+    for (const crop of state.content.crops) this.cropsById.set(crop.id, crop)
     for (let y = 65; y <= 68; y++) for (let x = 58; x <= 62; x++) {
       const p = villagePoint(state.seed, state.worldVersion, { x, y })
       this.tutorialBeds.add(key(p.x, p.y))
@@ -32,9 +35,16 @@ export class FarmWork {
   private fields() {
     if (this.zoneSource === this.state.zones) return this.cells
     this.zoneSource = this.state.zones
-    const cells = new Map<string, Point>()
-    for (const zone of this.state.zones) if (zone.kind === 'agriculture') for (const area of zone.bounds) {
-      for (let y = area.y; y < area.y + area.height; y++) for (let x = area.x; x < area.x + area.width; x++) cells.set(key(x, y), { x, y })
+    const cells = new Map<string, (typeof this.cells)[number]>()
+    this.districts.clear()
+    for (const zone of this.state.zones) if (zone.kind === 'agriculture') {
+      const fields = new Map<string, (typeof this.cells)[number]>()
+      for (const area of zone.bounds) for (let y = area.y; y < area.y + area.height; y++) for (let x = area.x; x < area.x + area.width; x++) {
+        const where = key(x, y), cell = { x, y, key: where }
+        fields.set(where, cell)
+        cells.set(where, cell)
+      }
+      this.districts.set(zone.id, [...fields.values()])
     }
     this.cells = [...cells.values()]
     return this.cells
@@ -73,12 +83,11 @@ export class FarmWork {
     this.reservations.delete(key(point.x, point.y))
     this.targets.delete(id)
   }
-  target(id: string, actor: Point) {
+  target(id: string, actor: Point, site = this.state.buildings.find(b => b.uid === this.state.residents[id]?.workplace)) {
     const { state, nav } = this
     const { seed, inSeason } = this.crops(state.residents[id])
-    const site = state.buildings.find(b => b.uid === state.residents[id]?.workplace)
-    const crops = new Map(state.content.crops.map(crop => [crop.id, crop]))
-    const cropAt = (where: string) => crops.get(state.plots[where]?.crop ?? '')
+    const fields = this.fields()
+    const cropAt = (where: string) => this.cropsById.get(state.plots[where]?.crop ?? '')
     const current = this.targets.get(id)
     if (current) {
       const { point } = current
@@ -90,9 +99,9 @@ export class FarmWork {
     let best: { point: Point; task: Task } | undefined
     let bestPriority = Infinity, bestDate = Infinity, bestDistance = Infinity
     let valid = false, blocked = false, needsSeed = false, growing = false, snowed = false
-    for (const field of this.fields()) {
-      const where = key(field.x, field.y)
-      if (!inWorkDistrict(state, site, 'agriculture', field) || !this.usable(field, where)) continue
+    for (const field of site?.workZone === undefined ? fields : this.districts.get(site.workZone) ?? []) {
+      const where = field.key
+      if (!this.usable(field, where)) continue
       valid = true
       if (this.reservations.has(where)) continue
       const crop = cropAt(where)
@@ -108,7 +117,7 @@ export class FarmWork {
       const distance = Math.abs(field.x + .5 - actor.x) + Math.abs(field.y + .5 - actor.y)
       if (rank > bestPriority || rank === bestPriority && (date > bestDate || date === bestDate && distance >= bestDistance)) continue
       if (!nav.canReach(actor, field)) { blocked = true; continue }
-      best = { point: field, task: action }; bestPriority = rank; bestDate = date; bestDistance = distance
+      best = { point: { x: field.x, y: field.y }, task: action }; bestPriority = rank; bestDate = date; bestDistance = distance
     }
     if (best) {
       this.targets.set(id, best)

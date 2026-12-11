@@ -333,6 +333,10 @@ blockquote { margin: 0 0 12px; padding: 13px; background: #eeeee0; border-left: 
 .worksite-card { display: grid; gap: 8px; padding: 12px; border: 1px solid #b7b698; border-radius: 6px; margin: 12px 0; }
 .modal-scroll label.checkline { display: flex; align-items: center; gap: 7px; }
 .modal-scroll .checkline input[type=checkbox] { width: 15px; height: 15px; min-height: 0; flex: none; margin: 0; padding: 0; accent-color: #667f51; }
+.quest-filter { margin-block: 9px; max-width: 240px; }
+.quest-category[data-type=main] { background: #ead6a1; color: #543d26; }
+.quest-category[data-type=side] { background: #dbe5cd; color: #304a3b; }
+.quest-goal progress { display: block; width: 100%; height: 6px; accent-color: #6e8952; margin-block: 4px; }
 .worksite-card progress { width: 100%; accent-color: #758b54; }
 .worksite-card p { margin: 0; }
 .worksite-card .button { justify-self: start; }

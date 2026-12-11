@@ -109,14 +109,14 @@ describe('forest movement and resident production', () => {
 
   it('thins excessive canopy only in new worlds, retaining terrain, deposits, and the legacy starting area', () => {
     const seed = 'valley-with-crowded-trees'
-    const old = worldFor(seed, 3, 'forest'), current = worldFor(seed, GENERATOR_VERSION, 'forest')
+    const old = worldFor(seed, 3, 'forest'), current = worldFor(seed, 4, 'forest')
     expect(old.tiles).toEqual(current.tiles)
     const depositsAndBrush = (world: typeof old) => new Map([...world.props].filter(([, p]) => !treeProp(p.kind)))
     expect(depositsAndBrush(current)).toEqual(depositsAndBrush(old))
     const trees = (world: typeof old) => [...world.props.values()].filter(p => treeProp(p.kind)).length
     expect(trees(current)).toBeLessThan(trees(old))
     expect(trees(current)).toBeGreaterThan(trees(old) * .85)
-    expect(worldFor(seed, GENERATOR_VERSION, 'forest')).toEqual(current)
+    expect(worldFor(seed, 4, 'forest')).toEqual(current)
     const historic = createState(undefined, DEFAULT_SEED, undefined, 3)
     expect(decodeSave(encodeSave(historic)).state.worldVersion).toBe(3)
     expect(villagePoint(DEFAULT_SEED, 3, { x: 63, y: 63 })).toEqual(villagePoint(DEFAULT_SEED, GENERATOR_VERSION, { x: 63, y: 63 }))

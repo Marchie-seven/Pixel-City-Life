@@ -5,7 +5,7 @@ export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'comm
 export type ZoneKind = typeof zoneKinds[number]
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface Zone { id: number; kind: ZoneKind; name: string; bounds: Bounds[] }
-export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; shape: Bounds[]; anchor: Point; mineral?: string }
+export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; shape: Bounds[]; anchor: Point; mineral?: string; mineralTypes?: string[] }
 export const zoneColors: Record<ZoneKind, string> = {
   agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba',
 }
@@ -14,6 +14,12 @@ export const MAX_ZONES = 128
 const MAX_PARTS = 512
 const inside = (r: Bounds, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
 export const serviceArea = (site: Building, size = { width: 3, height: 2 }): Bounds => ({ x: site.x - 2, y: site.y - 1, width: Math.max(7, size.width + 4), height: Math.max(6, size.height + 4) })
+export function zoneAt(zones: Zone[], point: Point) {
+  for (let index = zones.length - 1; index >= 0; index--) {
+    const zone = zones[index]
+    if (zone.bounds.some(bounds => inside(bounds, point.x, point.y))) return zone
+  }
+}
 export function boundsBetween(a: Point, b: Point): Bounds {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x) + 1, height: Math.abs(a.y - b.y) + 1 }
 }
@@ -41,6 +47,25 @@ function union(current: Bounds[], incoming: Bounds[]) {
   }
   return result
 }
+const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width
+  && a.y < b.y + b.height && b.y < a.y + a.height
+
+export function zoneConflict(state: GameState, kind: ZoneKind, bounds: Bounds[], except?: number) {
+  return state.zones.some(zone => zone.id !== except && zone.kind !== kind
+    && zone.bounds.some(other => bounds.some(rect => overlaps(rect, other))))
+}
+
+export function updateZone(state: GameState, id: number, kind: ZoneKind, name: string) {
+  const zone = state.zones.find(entry => entry.id === id)
+  if (!zone || (zone.kind !== kind && zoneConflict(state, kind, zone.bounds, id))) return false
+  state.zones = state.zones.map(entry => entry === zone ? { ...zone, kind, name: name.trim().slice(0, 42) } : entry)
+  return true
+}
+
+export function removeZone(state: GameState, id: number) {
+  state.zones = state.zones.filter(zone => zone.id !== id)
+}
+
 export function editZone(state: GameState, kind: ZoneKind, rect: Bounds, id?: number, erase = false) {
   const area = clipped(rect)
   if (area.width < 1 || area.height < 1) return undefined
@@ -48,6 +73,8 @@ export function editZone(state: GameState, kind: ZoneKind, rect: Bounds, id?: nu
   if (!selected && (erase || state.zones.length >= MAX_ZONES)) return undefined
   const bounds = erase && selected ? selected.bounds.flatMap(piece => subtract(piece, area)) : union(selected?.bounds ?? [], [area])
   if (!bounds || bounds.length > MAX_PARTS) return undefined
+  const added = selected?.bounds.reduce((parts, current) => parts.flatMap(piece => subtract(piece, current)), [area]) ?? [area]
+  if (!erase && zoneConflict(state, selected?.kind ?? kind, added, id)) return undefined
   const zone = { id: selected?.id ?? state.zoneSerial++, kind: selected?.kind ?? kind, name: selected?.name ?? '', bounds }
   state.zones = bounds.length ? [...state.zones.filter(item => item.id !== zone.id), zone] : state.zones.filter(item => item.id !== zone.id)
   return zone
@@ -59,6 +86,7 @@ export function mergeZones(state: GameState, a: number, b: number) {
   const bounds = union(first.bounds, second.bounds)
   if (!bounds) return false
   state.zones = [...state.zones.filter(zone => zone.id !== a && zone.id !== b), { ...first, bounds }]
+  for (const building of state.buildings) if (building.workZone === second.id) building.workZone = first.id
   return true
 }
 const coverage = new WeakMap<Zone[], Uint8Array>()

@@ -5,7 +5,9 @@ import { zoneColors, type Bounds, type NaturalDistrict, type Zone } from '../sys
 import { SCALE } from './cartography'
 
 export const zoneName = (zone: Zone) => zone.name || t('district.zoneNumber', { kind: t('district.kind.' + zone.kind), id: zone.id })
-export const naturalName = (district: NaturalDistrict) => district.mineral
+export const naturalName = (district: NaturalDistrict) => district.mineralTypes?.length ? t('v042.mineralZone', {
+  id: district.id, types: district.mineralTypes.map(type => t('district.mineral.' + type)).join(' / '),
+}) : district.mineral
   ? t('district.natural.deposit', { mineral: t('district.mineral.' + district.mineral), id: district.id })
   : t('district.natural.' + district.kind, { id: district.id })
 
@@ -29,8 +31,8 @@ export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, wor
     }
   }
   g.setLineDash([])
-  if (state.zoneOverlay) for (const z of state.zones) {
-    if (!z.bounds.some(visible)) continue
+  if (state.zoneOverlay || selected !== undefined) for (const z of state.zones) {
+    if (!state.zoneOverlay && selected !== z.id || !z.bounds.some(visible)) continue
     g.fillStyle = zoneColors[z.kind] + (selected === z.id ? '55' : '22')
     for (const area of z.bounds) if (visible(area)) g.fillRect(area.x * SCALE, area.y * SCALE, area.width * SCALE, area.height * SCALE)
     traceEdges(g, zoneEdges(z), view)

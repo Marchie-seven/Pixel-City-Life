@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { contentT, gameClock, n, t } from '../i18n'
+import { contentT, gameClock, gold, n, t } from '../i18n'
 import type { Outcome } from '../types/game'
 import type { Valley } from '../game/engine'
 import { WORK_RULES, WORK_SHIFT } from '../game/systems/workRules'
+import { careerReasons, professionTerms } from '../game/systems/career'
+import { personalPreference } from '../game/systems/employment'
+import { findBuilding } from '../game/systems/economy'
+import { housingNeed } from '../game/systems/residentEconomy'
 import { rawWorksite } from '../game/systems/worksites'
 import { jobSites, professions, vacancies, type Profession } from '../game/systems/residents'
 const props = defineProps<{ valley: Valley; tick: number; initialSite?: string }>()
@@ -24,6 +28,14 @@ const selected = ref(props.valley.state.content.npcs[0]?.id ?? '')
 const npc = computed(() => state.value.content.npcs.find(npc => npc.id === selected.value))
 const farmOverview = computed(() => { void props.tick; return props.valley.residents.farms.overview() })
 const resident = computed(() => { void props.tick; return state.value.residents[selected.value] })
+const preference = computed(() => { void props.tick; return personalPreference(state.value, selected.value) })
+const choiceReason = computed(() => {
+  void props.tick
+  const person = resident.value
+  if (person?.manualJob) return 'manual'
+  const reason = person?.career?.reason
+  return reason && reason !== 'manual' && careerReasons.includes(reason) ? reason : person?.profession ? 'existing' : state.value.autoManage ? 'review' : 'paused'
+})
 const currentAction = computed(() => { void props.tick; return props.valley.actors[selected.value]?.tool })
 const workplace = computed(() => { void props.tick; return state.value.buildings.find(building => building.uid === resident.value?.workplace) })
 const workIssueKey = computed(() => {
@@ -54,7 +66,11 @@ const taskProgress = computed(() => {
   if (!person?.profession || !person.labor || !['work', 'commute', 'waiting-input'].includes(person.activity)) return 0
   return Math.floor(person.labor.points / WORK_RULES[person.profession].minutes)
 })
-watch(selected, () => { role.value = props.initialSite ? 'builder' : resident.value?.profession ?? ''; siteId.value = props.initialSite ?? resident.value?.workplace ?? '' }, { immediate: true })
+watch(selected, () => {
+  const site = props.initialSite && state.value.buildings.find(building => building.uid === props.initialSite)
+  role.value = site ? (findBuilding(state.value, site.kind)?.art === 'road' ? 'road-worker' : 'builder') : resident.value?.profession ?? ''
+  siteId.value = props.initialSite ?? resident.value?.workplace ?? ''
+}, { immediate: true })
 function assign() { emit('action', props.valley.residents.assignBatch(selection.value.length ? selection.value : [selected.value], role.value || null, siteId.value || null)) }
 </script>
 <template>
@@ -94,6 +110,16 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <p v-if="workIssueKey" class="work-issue">{{ t(workIssueKey) }}</p>
         <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
+        <dl class="migration-facts"><div><dt>{{ t('v041.savings') }}</dt><dd>{{ gold(resident.account?.savings ?? 0) }}</dd></div><div><dt>{{ t('v041.lastWage') }}</dt><dd>{{ gold(resident.account?.lastWage ?? 0) }}</dd></div><div><dt>{{ t('v041.wagesTotal') }}</dt><dd>{{ gold(resident.account?.lifetimeWages ?? 0) }}</dd></div><div><dt>{{ t('v041.housingDemand') }}</dt><dd>{{ t('v041.need.' + housingNeed(state, npc.id)) }}</dd></div></dl>
+        <section class="worksite-card career-profile">
+          <strong>{{ t('v042.careerProfile') }}</strong>
+          <p>{{ t('v042.traits.' + preference.traits.type) }} · {{ t('v042.prefers', { role: t('living.role.' + preference.role) }) }}</p>
+          <div class="resident-needs"><label v-for="trait in (['wealth', 'ambition', 'leisure', 'tolerance'] as const)" :key="trait">
+            {{ t('v042.trait.' + trait) }} <meter :value="preference.traits[trait]" min="0" max="100" /> {{ n(preference.traits[trait]) }}
+          </label></div>
+          <p v-if="resident.profession">{{ t('v042.dailyRate', { wage: gold(professionTerms[resident.profession].wage) }) }}</p>
+          <p>{{ t('v042.reason.' + choiceReason) }}</p>
+        </section>
         <label class="checkline"><input type="checkbox" :checked="resident.manualJob" @change="resident.manualJob = !resident.manualJob; emit('action', { ok: true, text: '' })" /> {{ t('phase.manual') }}</label>
         <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">
           <option value="">{{ t('living.unassignedRole') }}</option>

@@ -170,7 +170,9 @@ describe('Continuous work across industries', () => {
       world.props.set(key(76 + i, 70), { x: 76 + i, y: 70, kind: 'pine', variant: 1 })
       world.props.set(key(76 + i, 73), { x: 76 + i, y: 73, kind: 'rock', variant: 1, mineral: 'ore' })
     }
-    for (const zone of ['forestry', 'mining', 'industry'] as const) editZone(state, zone, { x: 70, y: 66, width: 20, height: 22 })
+    editZone(state, 'forestry', { x: 74, y: 69, width: 9, height: 2 })
+    editZone(state, 'mining', { x: 74, y: 72, width: 9, height: 3 })
+    editZone(state, 'industry', { x: 78, y: 75, width: 8, height: 10 })
     valley.navigation.invalidate()
     valley.reloadResidents()
     const pairs = [['mira', 'logger', 'wood-yard'], ['oren', 'miner', 'wood-yard'], ['theo', 'hauler', 'wood-yard'],

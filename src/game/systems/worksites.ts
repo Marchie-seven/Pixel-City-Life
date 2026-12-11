@@ -5,11 +5,14 @@ import { zoneNearby, zoned, type ZoneKind } from './zones'
 export function districtType(state: GameState, site: Building): ZoneKind | undefined {
   if (site.kind === 'ore-quarry') return 'mining'
   if (site.kind === 'timber-yard') return 'forestry'
+  if (site.kind === 'roadworks') return
   const art = state.content.buildings.find(def => def.id === site.kind)?.art
   if (art === 'farm') return 'agriculture'
   if (art === 'market') return 'commerce'
   if (art === 'workshop' || art === 'school') return 'industry'
 }
+const occupationalZones: Partial<Record<string, ZoneKind>> = { farmer: 'agriculture', logger: 'forestry', miner: 'mining', merchant: 'commerce', artisan: 'industry', teacher: 'industry', researcher: 'industry' }
+export const occupationDistrict = (role: string) => occupationalZones[role]
 export const rawWorksite = (kind: string) => kind === 'timber-yard' || kind === 'ore-quarry'
 export const workRadius = (site: Building) => (rawWorksite(site.kind) ? 9 : 23) + (site.level - 1) * 3
 export function inWorkDistrict(state: GameState, site: Building | undefined, kind: ZoneKind | undefined, point: Point) {

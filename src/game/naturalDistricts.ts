@@ -46,7 +46,7 @@ function districtsOf(mask: Uint8Array, kind: NaturalDistrict['kind'], mineral?: 
   return result
 }
 
-export function surveyDistricts(world: World): NaturalDistrict[] {
+export function surveyDistricts(world: World, grouped = false): NaturalDistrict[] {
   const forest = Uint8Array.from(world.tiles, tile => Number(tile === 'forest'))
   for (let y = 1; y < side - 1; y++) for (let x = 1; x < side - 1; x++) {
     const cell = y * side + x
@@ -57,7 +57,8 @@ export function surveyDistricts(world: World): NaturalDistrict[] {
   const deposits = new Map<string, Set<number>>()
   for (const prop of world.props.values()) if (prop.kind === 'rock') {
     if (!prop.mineral && directions.some(([dx, dy]) => world.props.get((prop.x + dx) + ',' + (prop.y + dy))?.mineral)) continue
-    const type = prop.mineral ?? ''
+    if (grouped && !prop.mineral) continue
+    const type = grouped ? 'mixed' : prop.mineral ?? ''
     const cells = deposits.get(type) ?? new Set<number>()
     cells.add(prop.y * side + prop.x); deposits.set(type, cells)
   }
@@ -76,7 +77,12 @@ export function surveyDistricts(world: World): NaturalDistrict[] {
         queue.push({ cell: next, distance: distance + 1 })
       })
     }
-    return districtsOf(mask, 'mining', type || undefined, cells)
+    const districts = districtsOf(mask, 'mining', grouped ? undefined : type || undefined, cells)
+    return grouped ? districts.map(d => ({ ...d, mineralTypes: [...new Set([...cells].flatMap(cell => {
+      const x = cell % side, y = Math.floor(cell / side)
+      const mineral = world.props.get(x + ',' + y)?.mineral
+      return mineral && d.shape.some(r => y === r.y && x >= r.x && x < r.x + r.width) ? [mineral] : []
+    }))].sort() })) : districts
   })
   return [...forests.map((district, i) => ({ ...district, id: i + 1 })), ...minerals.map((district, i) => ({ ...district, id: i + 1 }))]
 }

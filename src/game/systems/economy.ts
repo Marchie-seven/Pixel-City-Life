@@ -1,6 +1,7 @@
 import { breakthrough, populationLimit, STAGE_LIMITS } from './stageProgress'
 import { migrationCapacity } from './migration'
 import { addResidents, removeResidents, rosterSlots } from './population'
+import { settleWages } from './residentEconomy'
 import { rehouse } from './housing'
 import { prosperity } from './prosperity'
 import type { Building, BuildingDef, GameState, Outcome, Resources } from '../../types/game'
@@ -29,8 +30,8 @@ export function updateBag(state: Pick<GameState, 'bag'> & Partial<Pick<GameState
 export function removeResources(state: Pick<GameState, 'bag'> & Partial<Pick<GameState, 'production'>>, resources: Resources, source?: string) {
   updateBag(state, Object.fromEntries(Object.entries(resources).map(([id, amount]) => [id, -amount])), 'usage', source)
 }
-export function money(state: GameState, delta: number) {
-  if (delta < 0 && debugEnabled(state, 'gold')) return
+export function money(state: GameState, delta: number, actual = false) {
+  if (delta < 0 && !actual && debugEnabled(state, 'gold')) return
   const applied = Math.min(1e9 - state.gold, Math.max(-state.gold, Math.trunc(delta)))
   state.gold += applied
   if (applied > 0) state.dayIncome = Math.min(1e9, state.dayIncome + applied)
@@ -40,7 +41,7 @@ export function cityStats(state: GameState) {
   let housing = 0, jobs = 0, amenities = 0, operating = 0, upkeep = 0, revenue = 0, power = 0
   for (const building of state.buildings) {
     const def = findBuilding(state, building.kind)
-    if (!def || building.construction) continue
+    if (!def || building.construction && !building.construction.upgradeTo) continue
     housing += def.housing * building.level
     jobs += def.jobs * building.level
     amenities += def.amenity * building.level * building.condition / 100
@@ -211,6 +212,7 @@ export function settle(state: GameState) {
   }
   money(state, forecast.income)
   money(state, -forecast.stats.upkeep)
+  settleWages(state, forecast.income - forecast.stats.upkeep)
   if (!forecast.paid) for (const building of state.buildings) if (!building.construction) building.condition = Math.max(35, building.condition - 4)
   state.satisfaction = forecast.satisfaction
   if (forecast.arrivals) forecast.arrivals = addResidents(state, forecast.arrivals)

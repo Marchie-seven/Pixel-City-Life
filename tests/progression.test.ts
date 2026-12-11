@@ -45,6 +45,7 @@ describe('living world progression', () => {
     const site = candidates.find(p => valley.placement('sawmill', p.x, p.y).ok)
     expect(site).toBeDefined()
     expect(valley.build('sawmill', site!.x, site!.y).ok).toBe(true)
+    state.zones = []
     editZone(state, 'industry', { ...site!, width: 3, height: 3 })
     const mill = state.buildings.at(-1)!
     expect(valley.residents.assign('theo', 'artisan', mill.uid).ok).toBe(true)

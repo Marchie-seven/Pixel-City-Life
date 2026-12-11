@@ -16,6 +16,7 @@ defineProps<{ state: GameState; quest: QuestDef }>()
         {{ contentT(state.content, 'quests', quest.id, 'objectives.' + index + '.text') }}
         <span class="count">{{ state.quests[quest.id]?.status === 'complete' ? obj.count : Math.min(obj.count, progress(state, quest, obj)) }}/{{ obj.count }}</span>
       </div>
+      <progress :max="obj.count" :value="state.quests[quest.id]?.status === 'complete' ? obj.count : Math.min(obj.count, progress(state, quest, obj))" :aria-label="contentT(state.content, 'quests', quest.id, 'objectives.' + index + '.text')" />
       <small class="objective-method">{{ text(objectiveMethod(obj)) }}</small>
     </div>
     <div class="quest-rewards" v-if="quest.reward.length">

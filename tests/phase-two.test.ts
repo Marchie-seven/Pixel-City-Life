@@ -127,6 +127,7 @@ describe('Alpha.2 management and progression', () => {
     state.bag.stone = 60
     state.bag['tool-kit'] = 1
     money(state, 5000)
+    trained.account!.savings = 2000
     const startGold = state.gold
     const beds = housingSummary(state).total
     autonomousDay(valley)
@@ -135,7 +136,9 @@ describe('Alpha.2 management and progression', () => {
     autonomousDay(valley)
     const project = state.buildings.find(b => b.construction)!
     expect(project?.kind).toBe('cottage')
-    expect(state.gold).toBeLessThan(startGold)
+    expect(project.owner).toBe('mira')
+    expect(state.gold).toBeGreaterThan(startGold)
+    expect(trained.account!.savings).toBeLessThan(2000)
     expect(state.bag['tool-kit'] ?? 0).toBe(0)
     expect(trained).toMatchObject({ profession: 'farmer', workplace: 'cooperative', manualJob: true, training: 1 })
     expect(Object.values(state.residents).filter(p => p.workplace === project.uid && p.profession === 'builder')).toHaveLength(2)
@@ -152,6 +155,7 @@ describe('Alpha.2 management and progression', () => {
     valley.world.tiles.fill('grass')
     valley.world.props.clear()
     state.minute = 560
+    state.zones = []
     state.bag = { food: 90, stone: 16, lumber: 8, brick: 16 }
     state.buildings.push(
       { uid: 'craft', kind: 'workshop', x: 58, y: 69, condition: 100, level: 1, recipe: 'tools' },

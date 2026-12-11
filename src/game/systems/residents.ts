@@ -7,27 +7,30 @@ import { FarmWork } from './farmWork'
 import { advanceConstruction, constructionMissing, scaffoldSlots } from './construction'
 import { itemDiff, workRate, WORK_REST, WORK_RULES, WORK_SHIFT } from './workRules'
 import { entrance } from '../footprint'
-import { zoned, zoneNearby, type ZoneKind } from './zones'
+import { zoned, zoneNearby } from './zones'
 import { villagePoint } from '../generation'
 import type { Navigation } from '../pathfinding'
-import { canStand, getTile, hash, key, propAt, safePosition, START, treeProp, type World } from '../world'
-import { eligibleDistrict, inWorkDistrict, rawWorksite, workRadius } from './worksites'
+import { canStand, getTile, hash, key, propAt, roadType, safePosition, START, treeProp, type World } from '../world'
+import { eligibleDistrict, inWorkDistrict, occupationDistrict, rawWorksite, workRadius } from './worksites'
+import { creditLabor, newAccount, type PersonalAccount } from './residentEconomy'
+import type { CareerHistory } from './career'
 import { isNewcomer } from './population'
 import { addResearch } from './research'
 import { debugEnabled, stock } from './debugRules'
 import { buildCostCheck, byCount, findBuilding, money, removeResources, storage, updateBag } from './economy'
 
-export const professions = ['farmer', 'logger', 'miner', 'builder', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher'] as const
+export const professions = ['farmer', 'logger', 'miner', 'builder', 'road-worker', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher'] as const
 export type Profession = typeof professions[number]
 export const activities = ['sleep', 'wake', 'commute', 'work', 'meal', 'rest', 'shop', 'social', 'free', 'return', 'deliver', 'waiting', 'waiting-zone', 'waiting-input'] as const
 type Activity = typeof activities[number]
-const productionZone: Partial<Record<Profession, ZoneKind>> = { farmer: 'agriculture', logger: 'forestry', miner: 'mining', builder: 'industry', merchant: 'commerce', artisan: 'industry', teacher: 'industry', researcher: 'industry' }
 const workplaces: Record<Profession, string[]> = {
-  farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'],
+  farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'], 'road-worker': [],
   hauler: ['warehouse', 'market'], merchant: ['market'], artisan: ['workshop'], teacher: ['school'], researcher: ['school'],
 }
-export interface WorkProgress { target: string; points: number; stretch: number; restUntil?: number }
+export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
 export interface Resident extends Point {
+  account?: PersonalAccount
+  career?: CareerHistory
   manualJob?: boolean
   workExperience?: number
   labor?: WorkProgress
@@ -47,6 +50,9 @@ export interface Resident extends Point {
 }
 export interface Walker extends Point {
   direction: Direction; walking: boolean; path: Point[]; step: number; schedule: number
+  npc: NPCDef
+  sector: number
+  topology?: number
   goal?: string
   tool?: Tool
   checkpoint?: number
@@ -56,21 +62,24 @@ const outcome = (ok: boolean, key: string): Outcome => ({ ok, text: msg('living.
 const timeOf = (state: GameState) => 1440 * state.day + state.minute
 const shiftOf = (state: GameState) => state.minute < 420 ? 0 : state.minute < 660 ? 1 : state.minute < 920 ? 2 : state.minute < 1140 ? 3 : 0
 
+export const constructionRole = (role?: Profession | null) => role === 'builder' || role === 'road-worker'
+
 export function jobSites(state: GameState, profession: Profession) {
   return state.buildings.filter(building => {
     const def = findBuilding(state, building.kind)
-    const exclusive: Partial<Record<string, Profession>> = { 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger' }
+    const exclusive: Partial<Record<string, Profession>> = { 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger', roadworks: 'road-worker' }
     if (!def || exclusive[building.kind] && exclusive[building.kind] !== profession) return false
+    if (profession === 'road-worker') return building.kind === 'roadworks' && !building.construction || def.art === 'road' && !!building.construction
     return (profession === 'builder' ? def.art !== 'road' : !building.construction && def.jobs > 0 && workplaces[profession].includes(def.art))
   })
 }
 export function workSlots(state: GameState, building: Building, role?: Profession) {
   const def = findBuilding(state, building.kind)
-  return def ? role === 'builder' && building.kind !== 'builders-guild' ? scaffoldSlots(def) : def.jobs * building.level : 0
+  return def ? constructionRole(role) && !['builders-guild', 'roadworks'].includes(building.kind) ? scaffoldSlots(def) : def.jobs * building.level : 0
 }
 export function vacancies(state: GameState, building: Building, except?: string, role?: Profession) {
   const assigned = Object.entries(state.residents).filter(([id, person]) => id !== except && person.workplace === building.uid
-    && person.profession && (person.profession === 'builder') === (role === 'builder')).length
+    && person.profession && constructionRole(person.profession) === constructionRole(role)).length
   return Math.max(0, workSlots(state, building, role) - assigned)
 }
 
@@ -78,6 +87,11 @@ export class ResidentLife {
   readonly actors: Record<string, Walker> = {}
   private roster?: NPCDef[]
   private scheduleBuckets: number[][] = []
+  private walking = new Set<Walker>()
+  private sectors = new Map<number, Set<NPCDef>>()
+  private buildings = new Map<string, Building>()
+  private workIndex?: Building[]
+  private buildingCount = -1
   private routeBudget = Infinity
   private resourceBins = new Map<string, Point[]>()
   readonly gatheringIssues = new Map<string, 'unavailable' | 'unreachable'>()
@@ -112,6 +126,9 @@ export class ResidentLife {
         this.deliveries.delete(id)
         this.guildCrews.delete(id)
         this.gatheringIssues.delete(id)
+        const actor = this.actors[id]
+        this.walking.delete(actor)
+        this.sectors.get(actor.sector)?.delete(actor.npc)
         delete this.actors[id]
       }
     }
@@ -141,9 +158,11 @@ export class ResidentLife {
         satisfaction: Math.max(0, Math.min(100, state.satisfaction + (newcomer ? (variation >>> 16) % 13 - 6 : 0))),
         cargo: {}, lastMeal: 0, lastShop: 0, lastWork: timeOf(state), ...(isNewcomer(npc.id) ? { training: 0 } : {}) }
       occupied.add(key(Math.floor(x), Math.floor(y)))
+      person.account ??= newAccount()
       person.x = x; person.y = y
       state.residents[npc.id] = person
-      this.actors[npc.id] = { x, y, direction: person.direction, walking: false, path: [], step: 0, schedule: shiftOf(state) }
+      this.actors[npc.id] = { npc, sector: -1, x, y, direction: person.direction, walking: false, path: [], step: 0, schedule: shiftOf(state) }
+      this.indexActor(this.actors[npc.id])
     }
     this.update(true)
   }
@@ -179,6 +198,7 @@ export class ResidentLife {
       if (!vacancies(this.state, site, id, profession)) return outcome(false, 'workplaceFull')
     }
     person.manualJob = true
+    person.career = { reviewed: this.state.day, changed: this.state.day, reason: 'manual' }
     if (person.profession === profession && person.workplace === (profession ? uid : null)) return outcome(true, profession ? 'assigned' : 'unassigned')
     this.resetAssignment(id)
     person.profession = profession
@@ -194,12 +214,13 @@ export class ResidentLife {
     if (profession) {
       const site = jobSites(this.state, profession).find(building => building.uid === uid && (building.condition > 0 || building.construction))
       if (!site) return outcome(false, 'workplaceInvalid')
-      const existing = selected.filter(id => this.state.residents[id].workplace === uid && !!this.state.residents[id].profession && (profession === 'builder') === (this.state.residents[id].profession === 'builder')).length
+      const existing = selected.filter(id => this.state.residents[id].workplace === uid && !!this.state.residents[id].profession && constructionRole(profession) === constructionRole(this.state.residents[id].profession)).length
       if (vacancies(this.state, site, undefined, profession) + existing < selected.length) return outcome(false, 'workplaceFull')
     }
     for (const id of selected) {
       const resident = this.state.residents[id]
       resident.manualJob = true
+      resident.career = { reviewed: this.state.day, changed: this.state.day, reason: 'manual' }
       if (resident.profession === profession && resident.workplace === (profession ? uid : null)) continue
       this.resetAssignment(id)
       resident.profession = profession; resident.workplace = profession ? uid : null; resident.lastWork = timeOf(this.state)
@@ -239,24 +260,64 @@ export class ResidentLife {
     for (const person of people) person.training = (person.training ?? 0) + 1
     return { ok: true, text: msg('alpha.trained', { count: people.length }) }
   }
+  refreshDistricts() {
+    for (const [id, person] of Object.entries(this.state.residents)) {
+      if (!person.profession || constructionRole(person.profession)) continue
+      this.release(id)
+      this.gatheringIssues.delete(id)
+      this.stay(this.actors[id])
+    }
+    this.update(true)
+  }
+  private indexActor(actor: Walker) {
+    const sector = (Math.floor(actor.x) >> 3) + 16 * (Math.floor(actor.y) >> 3)
+    if (sector === actor.sector) return
+    this.sectors.get(actor.sector)?.delete(actor.npc)
+    const members = this.sectors.get(sector) ?? new Set<NPCDef>()
+    members.add(actor.npc)
+    this.sectors.set(sector, members)
+    actor.sector = sector
+  }
+  *nearby(left: number, top: number, right: number, bottom: number) {
+    for (let row = Math.max(0, Math.floor(top / 8)); row <= Math.min(15, Math.floor(bottom / 8)); row++) {
+      for (let col = Math.max(0, Math.floor(left / 8)); col <= Math.min(15, Math.floor(right / 8)); col++) {
+        yield* this.sectors.get(col + 16 * row) ?? []
+      }
+    }
+  }
+  private indexWorkplaces() {
+    if (this.workIndex === this.state.buildings && this.buildingCount === this.state.buildings.length) return
+    this.workIndex = this.state.buildings
+    this.buildingCount = this.state.buildings.length
+    this.buildings.clear()
+    for (const building of this.state.buildings) this.buildings.set(building.uid, building)
+  }
+  crewSize(site: Building) {
+    return Object.values(this.state.residents).filter(person => person.workplace === site.uid && constructionRole(person.profession)).length
+      + [...this.guildCrews.values()].filter(uid => uid === site.uid).length
+  }
   rebuild() {
+    this.workIndex = undefined
+    this.indexWorkplaces()
     for (const [id, actor] of Object.entries(this.actors)) {
       if (!actor.path.length) actor.goal = undefined
       const person = this.state.residents[id]
-      if (person.workplace && !this.state.buildings.some(b => b.uid === person.workplace)) { this.resetAssignment(id); person.workplace = null; person.profession = null }
+      if (person.workplace && !this.buildings.has(person.workplace)) { this.resetAssignment(id); person.workplace = null; person.profession = null }
       if (!canStand(this.world, this.state, actor.x, actor.y)) {
         const point = safePosition(this.world, this.state, actor)
-        actor.goal = undefined; actor.path = []; actor.step = 0
+        this.stay(actor)
         Object.assign(actor, point); Object.assign(this.state.residents[id], point)
       }
+      this.indexActor(actor)
     }
     this.update(true)
   }
   update(force = false) {
     const state = this.state, next = shiftOf(state), changed = this.shift !== next
     this.shift = next
-    const large = state.population > 100
-    this.routeBudget = large ? 24 : Infinity
+    this.indexWorkplaces()
+    const large = state.population >= 50
+    this.routeBudget = large ? (force ? 8 : 6) : Infinity
     const phase = (WORK_SHIFT.needs - state.minute % WORK_SHIFT.needs) % WORK_SHIFT.needs
     const indices = large && !force ? [0, 5, 10].flatMap(offset => this.scheduleBuckets[(phase + offset) % WORK_SHIFT.needs]) : state.content.npcs.keys()
     for (const index of indices) {
@@ -279,20 +340,21 @@ export class ResidentLife {
     }
   }
   walk(delta: number) {
-    for (const { id } of this.roster ?? []) {
-      const actor = this.actors[id]
+    for (const actor of this.walking) {
       const target = actor.path[actor.step]
       actor.walking = !!target
-      if (!target) continue
+      if (!target) { this.walking.delete(actor); continue }
       const dx = target.x - actor.x, dy = target.y - actor.y
-      const distance = Math.hypot(dx, dy), speed = .0019 * delta
+      const currentRoad = this.state.population >= 50 && roadType(this.world, this.state, Math.floor(actor.x), Math.floor(actor.y))
+      const distance = Math.hypot(dx, dy), speed = (currentRoad ? .00205 : .0019) * delta
       const ratio = distance <= speed ? 1 : speed / distance
       const x = actor.x + dx * ratio, y = actor.y + dy * ratio
-      if (!canStand(this.world, this.state, x, y)) { actor.path = []; actor.goal = undefined; actor.walking = false; continue }
+      if (!canStand(this.world, this.state, x, y)) { this.stay(actor); continue }
       if (distance > .02) actor.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up')
       actor.x = x; actor.y = y
       if (ratio === 1) actor.step++
-      const person = this.state.residents[id]
+      this.indexActor(actor)
+      const person = this.state.residents[actor.npc.id]
       person.x = x; person.y = y; person.direction = actor.direction
     }
   }
@@ -308,13 +370,15 @@ export class ResidentLife {
   }
   private go(actor: Walker, point: Point, approach = 0) {
     const id = Math.floor(point.x) + ',' + Math.floor(point.y) + '/' + approach
-    if (actor.goal !== id) {
+    if (actor.goal !== id || actor.topology !== this.nav.roadVersion && actor.step < actor.path.length) {
       const cached = this.nav.cachedRoute(actor, point, approach)
       if (!cached && this.routeBudget <= 0) { this.stay(actor); return false }
       if (!cached) this.routeBudget--
       actor.goal = id
+      actor.topology = this.nav.roadVersion
       actor.path = cached ?? this.nav.route(actor, point, approach)
       actor.step = 0
+      if (actor.path.length) this.walking.add(actor)
     }
     return actor.path.length > 0 && actor.step >= actor.path.length
   }
@@ -323,7 +387,7 @@ export class ResidentLife {
     return entrance(building, def)
   }
   private stay(actor: Walker) {
-    actor.goal = undefined; actor.path = []; actor.step = 0; actor.walking = false
+    actor.goal = undefined; actor.path = []; actor.step = 0; actor.walking = false; this.walking.delete(actor)
   }
   private nearTarget(actor: Walker, target: Point, tiles: number) {
     return Math.abs(Math.floor(actor.x) - Math.floor(target.x)) + Math.abs(Math.floor(actor.y) - Math.floor(target.y)) <= tiles
@@ -374,9 +438,11 @@ export class ResidentLife {
   private decide(npc: NPCDef, person: Resident, actor: Walker, index: number, force: boolean, elapsed: number) {
     const state = this.state, minute = state.minute, id = npc.id, now = timeOf(state)
     const home = this.home(id) ?? this.authored(npc, npc.home)
-    let work = state.buildings.find(b => b.uid === person.workplace && (b.condition > 0 || b.construction && person.profession === 'builder'))
-    if (work?.kind === 'builders-guild' && person.profession === 'builder') work = this.guildProject(id, actor) ?? work
-    const shift = minute >= WORK_SHIFT.start + (index % 3) * 20 && minute < WORK_SHIFT.end
+    let work = person.workplace ? this.buildings.get(person.workplace) : undefined
+    if (work && work.condition <= 0 && (!work.construction || !constructionRole(person.profession))) work = undefined
+    if (work?.kind === 'builders-guild' || work?.kind === 'roadworks') work = this.guildProject(id, actor, work.kind === 'roadworks') ?? work
+    const stagger = state.population >= 50 ? (index * 17 % 9) * 10 : 0
+    const shift = minute >= WORK_SHIFT.start + (state.population >= 50 ? stagger : (index % 3) * 20) && minute < WORK_SHIFT.end + stagger
     actor.tool = undefined
     if (minute < 360 || minute >= 1260) {
       this.release(id)
@@ -389,8 +455,8 @@ export class ResidentLife {
       this.go(actor, home, 3)
       return
     }
-    if ((minute >= WORK_SHIFT.mealStart && minute < WORK_SHIFT.mealEnd) || (state.autoManage && shift && work && person.hunger >= 80 && person.lastMeal !== state.day && stock(state, 'food') >= Math.ceil(state.population / 3))) {
-      this.release(id)
+    if ((minute >= WORK_SHIFT.mealStart + stagger && minute < WORK_SHIFT.mealEnd + stagger) || (state.autoManage && shift && work && person.hunger >= 80 && person.lastMeal !== state.day && stock(state, 'food') >= Math.ceil(state.population / 3))) {
+      if (person.profession !== 'farmer') this.release(id)
       person.activity = 'meal'
       if (work && shift) this.stay(actor)
       else this.go(actor, this.authored(npc, this.routine(npc)), 3)
@@ -400,7 +466,7 @@ export class ResidentLife {
       }
       return
     }
-    if (minute >= 1140) {
+    if (minute >= 1140 + stagger) {
       this.release(id)
       person.activity = this.go(actor, home, 3) ? 'rest' : 'return'
       return
@@ -413,7 +479,8 @@ export class ResidentLife {
       }
       if (labor.restUntil || person.fatigue >= WORK_REST.fatigue || labor.stretch >= rule.stretch) {
         labor.restUntil ??= now + WORK_REST.minutes
-        this.release(id); this.stay(actor); person.activity = 'rest'
+        if (person.profession !== 'farmer') this.release(id)
+        this.stay(actor); person.activity = 'rest'
         return
       }
       if (byCount(person.cargo) && (this.deliveries.has(id) || byCount(person.cargo) >= (rawWorksite(work.kind) ? Math.min(9, rule.cargo) : rule.cargo) || person.profession === 'hauler')) {
@@ -425,7 +492,7 @@ export class ResidentLife {
     }
     this.release(id)
     if (byCount(person.cargo)) { this.deliver(id, person, actor, home, force); return }
-    if (minute >= WORK_SHIFT.end) {
+    if (minute >= WORK_SHIFT.end + stagger) {
       const market = state.buildings.find(b => !b.construction && findBuilding(state, b.kind)?.art === 'market')
       person.activity = market && index % 2 === 0 ? 'shop' : 'social'
       const arrived = this.go(actor, market && person.activity === 'shop' ? this.sitePoint(market) : this.authored(npc, this.routine(npc)), 3)
@@ -438,17 +505,29 @@ export class ResidentLife {
     person.activity = 'free'
     this.go(actor, this.authored(npc, this.routine(npc)), 3)
   }
-  private guildProject(id: string, actor: Walker) {
+  private guildProject(id: string, actor: Walker, roads: boolean) {
     const { state } = this
-    const existing = state.buildings.find(site => site.uid === this.guildCrews.get(id) && site.construction)
+    const existing = state.buildings.find(site => site.uid === this.guildCrews.get(id) && site.construction && (findBuilding(state, site.kind)?.art === 'road') === roads)
     if (existing && [...this.guildCrews].filter(([worker, uid]) => uid === existing.uid && worker < id).length
-      < vacancies(state, existing, undefined, 'builder')) return existing
+      < vacancies(state, existing, undefined, roads ? 'road-worker' : 'builder')) return existing
     this.guildCrews.delete(id)
-    const candidates = state.buildings.filter(site => site.construction).sort((a, b) => Math.hypot(a.x - actor.x, a.y - actor.y) - Math.hypot(b.x - actor.x, b.y - actor.y))
-    const site = candidates.find(site => [...this.guildCrews.values()].filter(uid => uid === site.uid).length < vacancies(state, site, undefined, 'builder')
+    const candidates = state.buildings.filter(site => site.construction && (findBuilding(state, site.kind)?.art === 'road') === roads).sort((a, b) => Math.hypot(a.x - actor.x, a.y - actor.y) - Math.hypot(b.x - actor.x, b.y - actor.y))
+    const site = candidates.find(site => [...this.guildCrews.values()].filter(uid => uid === site.uid).length < vacancies(state, site, undefined, roads ? 'road-worker' : 'builder')
       && this.nav.canReach(actor, this.sitePoint(site), 3))
     if (site) this.guildCrews.set(id, site.uid)
     return site
+  }
+  gatheringSite(site: Building, role: 'logger' | 'miner') {
+    const point = this.sitePoint(site), reach = workRadius(site)
+    const doorway = safePosition(this.world, this.state, point)
+    let hasDeposit = false
+    for (const node of this.nearbyResources(role === 'logger' ? 'wood' : 'stone', point, reach)) {
+      if (Math.abs(node.x - point.x) + Math.abs(node.y - point.y) > reach || !inWorkDistrict(this.state, site, occupationDistrict(role), node)
+        || !propAt(this.world, this.state, node.x, node.y)) continue
+      hasDeposit = true
+      if (this.nav.canReach(doorway, node, 1)) return 'open'
+    }
+    return hasDeposit ? 'unreachable' : 'district'
   }
   private *nearbyResources(item: string, center: Point, reach: number) {
     for (let y = Math.floor((center.y - reach) / 8); y <= Math.floor((center.y + reach) / 8); y++) {
@@ -485,9 +564,9 @@ export class ResidentLife {
     let point = location, resource: Point | undefined, handoff: Resident | undefined, approach = 3
     const raw = rawWorksite(site.kind)
     const managed = managedIndustries.has(site.kind) && profession === 'artisan'
-    const zone = site.kind === 'ore-quarry' ? 'mining' : site.kind === 'timber-yard' ? 'forestry' : productionZone[profession]
+    const zone = site.kind === 'ore-quarry' ? 'mining' : site.kind === 'timber-yard' ? 'forestry' : occupationDistrict(profession)
     const reach = workRadius(site)
-    const locallyAssigned = profession === 'builder' || (site.workZone !== undefined ? eligibleDistrict(state, site, zone) : zone === 'agriculture' ? this.farms.hasFields()
+    const locallyAssigned = constructionRole(profession) || (site.workZone !== undefined ? eligibleDistrict(state, site, zone) : zone === 'agriculture' ? this.farms.hasFields()
       : zone === 'forestry' || zone === 'mining' ? zoneNearby(state, zone, { x: Math.floor(location.x) - reach, y: Math.floor(location.y) - reach, width: 2 * reach + 1, height: 2 * reach + 1 })
         : !zone || zoned(state, location.x, location.y, zone))
     if (!locallyAssigned) { this.release(id); this.idle(person, actor, 'waiting-zone'); return }
@@ -502,13 +581,13 @@ export class ResidentLife {
         this.gatheringIssues.set(id, unreachable ? 'unreachable' : 'unavailable')
       }
     } else if (profession === 'hauler') {
-      const ids = new Map(Object.entries(state.residents).map(([id, worker]) => [worker, id]))
-      const workers = [...ids.keys()]
+      const ids = new Map([...this.nearby(location.x - 14, location.y - 14, location.x + 14, location.y + 14)].map(npc => [state.residents[npc.id], npc.id]))
+      const workers = ids.keys()
       handoff = this.reserve(id, workers, actor, p => 'cargo:' + ids.get(p), 0,
-        p => p !== person && p.profession !== 'hauler' && !state.buildings.some(b => b.uid === p.workplace && rawWorksite(b.kind)) && byCount(p.cargo) > 0 && inWorkDistrict(state, site, undefined, p) && Math.hypot(p.x - location.x, p.y - location.y) <= 14)
+        p => p !== person && p.profession !== 'hauler' && !rawWorksite(this.buildings.get(p.workplace ?? '')?.kind ?? '') && byCount(p.cargo) > 0 && inWorkDistrict(state, site, undefined, p) && Math.hypot(p.x - location.x, p.y - location.y) <= 14)
       if (handoff) { point = handoff; approach = 0 }
     } else if (profession === 'farmer') {
-      const next = this.farms.target(id, actor)
+      const next = this.farms.target(id, actor, site)
       if (next) { point = next; approach = 0 }
       else {
         if (byCount(person.cargo)) this.deliver(id, person, actor, location, force)
@@ -521,7 +600,7 @@ export class ResidentLife {
       else this.idle(person, actor, 'waiting')
       return
     }
-    if (profession === 'builder' && !site.construction && site.condition >= 100 || profession === 'merchant' && !def.revenue || profession === 'teacher' && person.satisfaction >= 100 || !managed && profession === 'artisan' && !byCount(def.output)) {
+    if (profession === 'road-worker' && !site.construction || profession === 'builder' && !site.construction && (site.condition >= 100 || site.kind === 'builders-guild') || profession === 'merchant' && !def.revenue || profession === 'teacher' && person.satisfaction >= 100 || !managed && profession === 'artisan' && !byCount(def.output)) {
       if (byCount(person.cargo)) this.deliver(id, person, actor, location, force)
       else this.idle(person, actor, 'waiting')
       return
@@ -531,18 +610,21 @@ export class ResidentLife {
     const labor = person.labor!
     if (profession === 'farmer' && labor.target === locationKey) labor.target = task
     const wasWorking = labor.target === task && person.activity === 'work'
-    if (labor.target !== task) { labor.target = task; labor.points = 0 }
+    if (labor.target !== task) { labor.target = task; labor.points = 0; delete labor.managedMinutes }
     const arrived = handoff && this.nearTarget(actor, handoff, 1) || this.go(actor, point, approach)
     if (handoff && arrived) this.stay(actor)
     person.activity = arrived ? 'work' : actor.path.length ? 'commute' : 'waiting'
     if (!arrived || force) return
     if (managed) {
-      if (wasWorking) labor.stretch += elapsed
+      if (wasWorking) {
+        labor.stretch += elapsed
+        labor.managedMinutes = Math.min(120, (labor.managedMinutes ?? 0) + elapsed)
+      }
       actor.tool = 'hand'
       return
     }
     const recipe = site.recipe === 'tools' && site.kind === 'workshop' ? { input: { lumber: 1, brick: 2 }, output: { 'tool-kit': 1 } } : def
-    const missing = profession === 'builder' ? site.construction ? Object.keys(constructionMissing(state, site.construction)).length : stock(state, 'wood') < 1
+    const missing = constructionRole(profession) ? site.construction ? Object.keys(constructionMissing(state, site.construction)).length : stock(state, 'wood') < 1
       : profession === 'artisan' && Object.entries(recipe.input).some(([item, quantity]) => stock(state, item) < quantity)
     if (missing) {
       person.activity = 'waiting-input'
@@ -551,14 +633,19 @@ export class ResidentLife {
     }
     if (resource) actor.tool = profession === 'logger' ? 'axe' : 'pick'
     if (!wasWorking || !elapsed) return
-    if (!site.construction) person.workExperience = Math.min(100000, (person.workExperience ?? 0) + elapsed)
+    if (!site.construction) creditLabor(person, elapsed)
     const contribution = Math.round(100 * workRate(person.training ?? 0, site.construction ? 100 : site.condition) * (profession === 'artisan' ? 1 + .2 * (site.level - 1) : 1)) * elapsed
-    if (profession === 'builder' && site.construction) {
+    if (constructionRole(profession) && site.construction) {
       actor.tool = 'hand'
+      const project = site.construction
+      const previous = project.progress
       const status = advanceConstruction(state, site, contribution)
+      const pointGain = project.progress - previous
+      const worked = Math.round(elapsed * Math.min(1, pointGain / contribution))
+      labor.stretch += worked
+      creditLabor(person, worked)
       if (status === 'materials') person.activity = 'waiting-input'
-      else { labor.stretch += elapsed; person.workExperience = Math.min(100000, (person.workExperience ?? 0) + elapsed) }
-      this.revision++
+      if (status === 'complete') this.revision++
       return
     }
     labor.stretch += elapsed
@@ -572,7 +659,7 @@ export class ResidentLife {
       if (worked) { actor.tool = worked.tool; this.revision++ }
       for (const [item, amount] of itemDiff(person.cargo, before)) this.recordProduction(person, site, item, amount)
       if (worked && byCount(person.cargo) < WORK_RULES.farmer.cargo) {
-        const next = this.farms.target(id, actor)
+        const next = this.farms.target(id, actor, site)
         if (next) { this.go(actor, next); person.activity = 'commute' }
       }
     } else if (resource) {

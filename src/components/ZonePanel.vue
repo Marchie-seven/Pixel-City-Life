@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Expand, Hand, Minus, Pencil, Plus, RotateCcw, Shrink } from 'lucide-vue-next'
+import { Expand, Hand, MousePointer2, Minus, Pencil, Plus, RotateCcw, Shrink } from 'lucide-vue-next'
 import { initialViewport, mapCell, panMap, zoomMap, type MapViewport } from '../game/mapViewport'
 import type { Valley } from '../game/engine'
 import type { Point } from '../types/game'
@@ -8,14 +8,14 @@ import { msg } from '../types/localization'
 import { locale, t } from '../i18n'
 import { chartTerrain, drawStructures, glyph, SCALE } from '../game/art/cartography'
 import { drawDistricts, zoneName } from '../game/art/districtMap'
-import { boundsBetween, editZone, mergeZones, zoneColors, zoneKinds, type ZoneKind } from '../game/systems/zones'
+import { boundsBetween, editZone, mergeZones, removeZone, updateZone, zoneAt, zoneColors, zoneKinds, type ZoneKind } from '../game/systems/zones'
 import { MAP_SIZE } from '../game/world'
 
 const props = defineProps<{ valley: Valley }>()
 const emit = defineEmits<{ change: [coverageChanged: boolean]; failure: [value: { ok: boolean; text: ReturnType<typeof msg> }] }>()
 const size = MAP_SIZE * SCALE
 const view = ref(initialViewport())
-const mode = ref<'draw' | 'pan'>('draw')
+const mode = ref<'draw' | 'pan' | 'select'>('draw')
 const root = ref<HTMLElement>()
 const expandButton = ref<HTMLButtonElement>()
 const expanded = ref(false)
@@ -25,6 +25,7 @@ const kind = ref<ZoneKind>('agriculture')
 const selectedId = ref<number>()
 const mergeId = ref<number>()
 const name = ref('')
+const editKind = ref<ZoneKind>('agriculture')
 const dragStart = ref<Point>(), dragEnd = ref<Point>()
 const overlay = ref(props.valley.state.zoneOverlay)
 const natural = ref(true)
@@ -33,7 +34,7 @@ const selected = computed(() => zones.value.find(zone => zone.id === selectedId.
 const matches = computed(() => zones.value.filter(zone => zone.id !== selectedId.value && zone.kind === selected.value?.kind))
 const draft = computed(() => dragStart.value && dragEnd.value ? boundsBetween(dragStart.value, dragEnd.value) : undefined)
 let nativeFullscreen = false
-let gesture: { pointer: number; mode: 'draw' | 'pan'; start: Point; view: MapViewport } | undefined
+let gesture: { pointer: number; mode: 'draw' | 'pan' | 'select'; start: Point; view: MapViewport } | undefined
 function draw() {
   const g = canvas.value?.getContext('2d')
   if (!g) return
@@ -77,11 +78,17 @@ function move(event: PointerEvent) {
   if (!gesture || gesture.pointer !== event.pointerId) return
   const next = relative(event)
   if (gesture.mode === 'pan') view.value = panMap(gesture.view, gesture.start, next)
-  else dragEnd.value = mapCell(gesture.view, next)
+  else if (gesture.mode === 'draw') dragEnd.value = mapCell(gesture.view, next)
 }
 function up(event: PointerEvent) {
   if (gesture?.pointer !== event.pointerId) return
   move(event)
+  const point = mapCell(gesture.view, relative(event))
+  const clicked = gesture.mode === 'select' || gesture.mode === 'draw' && dragStart.value?.x === point.x && dragStart.value.y === point.y
+  if (clicked) {
+    const zone = zoneAt(zones.value, point)
+    if (gesture.mode === 'select' || zone && zone.id !== selectedId.value) { select(zone?.id); cancel() }
+  }
   gesture = undefined
 }
 function cancel() { gesture = undefined; dragStart.value = dragEnd.value = undefined }
@@ -122,13 +129,15 @@ function escapeFullscreen(event: KeyboardEvent) {
 function change(coverageChanged = true) { revision.value++; emit('change', coverageChanged) }
 function select(id?: number) {
   selectedId.value = id
-  name.value = props.valley.state.zones.find(zone => zone.id === id)?.name ?? ''
+  const zone = props.valley.state.zones.find(zone => zone.id === id)
+  name.value = zone?.name ?? ''
+  editKind.value = zone?.kind ?? kind.value
   mergeId.value = undefined
 }
 function apply(action: 'new' | 'add' | 'erase') {
   if (!draft.value) return
   const zone = editZone(props.valley.state, kind.value, draft.value, action === 'new' ? undefined : selectedId.value, action === 'erase')
-  if (!zone) { emit('failure', { ok: false, text: msg('district.editInvalid') }); return }
+  if (!zone) { emit('failure', { ok: false, text: msg('v041.zoneInvalid') }); return }
   select(zone.bounds.length ? zone.id : undefined)
   cancel()
   change()
@@ -140,13 +149,15 @@ function merge() {
 }
 function rename() {
   if (!selected.value) return
-  const value = name.value.trim()
-  const state = props.valley.state
-  state.zones = state.zones.map(zone => zone.id === selectedId.value ? { ...zone, name: value } : zone)
-  change(false)
+  const changedKind = editKind.value !== selected.value.kind
+  if (!updateZone(props.valley.state, selected.value.id, editKind.value, name.value)) {
+    emit('failure', { ok: false, text: msg('v041.zoneInvalid') }); return
+  }
+  mergeId.value = undefined
+  change(changedKind)
 }
 function remove() {
-  props.valley.state.zones = zones.value.filter(zone => zone.id !== selectedId.value)
+  if (selectedId.value !== undefined) removeZone(props.valley.state, selectedId.value)
   select(); change()
 }
 function toggle(event: Event) {
@@ -173,6 +184,7 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
     <div class="district-chart">
       <div class="district-nav button-row">
         <button class="button" :class="{ primary: mode === 'draw' }" :aria-pressed="mode === 'draw'" type="button" @click="mode = 'draw'"><Pencil :size="15" />{{ t('district.drawMode') }}</button>
+        <button class="button" :class="{ primary: mode === 'select' }" :aria-pressed="mode === 'select'" type="button" @click="mode = 'select'; cancel()"><MousePointer2 :size="15" />{{ t('v042.selectRegion') }}</button>
         <button class="button" :class="{ primary: mode === 'pan' }" :aria-pressed="mode === 'pan'" type="button" @click="mode = 'pan'"><Hand :size="15" />{{ t('district.panMode') }}</button>
         <button class="button" type="button" :aria-label="t('hud.zoomOut')" :disabled="view.zoom <= 1" @click="zoom(-1)"><Minus :size="15" /></button>
         <output class="district-zoom">{{ t('district.zoomReadout', { ratio: Math.round(view.zoom * 100) }) }}</output>
@@ -182,7 +194,7 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
           <component :is="expanded ? Shrink : Expand" :size="15" />
         </button>
       </div>
-      <canvas ref="canvas" role="img" :class="{ panning: mode === 'pan' }" :aria-label="t('district.map')" :width="size" :height="size"
+      <canvas ref="canvas" role="img" :class="{ panning: mode === 'pan', selecting: mode === 'select' }" :aria-label="t('district.map')" :width="size" :height="size"
         @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancelPointer" @lostpointercapture="cancelPointer" @wheel.prevent="wheel" />
       <small class="district-nav-hint">{{ t('district.mapControls') }}</small>
       <div class="button-row">
@@ -203,9 +215,10 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
         </select>
       </label>
       <template v-if="selected">
+        <label class="district-field">{{ t('v041.zoneUse') }}<select v-model="editKind"><option v-for="entry in zoneKinds" :key="entry" :value="entry">{{ t('district.kind.' + entry) }}</option></select></label>
         <label class="district-field">{{ t('district.name') }}<input v-model="name" maxlength="42" :placeholder="zoneName(selected)" @keydown.enter.prevent="rename" /></label>
         <div class="button-row">
-          <button class="button" @click="rename">{{ t('district.rename') }}</button>
+          <button class="button" @click="rename">{{ t('v041.zoneSave') }}</button>
           <button class="button" :disabled="!draft" @click="apply('add')">{{ t('district.expand') }}</button>
           <button class="button" :disabled="!draft" @click="apply('erase')">{{ t('district.shrink') }}</button>
         </div>
@@ -236,6 +249,7 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
 .district-expanded .district-chart { min-width: 0; }
 .district-layout { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(14rem, .84fr); gap: 1rem; }
 .district-chart canvas { display: block; width: 100%; aspect-ratio: 1; background: #263d38; outline: 2px solid #807757; outline-offset: -2px; image-rendering: pixelated; touch-action: none; cursor: crosshair; }
+.district-chart canvas.selecting { cursor: pointer; }
 .district-chart canvas.panning { cursor: grab; }
 .district-chart canvas.panning:active { cursor: grabbing; }
 .district-expanded .district-chart canvas { width: min(100%, 72dvh); margin-inline: auto; }

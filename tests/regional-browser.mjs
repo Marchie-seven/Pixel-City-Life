@@ -62,7 +62,7 @@ async function upload(archive, index = 1) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(url)
-  await expect(page.locator('.version')).toHaveText('v0.4.0')
+  await expect(page.locator('.version')).toHaveText('v0.4.2')
   await expect(cinema).toBeVisible()
   const frame = () => cinema.locator('canvas').evaluate(c => c.toDataURL())
   const start = await frame()
@@ -220,7 +220,7 @@ try {
     await upload(previous, 2)
     await expect(cinema).toHaveCount(0)
     const migrated = await exportSlot()
-    assert.equal(migrated.version, 9)
+    assert.equal(migrated.version, 11)
     for (const key of ['worldVersion', 'worldType', 'seed', 'player', 'bag', 'buildings', 'rank', 'research', 'day']) assert.deepEqual(migrated.state[key], previous.state[key])
     console.log('PASS · authentic previous v3 save restored without replay or position changes')
   }
