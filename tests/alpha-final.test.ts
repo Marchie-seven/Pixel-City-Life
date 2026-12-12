@@ -1,3 +1,4 @@
+import { finish } from './finish'
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
 import { surveyDistricts } from '../src/game/naturalDistricts'
@@ -59,7 +60,8 @@ describe('v0.3.2 final refinements', () => {
     expect(valley.placement('cottage', 80, 80).ok).toBe(true)
     expect(state.clearedVegetation).toBeUndefined()
     const outcome = valley.build('cottage', 80, 80)
-    const recovered = Math.max(0, Math.min(16, 280 - (used - 12)))
+    const recovered = Math.max(0, Math.min(16, 280 - used))
+    finish(valley)
     expect(state.bag.wood).toBe(initialWood - 12 + recovered)
     expect(outcome.text).toMatchObject({ key: recovered === 16 ? 'clearing.withWood' : 'clearing.overflow' })
     expect(Object.keys(state.clearedVegetation!)).toHaveLength(4)

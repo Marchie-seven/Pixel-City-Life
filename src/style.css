@@ -699,12 +699,17 @@ body { background: radial-gradient(ellipse at 12% 4%, #fffae8 0, transparent 49%
 @media (max-width: 650px) { .cancel-placement-key { display: none; } .dev-overlay { top: auto; bottom: 55px; } }
 .office-chip{background:#eae4c7;border:1px solid #bab18a;color:#405842;border-radius:5px;margin-top:5px;padding:2px 7px;font-size:11px}
 .opening-frame{position:fixed;inset:0;z-index:60;display:grid;place-content:center;background:#14271f;padding:18px;gap:12px;color:#f8eed2}
-.opening-film{position:relative;width:min(1040px,94vw,145vh);border:3px solid #b7a06f;box-shadow:0 8px 40px #08160f;border-radius:9px;overflow:hidden;background:#243a31}
+.opening-film{position:relative;width:min(1040px,94vw,max(280px,calc(200dvh - 420px)));border:3px solid #b7a06f;box-shadow:0 8px 40px #08160f;border-radius:9px;overflow:hidden;background:#243a31}
 .opening-film canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
-.opening-caption{position:absolute;bottom:0;left:0;right:0;padding:clamp(9px,2.4vw,23px);background:linear-gradient(transparent,#152820ec 34%);animation:opening-caption .4s ease-out}
+.opening-caption{min-height:calc(33px + clamp(36px,4.95vw,54px) + clamp(16px,2.8vw,30px));padding:clamp(8px,1.4vw,15px);background:#152820;animation:opening-caption .4s ease-out}
 .opening-caption strong{color:#eed498}.opening-caption p{margin-top:4px;font-size:clamp(12px,1.65vw,18px);line-height:1.5}
 .opening-controls{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#e3d1a5}.opening-chapter{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;background:#22362ddd;font-family:var(--serif);animation:opening-caption 1.25s ease}
 .opening-chapter h2{font-size:clamp(24px,4.5vw,50px);text-align:center}.opening-chapter p{margin-top:12px}
+@media(max-width:760px),(max-height:490px){
+  .opening-frame{padding:5px;gap:5px}
+  .opening-film{margin:auto}
+  .opening-caption{min-height:102px;padding:5px 10px;font-size:13px}
+}
 @keyframes opening-caption{from{opacity:0}to{opacity:1}}
 .plan-toolbar{position:absolute;bottom:48px;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;color:#f2e7c1;background:#263d32f5;border:1px solid #9eaa76;border-radius:7px;padding:7px;z-index:6;font-size:12px}
 .resident-panel .farm-overview { display: block; }
@@ -724,4 +729,4 @@ body { background: radial-gradient(ellipse at 12% 4%, #fffae8 0, transparent 49%
 .prosperity-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:4px}.prosperity-meters div{display:flex;align-items:center;gap:4px}.prosperity-meters meter{margin-left:auto;width:70px}
 .output-trend{display:flex;align-items:end;gap:8px;height:86px;padding-bottom:14px;border-bottom:1px solid #ac9871}.output-trend div{height:100%;display:flex;align-items:end;gap:1px;position:relative;flex:1;max-width:50px}.output-trend span,.output-trend i{background:#7f9c66;flex:1}.output-trend i{background:#d0a66d}.output-trend small{position:absolute;bottom:-14px;left:35%;font-size:9px}
 .industry-rows article{display:grid;grid-template-columns:repeat(auto-fit,minmax(166px,1fr));align-items:start}
-@media(max-width:650px){.opening-film{width:95vw}.opening-caption{padding:5px 10px}.opening-frame{padding:7px}.plan-toolbar{gap:4px}.plan-toolbar .button{min-height:29px}}
+@media(max-width:650px){.opening-film{width:min(95vw,max(260px,calc(200dvh - 360px)))}.opening-caption{padding:5px 10px}.opening-frame{padding:7px}.plan-toolbar{gap:4px}.plan-toolbar .button{min-height:29px}}

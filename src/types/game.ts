@@ -48,7 +48,7 @@ export interface Content {
   translations?: ContentTranslations
 }
 export interface Building extends Point {
-  name?: string; workZone?: number; recipe?: 'tools'; owner?: string;
+  name?: string; workZone?: number; recipe?: 'tools'; owner?: string; forSale?: boolean; bridge?: { axis: 'x' | 'y'; length: number };
   construction?: import('../game/systems/construction').Construction
   orientation?: import('../game/footprint').Orientation
   uid: string; kind: string; level: number; condition: number; original?: boolean

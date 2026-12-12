@@ -62,7 +62,7 @@ async function upload(archive, index = 1) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(url)
-  await expect(page.locator('.version')).toHaveText('v0.4.2')
+  await expect(page.locator('.version')).toHaveText('v0.4.3')
   await expect(cinema).toBeVisible()
   const frame = () => cinema.locator('canvas').evaluate(c => c.toDataURL())
   const start = await frame()

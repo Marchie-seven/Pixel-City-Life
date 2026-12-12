@@ -1,7 +1,8 @@
 import type { Building, BuildingDef, GameState, Resources } from '../../types/game'
 import { msg } from '../../types/localization'
 import { stock } from './debugRules'
-import { removeResources } from './economy'
+import { materialValue } from './residentEconomy'
+import { money, removeResources } from './economy'
 import { recordNotice } from './notices'
 import { count } from './narrative'
 
@@ -12,6 +13,7 @@ export interface Construction {
   materials: Resources
   paid: number
   prepaid?: true
+  materialEscrow?: Resources
   upgradeTo?: number
   overRoad?: true
 }
@@ -59,6 +61,7 @@ export function advanceConstruction(state: GameState, building: Building, points
     project.progress = next
   }
   if (project.progress < project.required) return 'work'
+  if (project.materialEscrow) money(state, materialValue(project.materials, project.materialEscrow))
   delete building.construction
   building.condition = 100
   if (project.upgradeTo) building.level = project.upgradeTo

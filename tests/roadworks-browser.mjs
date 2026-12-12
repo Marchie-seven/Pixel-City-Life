@@ -25,7 +25,7 @@ try {
   await button('Pause time').click()
   await button('Hide tutorial').click()
   await expect.poll(async () => (await current()).speed).toBe(0)
-  await expect(page.locator('.version')).toHaveText('v0.4.2')
+  await expect(page.locator('.version')).toHaveText('v0.4.3')
   const state = await current()
   const path = await page.evaluate(async state => {
     const { Valley } = await import('/src/game/engine.ts')
@@ -47,9 +47,7 @@ try {
   const screen = p => [box.x + box.width / 2 + ((p.x + .5) * 16 - Math.round(state.player.x * 16)) * zoom,
     box.y + box.height / 2 + ((p.y + .5) * 16 - Math.round(state.player.y * 16)) * zoom]
   await page.keyboard.press('b')
-  const commission = dialog.getByRole('checkbox', { name: 'Commission a resident crew' })
-  assert((await commission.boundingBox()).width <= 18)
-  await commission.check()
+  await expect(dialog.locator('.commission-toggle')).toHaveCount(0)
   await dialog.getByRole('button', { name: /^Dirt Path/ }).click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(() => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, screen(path[0]))).toBe('CANVAS')

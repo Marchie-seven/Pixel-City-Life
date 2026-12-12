@@ -54,16 +54,16 @@ async function inspect(point, player) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.4.2')
+  await expect(page.locator('.version')).toHaveText('v0.4.3')
   await btn('Skip prologue').click()
   await btn('Pause time').click()
   await expect.poll(async () => (await saved()).state.speed).toBe(0)
   const first = await saved()
   assert.equal(first.state.population, 10)
-  assert.equal(Object.keys(first.state.homes).length, 8)
+  assert.equal(Object.keys(first.state.homes).length, 10)
   await btn('Town Hall').click()
   await expect(dialog).toContainText('Housed residents')
-  await expect(dialog).toContainText('No vacant housing')
+  await expect(dialog).not.toContainText('No vacant housing')
   await expect(dialog).toContainText('Population limit')
   await btn('Employment statistics', dialog).click()
   await expect(dialog.getByRole('row', { name: /Miner/ })).toContainText('45')
@@ -111,6 +111,7 @@ try {
     delete save.state.residentSerial
     save.state.population = 4
     const state = save.state
+    state.buildings = state.buildings.filter(b=>b.uid !== 'village-lodge')
     state.tutorial.status = 'skipped'
     state.bag.food = 100
     state.buildings.find(b => b.uid === 'cooperative').level = 2
@@ -132,7 +133,16 @@ try {
   await page.keyboard.press('b')
   await dialog.getByRole('button', { name: /^Wood Cottage/ }).click()
   await clickTile(fixture.site, player)
-  await expect(page.locator('.toast')).toContainText('Wood Cottage built')
+  await expect(page.locator('.toast')).toContainText('Commissioned Wood Cottage')
+  await page.evaluate(async () => {
+    const { useSession } = await import('/src/stores/session.ts')
+    const session = useSession(), v = session.valley, site = v.state.buildings.at(-1)
+    if (!v.state.buildings.some(b=>b.kind==='builders-guild')) v.residents.assignBatch(['theo','oren'],'builder',site.uid)
+    v.setSpeed(1)
+    for (let i=0;i<630 && site.construction;i++) v.tick(235)
+    v.setSpeed(0)
+    await session.save()
+  })
   await page.keyboard.press('Escape')
   await inspect(fixture.site, player)
   await expect(dialog).toContainText('Occupants 2 / 4')
@@ -151,7 +161,7 @@ try {
   await expect(dialog).toContainText('moved into town')
   await close()
   await page.reload()
-  await expect(page.locator('.version')).toHaveText('v0.4.2')
+  await expect(page.locator('.version')).toHaveText('v0.4.3')
   await btn('Town Hall').click()
   await btn('Residents & jobs', dialog).click()
   await dialog.locator('.resident-choice button').filter({ hasText: newcomer.name }).click()

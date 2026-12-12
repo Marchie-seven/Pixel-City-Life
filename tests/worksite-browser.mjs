@@ -30,7 +30,7 @@ async function save(close = true) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.4.2')
+  await expect(page.locator('.version')).toHaveText('v0.4.3')
   await button('Skip prologue').click()
   await button('Pause time').click()
   await expect.poll(async () => (await archive())?.state.speed).toBe(0)
@@ -79,10 +79,10 @@ try {
   const screen = [box.x + box.width / 2 + ((x + .5) * 16 - Math.round(player.x * 16)) * zoom,
     box.y + box.height / 2 + ((y + .5) * 16 - Math.round(player.y * 16)) * zoom]
   await page.keyboard.press('b')
-  await dialog.getByRole('checkbox', { name: 'Commission a resident crew' }).check()
+  await expect(dialog.locator('.commission-toggle')).toHaveCount(0)
   await dialog.getByRole('button', { name: /^Wood Cottage/ }).click()
   await page.mouse.click(...screen)
-  await expect(page.locator('.toast')).toContainText('Placed the Wood Cottage site')
+  await expect(page.locator('.toast')).toContainText('Commissioned Wood Cottage')
   await expect.poll(async () => (await archive())?.state.buildings.at(-1).construction?.progress).toBe(0)
   assert.equal((await archive()).state.gold, gold - 480)
   await page.keyboard.press('Escape')

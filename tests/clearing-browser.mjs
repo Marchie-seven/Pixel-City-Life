@@ -32,7 +32,7 @@ const toast = text => expect(page.locator('.toast')).toContainText(text)
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(base)
-  await expect(page.locator('.version')).toHaveText('v0.4.2')
+  await expect(page.locator('.version')).toHaveText('v0.4.3')
   await button('Skip prologue').click()
   await button('Pause time').click()
   await button('Hide tutorial').click()
@@ -88,15 +88,15 @@ try {
   after = (await saved()).state
   assert.equal(after.gold, initial.gold - 26)
   assert.equal(after.bag.wood, initial.bag.wood + 4)
-  assert.equal(after.bag.stone, initial.bag.stone - 1)
+  assert.equal(after.bag.stone, initial.bag.stone)
   await page.keyboard.press('Escape')
   await selectCottage()
   await page.mouse.click(...screen(cottage))
-  await toast('Wood Cottage built')
+  await toast('Commissioned Wood Cottage')
   await expect.poll(async () => (await saved()).state.buildings.length).toBe(initial.buildings.length + 2)
   const construction = (await saved()).state
   assert.equal(construction.gold, after.gold - 480)
-  assert.equal(construction.bag.wood, after.bag.wood - 12 + cottageClearing.wood)
+  assert.equal(construction.bag.wood, after.bag.wood + cottageClearing.wood)
   for (const where of cottageClearing.vegetation) assert.equal(construction.clearedVegetation[where], true)
   await page.keyboard.press('Escape')
 

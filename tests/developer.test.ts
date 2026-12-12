@@ -48,6 +48,7 @@ describe('developer resources and permissions', () => {
     expect(valley.useTool('sickle', { x: 62, y: 63 }).ok).toBe(true)
     expect(state.bag['turnip-seed']).toBe(1)
     expect(state.bag.turnip).toBeGreaterThan(0)
+    tool.toggle('instantBuild', true)
     expect(valley.build('cottage', 64, 64).ok).toBe(false)
     tool.toggle('freeBuild', true)
     expect(valley.build('park', 64, 64).ok).toBe(true)

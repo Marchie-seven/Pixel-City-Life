@@ -55,7 +55,7 @@ try {
   const chart = page.locator('.world-chart')
   await expect(chart).toBeVisible()
   await expect(chart).toContainText('greenland')
-  await expect(chart).toContainText('G4')
+  await expect(chart).toContainText('G6')
   const previewTerrain = await chart.locator('canvas').evaluate(c => {
     const g = c.getContext('2d')
     return Array.from({ length: 256 }, (_, i) => Array.from(g.getImageData(11 + (i % 16) * 32, 15 + Math.floor(i / 16) * 32, 1, 1).data))

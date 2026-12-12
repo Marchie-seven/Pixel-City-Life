@@ -1,3 +1,4 @@
+import { finish } from './finish'
 import { describe, expect, it } from 'vitest'
 import type { Building } from '../src/types/game'
 import { createState, Valley } from '../src/game/engine'
@@ -58,13 +59,15 @@ describe('v0.4.1 resident economy and land development', () => {
     const definition = state.content.buildings.find(b => b.id === 'cottage')!
     Object.assign(state.bag, { wood: 70, stone: 60 })
     const quote = privateQuote(state, definition.price, definition.materials)
+    editZone(state, 'housing', { x: 60, y: 54, width: 2, height: 2 })
     account.savings = quote.total + 12
     const wood = state.bag.wood
     autonomousDay(valley)
     const home = state.buildings.find(b => b.owner === 'mira')!
     expect(home?.construction).toMatchObject({ progress: 0, prepaid: true })
     expect(account.savings).toBe(12)
-    expect(state.gold).toBe(before + quote.value)
+    expect(state.gold).toBe(before)
+    expect(home.construction?.materialEscrow).toEqual(quote.rates)
     expect(state.bag.wood).toBe(wood - definition.materials.wood)
     expect(state.homes.mira).not.toBe(home.uid)
     const restored = new Valley(decodeSave(encodeSave(state)).state)
@@ -115,6 +118,7 @@ describe('v0.4.1 resident economy and land development', () => {
     world.tiles[62 * MAP_SIZE + 72] = 'road'
     world.tiles[62 * MAP_SIZE + 73] = 'sand'
     expect(valley.build('roadworks', 72, 57).ok).toBe(true)
+    finish(valley)
     const depot = state.buildings.at(-1)!
     expect(valley.residents.assign('oren', 'road-worker', depot.uid).ok).toBe(true)
     station(valley, 'oren', { x: 73.5, y: 61.5 })

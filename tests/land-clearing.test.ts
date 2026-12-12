@@ -1,3 +1,4 @@
+import { finish } from './finish'
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
 import { initialViewport, mapCell, mapPoint, panMap, zoomMap } from '../src/game/mapViewport'
@@ -52,6 +53,7 @@ describe('construction and land clearing', () => {
     expect(valley.placement('farm', 80, 80, false, 1).ok).toBe(true)
     expect(state.clearedVegetation).toBeUndefined()
     expect(valley.build('farm', 80, 80, 1).ok).toBe(true)
+    finish(valley)
     expect(state.bag.wood).toBe(wood - farm.materials.wood + 8)
     expect(state.gold).toBe(gold - farm.price)
     expect(buildingAt(state, 81, 82)?.orientation).toBe(1)
@@ -75,9 +77,10 @@ describe('construction and land clearing', () => {
     state.bag.food += storage(state) - Object.values(state.bag).reduce((sum, count) => sum + count, 0)
     const full = structuredClone(state)
     const road = [{ x: 80, y: 80 }]
-    expect(quotePlan(valley, 'road', road).recovery).toEqual({ kept: 1, discarded: 3 })
+    expect(quotePlan(valley, 'road', road).recovery).toEqual({ kept: 0, discarded: 4 })
     expect(applyPlan(valley, 'road', road).ok).toBe(true)
-    expect(state.bag.wood).toBe(full.bag.wood + 1)
+    expect(state.bag.wood).toBe(full.bag.wood)
+    finish(valley)
     expect(state.bag.stone).toBe(full.bag.stone - 1)
     expect(state.clearedVegetation?.['80,80']).toBe(true)
   })

@@ -1,3 +1,4 @@
+import { finish } from './finish'
 import { editZone } from '../src/game/systems/zones'
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
@@ -29,6 +30,7 @@ describe('living world progression', () => {
     expect(valley.state.research.queue).toEqual(['construction'])
     expect(valley.state.notices.some(n => n.kind === 'research')).toBe(true)
     expect(valley.build('well', x, y).ok).toBe(true)
+    finish(valley)
     const bed = valley.state.plots['60,66']
     bed.watered = false
     const previous = bed.growth
@@ -45,6 +47,7 @@ describe('living world progression', () => {
     const site = candidates.find(p => valley.placement('sawmill', p.x, p.y).ok)
     expect(site).toBeDefined()
     expect(valley.build('sawmill', site!.x, site!.y).ok).toBe(true)
+    finish(valley)
     state.zones = []
     editZone(state, 'industry', { ...site!, width: 3, height: 3 })
     const mill = state.buildings.at(-1)!

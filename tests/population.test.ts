@@ -1,3 +1,4 @@
+import { finish } from './finish'
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
 import { GENERATOR_VERSION, villagePoint } from '../src/game/generation'
@@ -12,7 +13,9 @@ import { DeveloperTools } from '../src/game/systems/developer'
 import { decodeSave, encodeSave } from '../src/services/saves'
 
 function town() {
-  const valley = new Valley(createState(undefined, undefined, undefined, GENERATOR_VERSION))
+  const legacy = createState(undefined, undefined, undefined, GENERATOR_VERSION)
+  legacy.buildings = legacy.buildings.filter(b => !b.uid.startsWith('village-'))
+  const valley = new Valley(legacy)
   valley.state.bag.food = 90
   valley.state.buildings.find(b => b.uid === 'cooperative')!.level = 2
   valley.state.tutorial.status = 'skipped'
@@ -38,6 +41,7 @@ describe('population and housing', () => {
     valley.nextDay()
     expect(state.population).toBe(10)
     expect(valley.build('cottage', 65, 54).ok).toBe(true)
+    finish(valley)
     expect(housingSummary(state)).toEqual({ total: 12, housed: 10, free: 2, unhoused: 0 })
     const forecast = forecastTown(state)
     expect(forecast.arrivals).toBe(2)
@@ -76,6 +80,7 @@ describe('population and housing', () => {
       .find(({ x, y }) => valley.placement('cottage', x, y).ok)!
     expect(origin).toBeDefined()
     expect(valley.build('cottage', origin.x, origin.y).ok).toBe(true)
+    finish(valley)
     const alternate = state.buildings.at(-1)!
     expect(valley.manage(site.uid, 'remove').ok).toBe(true)
     expect(occupants.every(id => state.homes[id] === alternate.uid)).toBe(true)
@@ -112,6 +117,7 @@ describe('population and housing', () => {
   it('limits story arrivals to beds and carries normal day changes across pause and speed', () => {
     const valley = town(), { state } = valley
     expect(valley.build('cottage', 65, 54).ok).toBe(true)
+    finish(valley)
     applyEffects(state, [{ population: 1 }])
     valley.refresh()
     expect(state.population).toBe(11)

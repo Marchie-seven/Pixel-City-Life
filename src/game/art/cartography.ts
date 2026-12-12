@@ -1,3 +1,4 @@
+import { bridgeSize } from '../world'
 import { footprint } from '../footprint'
 import type { GameState } from '../../types/game'
 import { getTile, MAP_SIZE, noise, type World } from '../world'
@@ -37,11 +38,11 @@ export function drawStructures(g: CanvasRenderingContext2D, state: GameState, sx
     const definition = state.content.buildings.find(def => def.id === building.kind)
     if (!definition) continue
     const x = (building.x - sx) * SCALE, y = (building.y - sy) * SCALE
-    const { width, height } = footprint(definition, building.orientation)
+    const { width, height } = building.bridge ? bridgeSize(building.bridge) : footprint(definition, building.orientation)
     const w = width * SCALE, h = height * SCALE
     if (definition.art === 'road') {
       const paved = building.kind === 'stone-road'
-      g.fillStyle = paved ? '#aaa796' : minimapColors.road; g.fillRect(x, y, w, h)
+      g.fillStyle = building.construction ? '#e2c079' : building.bridge ? '#8e694d' : paved ? '#aaa796' : minimapColors.road; g.fillRect(x, y, w, h)
       g.fillStyle = paved ? '#7d8278' : '#baa270'; g.fillRect(x, y + h - 1, w, 1)
       continue
     }

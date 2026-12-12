@@ -48,6 +48,7 @@ import { artIcon, tools } from './game/art/icons'
 import { footprint, rotate, type Orientation } from './game/footprint'
 import { actorSprite, buildingSprite } from './game/art/sprites'
 import { dayOfSeason, seasonOf, yearOf } from './game/systems/calendar'
+import { listingPrice } from './game/systems/residentEconomy'
 import { constructionMinutes, constructionMissing } from './game/systems/construction'
 import { buildCostCheck, cityStats, findBuilding, stages, upgradeQuote } from './game/systems/economy'
 import { accept, available, claim, progress, readyToSubmit } from './game/systems/narrative'
@@ -69,7 +70,7 @@ const panel = computed<Panel>(() => menu.value.at(-1)?.name ?? '')
 let menuId = 0
 const tool = computed(() => state.value.equippedTool)
 const blueprint = ref('')
-const commissioned = ref(false)
+const commissioned = computed(() => !debugEnabled(state.value, 'instantBuild'))
 const orientation = ref<Orientation>(0)
 let failedPlacement: Point | undefined
 function rotateBuild() { orientation.value = rotate(orientation.value); failedPlacement = undefined }
@@ -141,6 +142,7 @@ const sideQuests = computed(() => state.value.content.quests.filter(quest => que
   && (available(state.value, quest) || state.value.quests[quest.id]?.status === 'active')))
 const homestead = computed(() => state.value.buildings.find(entry => entry.uid === 'homestead'))
 const building = computed(() => { void miniTick.value; return state.value.buildings.find(b => b.uid === detail.value) })
+const orders = computed(() => { void miniTick.value; return state.value.buildings.filter(b => b.construction) })
 const constructionStatus = computed(() => {
   void miniTick.value
   const site = building.value, order = site?.construction
@@ -546,6 +548,7 @@ onUnmounted(() => {
             <div v-if="planning" class="plan-toolbar">
               <div><strong>{{ t('alpha.mode.' + planning) }}</strong><small>{{ t('alpha.dragHint') }} · {{ t('district.cancelBuild') }}</small></div>
               <div v-if="draft"><strong>{{ t('alpha.planQuote', { count: draft.effective.length, cost: gold(draft.cost), energy: draft.energy }) }}</strong>
+                <small v-if="draft.bridgeLength">{{ t('projects.bridge', { length: draft.bridgeLength }) }}</small>
                 <small v-if="draft.staged">{{ t('v041.roadCommission') }}</small>
                 <small v-if="planning === 'till' && draft.invalid.length" class="plan-skipped"><i aria-hidden="true">×</i> {{ t('clearing.skipped', { count: draft.invalid.length }) }}</small>
                 <small v-if="draft.recovery.discarded">{{ t('clearing.overflowQuote', draft.recovery) }}</small>
@@ -757,8 +760,17 @@ onUnmounted(() => {
       <div v-else-if="page.name === 'build'">
         <div class="build-toolbar"><span><Grid2X2 :size="16" /> {{ t('build.select') }}</span><button class="button" @click="managing = true; blueprint = ''; close()"><Hammer :size="16" /> {{ t('build.manage') }}</button></div>
         <div class="button-row plan-entry"><button class="button" @click="planMode('till')">{{ t('alpha.mode.till') }}</button><button class="button" @click="planMode('plant')">{{ t('alpha.mode.plant') }}</button><button class="button" @click="show('bulk')">{{ t('alpha.bulk') }}</button><button class="button" @click="show('zones')">{{ t('panel.zones') }}</button></div>
-        <label class="commission-toggle checkline"><input v-model="commissioned" type="checkbox" /> {{ t('worksite.toggle') }}</label>
         <p v-if="commissioned">{{ t('worksite.help') }}</p>
+        <details v-if="orders.length" class="worksite-card">
+          <summary>{{ t('projects.queue', { count: orders.length }) }}</summary>
+          <div class="button-row">
+            <button class="button" v-for="site in orders" :key="site.uid" @click="openBuilding(site.uid)">
+              {{ site.bridge ? t('projects.bridge', { length: site.bridge.length }) : ct('buildings', site.kind, 'name') }}
+              ({{ site.x }}, {{ site.y }}) · {{ site.owner ? t('projects.owner', { name: ct('npcs', site.owner, 'name') }) : t('projects.public') }}
+              · {{ Math.floor(100 * site.construction!.progress / site.construction!.required) }}%
+            </button>
+          </div>
+        </details>
         <div class="blueprint-grid"><button v-for="def in state.content.buildings" :key="def.id" class="blueprint" :disabled="lockedByStage(def) || !!lockedByScience(def)" :title="constructionHint(def)" @click="chooseBuild(def.id)">
           <div class="blueprint-picture"><img :src="displayArt(def)" alt="" /></div>
           <span class="blueprint-copy"><strong>{{ ct('buildings', def.id, 'name') }}</strong><small>{{ ct('buildings', def.id, 'description') }}</small><span v-if="lockedByStage(def)" class="soft-tag">{{ t('build.locked', { stage: t('stage.' + def.stage) }) }}</span><span v-else-if="lockedByScience(def)" class="soft-tag">{{ constructionHint(def) }}</span><span v-else class="build-price">{{ gold(def.price) }} <i /> {{ formatMaterials(def.materials) }}</span><small v-if="commissioned">{{ t('worksite.hours', { hours: n(constructionMinutes(def) / 60, { maximumFractionDigits: 1 }) }) }}</small></span>
@@ -768,22 +780,29 @@ onUnmounted(() => {
       <div v-else-if="page.name === 'manage' && building && buildingDef" class="manage-panel">
         <div class="dialogue-profile"><img :src="displayArt(buildingDef, building.level, building.orientation)" alt="" /><div><strong>{{ constructionStatus ? t('worksite.site') : t('build.level', { level: building.level, condition: building.condition }) }}</strong><p>{{ ct('buildings', buildingDef.id, 'description') }}</p><small v-if="!constructionStatus">{{ t('build.running', { upkeep: gold(buildingDef.upkeep * building.level), jobs: buildingDef.jobs * building.level, housing: buildingDef.housing * building.level }) }}</small></div></div>
         <WorksiteSettings v-if="!building.construction && buildingDef.jobs > 0" :key="building.uid" :state="state" :building="building" :tick="miniTick" @change="outcome => { valley.residents.rebuild(); report(outcome, true) }" @map="show('map', false, false, building.uid)" />
+        <strong v-if="building.bridge">{{ t('projects.bridge', { length: building.bridge.length }) }}</strong>
+        <strong v-if="buildingDef.housing || constructionStatus">{{ building.owner ? t('projects.owner', { name: ct('npcs', building.owner, 'name') }) : t('projects.public') }}</strong>
+        <div v-if="listingPrice(state, building)" class="worksite-card">
+          <p>{{ t('projects.market') }}</p>
+          <button class="button" @click="building.forSale = !building.forSale; game.dirty(); miniTick++">{{ t(building.forSale ? 'projects.withdraw' : 'projects.list', { price: gold(listingPrice(state, building)) }) }}</button>
+        </div>
         <HousingDetails v-if="buildingDef.housing > 0" :state="state" :building="building" :tick="miniTick" />
         <div v-if="constructionStatus" class="worksite-card">
           <strong>{{ t('worksite.progress', { percent: constructionStatus.percent, count: constructionStatus.crew }) }}</strong>
           <progress :value="constructionStatus.order.progress" :max="constructionStatus.order.required" :aria-label="t('worksite.site')" />
           <p v-if="Object.keys(constructionStatus.missing).length">{{ t('worksite.missing', { materials: formatMaterials(constructionStatus.missing) }) }}</p>
+          <p v-else-if="!constructionStatus.crew">{{ t('projects.wait') }}</p>
           <button class="button primary" @click="show('residents', false, false, building.uid)">{{ t(buildingDef.art === 'road' ? 'v041.assignRoad' : 'worksite.assign') }}</button>
         </div>
         <div class="choice-list">
-          <button v-if="!buildingAction && !constructionStatus" class="button" :disabled="building.level >= 3 || buildingDef.art === 'road'" :title="upgradeCost ? translate(buildCostCheck(state, upgradeCost.price, upgradeCost.materials).text) || t('method.upgrade') : t('feedback.upgradeLimit')" @click="buildingAction = 'upgrade'">{{ t('build.upgrade', { price: gold(upgradeCost?.price ?? 0) }) }} <small>{{ upgradeCost ? formatMaterials(upgradeCost.materials) : '' }}</small></button>
+          <button v-if="!buildingAction && !constructionStatus && !building.owner" class="button" :disabled="building.level >= 3 || buildingDef.art === 'road'" :title="upgradeCost ? translate(buildCostCheck(state, upgradeCost.price, upgradeCost.materials).text) || t('method.upgrade') : t('feedback.upgradeLimit')" @click="buildingAction = 'upgrade'">{{ t('build.upgrade', { price: gold(upgradeCost?.price ?? 0) }) }} <small>{{ upgradeCost ? formatMaterials(upgradeCost.materials) : '' }}</small></button>
           <div v-if="buildingAction === 'upgrade' && upgradeCost" class="notice">
             <strong>{{ t('dev.upgradePreview', { level: building.level + 1, price: gold(upgradeCost.price) }) }}</strong><p>{{ formatMaterials(upgradeCost.materials) }}</p>
             <button class="button primary" @click="manage('upgrade')">{{ t('dev.confirmUpgrade') }}</button><button class="button" @click="buildingAction = ''">{{ t('ui.cancel') }}</button>
           </div>
           <button v-if="!constructionStatus" class="button" :disabled="building.condition >= 100" @click="manage('repair')">{{ t('build.repair', { price: gold(Math.max(8, Math.ceil(buildingDef.price * (100 - building.condition) / 340))) }) }}</button>
-          <button v-if="!building.original && !buildingAction" class="button danger" @click="buildingAction = 'remove'">{{ t('build.remove') }}</button>
-          <div v-if="buildingAction === 'remove'" class="notice"><strong>{{ t('build.removeQuestion', { building: ct('buildings', buildingDef.id, 'name') }) }}</strong><button class="button danger" @click="manage('remove')">{{ t('build.confirmRemoval') }}</button><button class="button" @click="buildingAction = ''">{{ t('ui.cancel') }}</button></div>
+          <button v-if="(!building.original || building.construction?.upgradeTo) && !buildingAction" class="button danger" @click="buildingAction = 'remove'">{{ t(constructionStatus ? 'projects.cancel' : 'build.remove') }}</button>
+          <div v-if="buildingAction === 'remove'" class="notice"><strong>{{ constructionStatus ? t('projects.confirm') : t('build.removeQuestion', { building: ct('buildings', buildingDef.id, 'name') }) }}</strong><button class="button danger" @click="manage('remove')">{{ t(constructionStatus ? 'projects.cancel' : 'build.confirmRemoval') }}</button><button class="button" @click="buildingAction = ''">{{ t('ui.cancel') }}</button></div>
           <button v-if="building.uid === 'homestead'" class="button" @click="show('rest', false, false, building.uid)"><Moon :size="16" /> {{ t('build.rest') }}</button>
           <button v-if="!constructionStatus && buildingDef.art === 'clinic' && buildingDef.id !== 'fire-station'" class="button primary" @click="report(valley.visitFacility(building.uid, 'care'), true)"><Heart :size="16" /> {{ t('build.clinic') }}</button>
           <button v-if="!constructionStatus && buildingDef.art === 'hall'" class="button primary" @click="report(valley.visitFacility(building.uid, 'grant'), true)"><Coins :size="16" /> {{ t('build.grant') }}</button>

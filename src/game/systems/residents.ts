@@ -4,6 +4,7 @@ import { defaultContent } from '../../data/content'
 import type { Building, Direction, GameState, NPCDef, Outcome, Point, Resources, Tool } from '../../types/game'
 import { msg } from '../../types/localization'
 import { FarmWork } from './farmWork'
+import { banks } from './bridges'
 import { advanceConstruction, constructionMissing, scaffoldSlots } from './construction'
 import { itemDiff, workRate, WORK_REST, WORK_RULES, WORK_SHIFT } from './workRules'
 import { entrance } from '../footprint'
@@ -68,6 +69,7 @@ export function jobSites(state: GameState, profession: Profession) {
   return state.buildings.filter(building => {
     const def = findBuilding(state, building.kind)
     const exclusive: Partial<Record<string, Profession>> = { 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger', roadworks: 'road-worker' }
+    if (profession === 'builder' && building.construction && def && def.art !== 'road') return true
     if (!def || exclusive[building.kind] && exclusive[building.kind] !== profession) return false
     if (profession === 'road-worker') return building.kind === 'roadworks' && !building.construction || def.art === 'road' && !!building.construction
     return (profession === 'builder' ? def.art !== 'road' : !building.construction && def.jobs > 0 && workplaces[profession].includes(def.art))
@@ -157,6 +159,13 @@ export class ResidentLife {
         activity: 'free', hunger: 18 + variation % 16, fatigue: 14 + (variation >>> 8) % 12,
         satisfaction: Math.max(0, Math.min(100, state.satisfaction + (newcomer ? (variation >>> 16) % 13 - 6 : 0))),
         cargo: {}, lastMeal: 0, lastShop: 0, lastWork: timeOf(state), ...(isNewcomer(npc.id) ? { training: 0 } : {}) }
+      if (!stored && state.worldVersion >= 2 && !newcomer) {
+        const station = npc.id === 'theo' || npc.id === 'oren' ? 'village-guild' : npc.id === 'finn' ? 'village-roads' : undefined
+        if (station && state.buildings.some(site => site.uid === station)) {
+          person.profession = station === 'village-roads' ? 'road-worker' : 'builder'
+          person.workplace = station
+        }
+      }
       occupied.add(key(Math.floor(x), Math.floor(y)))
       person.account ??= newAccount()
       person.x = x; person.y = y
@@ -440,7 +449,7 @@ export class ResidentLife {
     const home = this.home(id) ?? this.authored(npc, npc.home)
     let work = person.workplace ? this.buildings.get(person.workplace) : undefined
     if (work && work.condition <= 0 && (!work.construction || !constructionRole(person.profession))) work = undefined
-    if (work?.kind === 'builders-guild' || work?.kind === 'roadworks') work = this.guildProject(id, actor, work.kind === 'roadworks') ?? work
+    if (work && (!work.construction || work.construction.upgradeTo) && (work.kind === 'builders-guild' || work.kind === 'roadworks')) work = this.guildProject(id, actor, work.kind === 'roadworks') ?? work
     const stagger = state.population >= 50 ? (index * 17 % 9) * 10 : 0
     const shift = minute >= WORK_SHIFT.start + (state.population >= 50 ? stagger : (index % 3) * 20) && minute < WORK_SHIFT.end + stagger
     actor.tool = undefined
@@ -505,15 +514,24 @@ export class ResidentLife {
     person.activity = 'free'
     this.go(actor, this.authored(npc, this.routine(npc)), 3)
   }
+  private bank(actor: Walker, site: Building) {
+    return banks(site, site.bridge!).map(p => ({ x: p.x + .5, y: p.y + .5 }))
+      .sort((a, b) => Math.hypot(actor.x - a.x, actor.y - a.y) - Math.hypot(actor.x - b.x, actor.y - b.y))
+      .find(point => this.nav.canReach(actor, point))
+  }
+  private availableSite(actor: Walker, site: Building) {
+    return !!site.construction && !Object.keys(constructionMissing(this.state, site.construction)).length &&
+      (site.bridge ? !!this.bank(actor, site) : this.nav.canReach(actor, this.sitePoint(site), 3))
+  }
   private guildProject(id: string, actor: Walker, roads: boolean) {
     const { state } = this
-    const existing = state.buildings.find(site => site.uid === this.guildCrews.get(id) && site.construction && (findBuilding(state, site.kind)?.art === 'road') === roads)
-    if (existing && [...this.guildCrews].filter(([worker, uid]) => uid === existing.uid && worker < id).length
+    const existing = this.buildings.get(this.guildCrews.get(id) ?? '')
+    if (existing && existing.construction && (findBuilding(state, existing.kind)?.art === 'road') === roads && this.availableSite(actor, existing) && [...this.guildCrews].filter(([worker, uid]) => uid === existing.uid && worker < id).length
       < vacancies(state, existing, undefined, roads ? 'road-worker' : 'builder')) return existing
     this.guildCrews.delete(id)
     const candidates = state.buildings.filter(site => site.construction && (findBuilding(state, site.kind)?.art === 'road') === roads).sort((a, b) => Math.hypot(a.x - actor.x, a.y - actor.y) - Math.hypot(b.x - actor.x, b.y - actor.y))
     const site = candidates.find(site => [...this.guildCrews.values()].filter(uid => uid === site.uid).length < vacancies(state, site, undefined, roads ? 'road-worker' : 'builder')
-      && this.nav.canReach(actor, this.sitePoint(site), 3))
+      && this.availableSite(actor, site))
     if (site) this.guildCrews.set(id, site.uid)
     return site
   }
@@ -562,6 +580,12 @@ export class ResidentLife {
     const def = findBuilding(state, site.kind)!
     const location = this.sitePoint(site)
     let point = location, resource: Point | undefined, handoff: Resident | undefined, approach = 3
+    if (site.bridge && constructionRole(profession)) {
+      const bank = this.bank(actor, site)
+      if (!bank) return this.idle(person, actor, 'waiting')
+      point = bank
+      approach = 0
+    }
     const raw = rawWorksite(site.kind)
     const managed = managedIndustries.has(site.kind) && profession === 'artisan'
     const zone = site.kind === 'ore-quarry' ? 'mining' : site.kind === 'timber-yard' ? 'forestry' : occupationDistrict(profession)

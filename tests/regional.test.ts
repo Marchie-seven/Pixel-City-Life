@@ -1,3 +1,4 @@
+import { finish } from './finish'
 import { editZone } from '../src/game/systems/zones'
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
@@ -43,6 +44,7 @@ describe('regional planning and production', () => {
     const { state } = game
     const houses = ['riverside', 'homestead']
     expect(applyBuildingBatch(game, houses, 'upgrade').ok).toBe(true)
+    for (const house of state.buildings.filter(b => houses.includes(b.uid))) finish(game, house)
     expect(state.buildings.filter(b => houses.includes(b.uid)).every(b => b.level === 2)).toBe(true)
     for (const b of state.buildings) b.condition = 65
     expect(applyBuildingBatch(game, houses, 'repair').ok).toBe(true)

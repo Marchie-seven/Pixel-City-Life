@@ -1,3 +1,4 @@
+import { finish } from './finish'
 import { describe, expect, it } from 'vitest'
 import { defaultContent } from '../src/data/content'
 import { createState, Valley } from '../src/game/engine'
@@ -23,6 +24,7 @@ function location(valley: Valley, kind: string): Point {
 function place(valley: Valley, kind: string) {
   const { x, y } = location(valley, kind)
   expect(valley.build(kind, x, y).ok).toBe(true)
+  finish(valley)
   return valley.state.buildings.at(-1)!
 }
 
@@ -77,6 +79,7 @@ describe('Blueprints and town finance', () => {
     expect(state.gold).toBe(gold - 480)
     expect(state.bag.wood).toBe(wood - 12)
     expect(game.manage(building.uid, 'upgrade').ok).toBe(true)
+    finish(game, building)
     expect(building.level).toBe(2)
     expect(game.manage(building.uid, 'remove').ok).toBe(true)
     expect(buildingAt(state, building.x, building.y)).toBeUndefined()

@@ -93,7 +93,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
     await expect(panel.getByText('Counter Service')).toHaveCount(0)
     await close()
     await stage('Gather materials')
-    await hold('a', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0])).toBeLessThan(64 + dx))
+    await hold('a', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0]), { intervals: [30] }).toBeLessThan(64 + dx))
     const { state: before } = await save()
     const position = before.player
     await page.keyboard.press('7')
@@ -121,8 +121,8 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
     await toast('Harvested 3')
     await stage('Sell a good')
     await page.keyboard.press('1')
-    await hold('d', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0])).toBeGreaterThanOrEqual(66 + dx))
-    await hold('w', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[1])).toBeLessThanOrEqual(62 + dy))
+    await hold('d', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[0]), { intervals: [30] }).toBeGreaterThanOrEqual(66 + dx))
+    await hold('w', () => expect.poll(async () => Number((await page.locator('.map-coords').innerText()).split(',')[1]), { intervals: [30] }).toBeLessThanOrEqual(62 + dy))
     const marketVisit = (await save()).state.player
     await atTile(66, 60, marketVisit)
     await button('sell', panel).click()
@@ -136,13 +136,16 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
     await expect(panel).toContainText('Projected satisfaction')
     await expect(panel).toContainText('Town adviser')
     const qualifying = panel.getByRole('progressbar', { name: 'Residents' })
-    await expect(qualifying).toHaveAttribute('value', '10')
+    await expect(qualifying).toHaveAttribute('value', String(nearMarket.population))
     await expect(qualifying).toHaveAttribute('max', '50')
     await page.screenshot({ path: generated ? 'test-results/v020-tutorial-council.png' : 'test-results/v0.1.2-council-en.png' })
     await panel.getByRole('button', { name: 'Open blueprints' }).first().click()
     await panel.getByRole('button', { name: /^Pocket Park/ }).click()
     await atTile(64, 64, nearMarket.player)
-    await toast('Pocket Park built')
+    await toast('Commissioned Pocket Park')
+    await button('4 times speed').click()
+    await expect(guide).toContainText('Visit Town Hall', { timeout: 65000 })
+    await stop()
     await stage('Visit Town Hall')
     await button('Town Hall').click()
     await expect(panel).toContainText('Small Village')
@@ -155,7 +158,7 @@ export async function fieldTrip(browser, base, soakSeconds = 0, generated = fals
     await expect(panel).toContainText('plots of Turnip are ripe')
     await close()
     if (generated) {
-      console.log('PASS · complete 10-step tutorial in a procedurally generated G4 world')
+      console.log('PASS · complete 10-step tutorial in a procedurally generated G6 world')
       return
     }
     console.log('PASS · complete 10-step tutorial by keyboard and map interaction, decline, harvesting, actual sale, advisor action, promotion and notices')

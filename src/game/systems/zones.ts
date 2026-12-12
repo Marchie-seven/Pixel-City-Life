@@ -129,6 +129,7 @@ export function legacyZones(state: GameState) {
     if (def.housing) add('housing', { ...site, ...size })
     if (def.art === 'market') add('commerce', { ...site, ...size })
     if (def.art === 'workshop' || def.art === 'school') add('industry', { ...site, ...size })
+    if (site.kind === 'builders-guild' || site.kind === 'roadworks') continue
     if (def.art === 'warehouse' || def.art === 'workshop') {
       const reach = { x: site.x - 23, y: site.y - 23, width: 47, height: 47 }
       if (site.kind !== 'ore-quarry') add('forestry', reach)

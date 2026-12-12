@@ -99,7 +99,7 @@ export function assignCareers(valley: Valley) {
   let changed = false
   for (const [index, entry] of workers.entries()) {
     const [id, person] = entry
-    if (person.manualJob) continue
+    if (person.manualJob || person.workplace === 'village-guild' || person.workplace === 'village-roads') continue
     const existing = person.workplace && person.profession ? buildings.get(person.workplace) : undefined
     const retired = person.profession && (!existing || constructionRole(person.profession) && !existing.construction
       && !['roadworks', 'builders-guild'].includes(existing.kind) && existing.condition >= 100)

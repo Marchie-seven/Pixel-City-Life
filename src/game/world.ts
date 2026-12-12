@@ -103,6 +103,10 @@ export function generateWorld(seedText: string): World {
   return { tiles, props, seed }
 }
 
+export function bridgeSize(span: NonNullable<Building['bridge']>) {
+  return { width: span.axis === 'x' ? span.length : 1, height: span.axis === 'y' ? span.length : 1 }
+}
+
 const footprints = new WeakMap<GameState, { count: number; source: Building[]; cells: Map<string, Building> }>()
 export function buildingAt(state: GameState, x: number, y: number): Building | undefined {
   let index = footprints.get(state)
@@ -112,7 +116,7 @@ export function buildingAt(state: GameState, x: number, y: number): Building | u
     for (const building of state.buildings) {
       const definition = definitions.get(building.kind)
       if (!definition) continue
-      const { width, height } = footprint(definition, building.orientation)
+      const { width, height } = building.bridge ? bridgeSize(building.bridge) : footprint(definition, building.orientation)
       for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
         cells.set(key(building.x + dx, building.y + dy), building)
       }
@@ -126,6 +130,7 @@ export function roadType(world: World, state: GameState, x: number, y: number) {
   const base = getTile(world, x, y)
   if (base === 'bridge') return 'bridge'
   const built = buildingAt(state, x, y)
+  if (built?.bridge) return !built.construction && built.condition > 0 ? 'bridge' : undefined
   if (built?.construction) return base === 'road' || built.construction.overRoad ? 'dirt' : undefined
   if (built?.kind === 'stone-road') return 'paved'
   if (base === 'road' || built && state.content.buildings.some(def => def.id === built.kind && def.art === 'road')) return 'dirt'
@@ -148,7 +153,8 @@ export function propAt(world: World, state: GameState, x: number, y: number) {
   return prop
 }
 export function isBlocked(world: World, state: GameState, x: number, y: number) {
-  if (!inBounds(x, y) || getTile(world, x, y) === 'water') return true
+  if (!inBounds(x, y)) return true
+  if (getTile(world, x, y) === 'water') return roadType(world, state, x, y) !== 'bridge'
   const building = buildingAt(state, x, y)
   if (building?.construction && !state.content.buildings.find(b => b.id === building.kind)?.walkable) return true
   if (building) return !state.content.buildings.find(b => b.id === building.kind)?.walkable

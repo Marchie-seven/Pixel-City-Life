@@ -1,6 +1,6 @@
 {
   "name": "pixel-city-life",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,6 +22,7 @@
     "test:farm-cycle": "node tests/farm-cycle-browser.mjs",
     "test:population": "node tests/population-browser.mjs",
     "test:roadworks": "node tests/roadworks-browser.mjs",
+    "test:projects": "node tests/projects-browser.mjs",
     "test:pressure": "node tests/population-pressure.mjs"
   },
   "dependencies": {

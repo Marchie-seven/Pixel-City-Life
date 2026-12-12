@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>新的征程——镇长 · Pixel City Life</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <main id="theater">
+    <header>
+      <div class="brand"><canvas width="32" height="24" id="mark"></canvas>Pixel City Life</div>
+      <span class="divider"></span><h1>晋升剧场 <span>·</span> 镇长</h1>
+      <div class="actions">
+        <button id="skip">跳过</button>
+        <button id="sound" aria-label="开启声音"></button>
+        <button id="full" aria-label="全屏"></button>
+      </div>
+    </header>
+    <div id="screen">
+      <canvas id="film" width="640" height="332" aria-label="村长收到晋升任命，与乡亲们庆祝告别，乘车从乡村出发，穿越工业化城镇，抵达镇政府"></canvas>
+      <div id="title"><div><i></i>新的征程<i></i></div><strong>镇长</strong></div>
+      <button id="replay">重新播放</button>
+    </div>
+    <footer>
+      <button id="toggle" aria-label="暂停"></button>
+      <div class="timeline">
+        <input type="range" min="0" max="180" value="0" step="0.01" aria-label="播放进度" />
+        <nav aria-label="分段播放"></nav>
+      </div>
+      <output>00:00 / 03:00</output>
+    </footer>
+  </main>
+  <script type="module" src="/src/preview/main.ts"></script>
+</body>
+</html>

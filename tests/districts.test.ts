@@ -33,12 +33,12 @@ describe('Specialty Districts', () => {
 
   it('explains sandbox road restrictions and paves both generated trails and built dirt roads', () => {
     const valley = clearValley(), { state, world } = valley
-    Object.assign(attachDebugRules(state).switches, { freeBuild: true, ignoreLocks: true })
+    Object.assign(attachDebugRules(state).switches, { freeBuild: true, ignoreLocks: true, instantBuild: true })
     const water = { x: 80, y: 80 }, earth = { x: 81, y: 80 }, stone = { x: 82, y: 80 }, trail = { x: 83, y: 80 }
     world.tiles[80 * MAP_SIZE + 80] = 'water'
     world.tiles[80 * MAP_SIZE + 83] = 'road'
     world.props.set(key(stone.x, stone.y), { ...stone, kind: 'rock', variant: 1 })
-    expect(feedbackKey(quotePlan(valley, 'road', [water, earth]).outcome)).toBe('district.water')
+    expect(feedbackKey(quotePlan(valley, 'road', [water, earth]).outcome)).toBe('projects.banks')
     expect(feedbackKey(quotePlan(valley, 'road', [stone, earth]).outcome)).toBe('district.stone')
     expect(applyPlan(valley, 'road', [earth]).ok).toBe(true)
     const initial = state.gold

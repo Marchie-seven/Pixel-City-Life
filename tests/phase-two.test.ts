@@ -129,6 +129,8 @@ describe('Alpha.2 management and progression', () => {
     money(state, 5000)
     trained.account!.savings = 2000
     const startGold = state.gold
+    const road = state.buildings.find(b => b.uid === 'homestead')!
+    state.zones.push({ id: state.zoneSerial++, kind: 'housing', name: '', bounds: [{ x: road.x - 2, y: road.y, width: 2, height: 2 }] })
     const beds = housingSummary(state).total
     autonomousDay(valley)
     expect(state.buildings.some(b => b.construction)).toBe(false)
@@ -137,7 +139,7 @@ describe('Alpha.2 management and progression', () => {
     const project = state.buildings.find(b => b.construction)!
     expect(project?.kind).toBe('cottage')
     expect(project.owner).toBe('mira')
-    expect(state.gold).toBeGreaterThan(startGold)
+    expect(state.gold).toBe(startGold)
     expect(trained.account!.savings).toBeLessThan(2000)
     expect(state.bag['tool-kit'] ?? 0).toBe(0)
     expect(trained).toMatchObject({ profession: 'farmer', workplace: 'cooperative', manualJob: true, training: 1 })

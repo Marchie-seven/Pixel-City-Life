@@ -1,10 +1,10 @@
 import type { GameState } from '../types/game'
 import { errorText, LocalizedError, msg, type Message } from '../types/localization'
-import { MAP_SIZE, key, REGIONS } from '../game/world'
+import { getTile, bridgeSize, MAP_SIZE, key, REGIONS } from '../game/world'
 import { finite, object, resourceMap, validateContent, whole } from './content'
 import { MINUTE_MS } from '../game/systems/clock'
 
-import { worldTypes } from '../game/generation'
+import { worldFor, worldTypes } from '../game/generation'
 import { activities, professions } from '../game/systems/residents'
 import { withLivingContent } from '../data/living-content'
 import { initialResearch, technology } from '../game/systems/research'
@@ -82,12 +82,16 @@ export function decodeSave(input: unknown): SavedGame {
     if (typeof building.owner === 'string') owners.add(building.owner)
     invariant(project === undefined || object(project)
       && (project.upgradeTo === undefined ? building.condition === 0 && building.level === 1 && !building.original
-        : !!building.owner && project.prepaid === true && whole(project.upgradeTo, 2, 3) && project.upgradeTo === Number(building.level) + 1)
+        : (!building.owner || project.prepaid === true) && whole(project.upgradeTo, 2, 3) && project.upgradeTo === Number(building.level) + 1)
       && (project.prepaid === undefined || project.prepaid === true && !!building.owner)
+      && (project.materialEscrow === undefined || project.prepaid === true && resourceMap(project.materialEscrow))
       && (project.overRoad === undefined || project.overRoad === true && building.kind === 'stone-road')
       && whole(project.required, 100, 100_000_000) && project.required % 4 === 0 && whole(project.progress, 0, project.required - 1)
       && whole(project.paid, 0, 1_000_000) && resourceMap(project.materials) && Object.keys(project.materials as object).every(id => itemIds.has(id)), msg('worksite.invalidSave'))
-    const { width, height } = footprint(def, building.orientation as Orientation | undefined)
+    const span = building.bridge
+    invariant(span === undefined || building.kind === 'road' && object(span) && ['x','y'].includes(String(span.axis)) && whole(span.length, 1, 94), 'bridge')
+    invariant(building.forSale === undefined || def.housing > 0 && typeof building.forSale === 'boolean', 'listing')
+    const { width, height } = span ? bridgeSize(span as { axis: 'x' | 'y'; length: number }) : footprint(def, building.orientation as Orientation | undefined)
     invariant(building.x + width <= MAP_SIZE && building.y + height <= MAP_SIZE, 'footprint')
     buildingIds.add(building.uid)
     for (let y = building.y; y < building.y + height; y++) for (let x = building.x; x < building.x + width; x++) {
@@ -178,6 +182,16 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(object(homes) && Object.keys(homes).length <= ROSTER_LIMIT && Object.values(homes).every(uid => typeof uid === 'string') && whole(residentSerial, 1), msg('housing.invalid'))
   const restored = { ...state, ...experience, ...regional, zones, zoneSerial, zoneOverlay, content: { ...content }, residents, marketStock, research, rank, region,
     worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool, homes, residentSerial, autoManage } as unknown as GameState
+  if (restored.buildings.some(b => b.bridge)) {
+    const world = worldFor(restored.seed, restored.worldVersion, restored.worldType)
+    for (const b of restored.buildings) if (b.bridge) {
+      for (let i = -1; i <= b.bridge.length; i++) {
+        const x = b.x + (b.bridge.axis === 'x' ? i : 0), y = b.y + (b.bridge.axis === 'y' ? i : 0)
+        invariant(x >= 0 && x < MAP_SIZE && y >= 0 && y < MAP_SIZE &&
+          (getTile(world, x, y) === 'water') === (i >= 0 && i < b.bridge.length), 'bridge')
+      }
+    }
+  }
   for (const resident of Object.values(restored.residents)) {
     resident.account ??= newAccount()
     if (version < 11 && resident.account.workedMinutes) resident.account.wageUnits ??= legacyWageUnits(resident.account)

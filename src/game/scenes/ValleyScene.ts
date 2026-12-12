@@ -16,7 +16,7 @@ import type { Valley } from '../engine'
 import { actorSprite, buildingSprite, cropSprite, propSprite } from '../art/sprites'
 import { actorArtKey } from '../art/actors'
 import { roadSprite } from '../art/roads'
-import { roadCorners, roadMask, roadType } from '../world'
+import { buildingAt, roadCorners, roadMask, roadType } from '../world'
 import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
 import { getTile, key, MAP_SIZE, noise, propAt, treeProp, TILE_SIZE, type Prop } from '../world'
@@ -270,7 +270,7 @@ export class ValleyScene extends Phaser.Scene {
         this.lampPoints.push({ x: (b.x + .18) * TILE_SIZE, y: y - 19 })
       }
       const sprite = b.construction ? this.texture('scaffold-' + width + ':' + height, () => this.scaffold(width, height)) : texture
-      if (isPath && b.construction) place('roadwork-' + b.uid, sprite, (b.x + .5) * TILE_SIZE, y - 1, -43, 1)
+      if (isPath && b.construction && !b.bridge) place('roadwork-' + b.uid, sprite, (b.x + .5) * TILE_SIZE, y - 1, -43, 1)
       if (!isPath) place('b-' + b.uid, sprite, (b.x + width / 2) * TILE_SIZE, y - 1, def.walkable && !b.construction ? -20 : y, .94)
       if (!b.construction && !['road', 'park', 'farm'].includes(def.art)) {
         this.lampPoints.push({ x: (b.x + .63) * TILE_SIZE, y: y - 11 }, { x: (b.x + width - .63) * TILE_SIZE, y: y - 11 })
@@ -286,7 +286,10 @@ export class ValleyScene extends Phaser.Scene {
         const texture = this.texture('road-tile-' + road + '-' + mask + '-' + corners, () => roadSprite(road, mask, corners))
         place('road-' + coordinate, texture, (x + .5) * TILE_SIZE, (y + 1) * TILE_SIZE, -65, 1)
       }
-      if (getTile(world, x, y) === 'water' && noise(x, y, world.seed) > .58) this.water.push({ x, y })
+      if (!road && getTile(world, x, y) === 'water' && buildingAt(state, x, y)?.bridge) {
+        place('deck-' + coordinate, this.texture('deck-frame', () => this.scaffold(1, 1)), (x + .5) * TILE_SIZE, (y + 1) * TILE_SIZE - 1, -43, 1)
+      }
+      if (!road && getTile(world, x, y) === 'water' && noise(x, y, world.seed) > .58) this.water.push({ x, y })
       if (buildings.has(coordinate)) continue
       const plot = state.plots[coordinate]
       if (plot) {
@@ -397,7 +400,7 @@ export class ValleyScene extends Phaser.Scene {
       for (const point of selection.points) {
         const x = point.x * TILE_SIZE, y = point.y * TILE_SIZE
         const blocked = bad.has(key(point.x, point.y))
-        const color = blocked ? 0xf09b85 : mode.planning === 'till' || selection.valid || bad.size ? 0xc6e699 : 0xf4cc82
+        const color = blocked ? 0xf09b85 : mode.planning === 'road' && getTile(this.hooks.valley.world, point.x, point.y) === 'water' ? 0x56e6ff : mode.planning === 'till' || selection.valid || bad.size ? 0xc6e699 : 0xf4cc82
         this.cursor.fillStyle(color, .34).fillRect(x, y, TILE_SIZE, TILE_SIZE)
         this.cursor.lineStyle(1, color, .9).strokeRect(x, y, TILE_SIZE, TILE_SIZE)
         if (blocked) {

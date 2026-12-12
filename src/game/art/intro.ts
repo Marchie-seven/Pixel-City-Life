@@ -1,3 +1,4 @@
+import { AppointmentScene, ease, sleeve } from './appointment'
 import { actorSprite, buildingSprite, propSprite } from './sprites'
 import { rect, poly, type Brush } from './pixels'
 
@@ -16,47 +17,16 @@ export class IntroArt {
   private person = Array.from({ length: 4 }, (_, step) => actorSprite('right', step, '#768c96', true))
   private departure = Array.from({ length: 4 }, (_, step) => actorSprite('left', step, '#768c96', true))
   private nora = Array.from({ length: 4 }, (_, step) => actorSprite('left', step, '#d1af55', false, 'nora'))
-  private official = actorSprite('down', 0, '#7b6f81', false, 'theo')
+  private appointment = new AppointmentScene()
 
   draw(g: Brush, elapsed: number) {
     const { index, phase } = introFrame(elapsed)
     g.resetTransform(); g.imageSmoothingEnabled = false
-    if (index === 0) this.office(g, phase)
+    if (index === 0) this.appointment.draw(g, elapsed, this.person, this.departure)
     else if (index === 1) this.journey(g, phase, elapsed)
     else this.village(g, phase, elapsed, index === 3)
-    const fade = Math.max(0, 1 - Math.min(phase * 9, (1 - phase) * 10))
+    const fade = 1 - ease(phase, 0, .08) + ease(phase, .93, 1)
     rect(g, 'rgba(21, 34, 29, ' + fade.toFixed(3) + ')', 0, 0, 448, 220)
-  }
-  private office(g: Brush, phase: number) {
-    rect(g, '#443f3c', 0, 0, 448, 220)
-    rect(g, '#85684d', 0, 140, 448, 80)
-    for (let y = 143; y < 220; y += 13) {
-      rect(g, '#6e5948', 0, y, 448, 1)
-      for (let x = y % 21; x < 448; x += 47) rect(g, '#a07b56', x, y + 3, 27, 1)
-    }
-    for (const x of [47, 295]) {
-      rect(g, '#373936', x, 27, 105, 84); rect(g, '#9ea6a1', x + 4, 31, 97, 76)
-      poly(g, '#c8b982', [[x + 4, 31], [x + 30, 31], [x + 88, 107], [x + 62, 107]])
-      rect(g, '#585049', x + 50, 30, 5, 79); rect(g, '#585049', x + 4, 68, 97, 5)
-    }
-    const approach = Math.min(phase / .32, 1)
-    const turn = Math.min(Math.max(0, (phase - .32) / .18), 1)
-    const leave = Math.min(Math.max(0, (phase - .76) / .24), 1)
-    const player = 62 + approach * 91 + turn * 29 - leave * 116
-    const feet = 184 + turn * 25
-    g.drawImage(this.official, 244, 91, 44, 51)
-    rect(g, '#463f35', 181, 128, 119, 53); rect(g, '#ae8357', 181, 128, 119, 15); rect(g, '#7f5c42', 186, 147, 109, 22)
-    const letter = Math.round(246 - Math.min(phase * 2, 1) * 55)
-    rect(g, '#dccc9d', letter, 128, 29, 9); rect(g, '#a7594c', letter + 21, 131, 4, 4)
-    for (let y = 130; y < 136; y += 2) rect(g, '#a99674', letter + 3, y, 12, 1)
-    const walking = phase < .5 || phase > .76
-    const frames = leave > 0 ? this.departure : this.person
-    g.drawImage(frames[walking ? Math.floor(phase * 43) % 4 : 0], Math.round(player), Math.round(feet) - 44, 36, 44)
-    if (phase >= .5) {
-      rect(g, '#baa276', letter, 128, 29, 9)
-      rect(g, '#ead9a8', Math.round(player) + 22, Math.round(feet) - 24, 14, 9)
-      rect(g, '#9b584a', Math.round(player) + 30, Math.round(feet) - 21, 3, 3)
-    }
   }
   private journey(g: Brush, phase: number, elapsed: number) {
     rect(g, '#b7c0a0', 0, 0, 448, 158)
@@ -74,33 +44,72 @@ export class IntroArt {
       } else g.drawImage(this.trees[Math.abs(i) % 2], x, 102 + (i % 4) * 6, 40, 51)
     }
     rect(g, '#ab956c', 0, 166, 448, 29); rect(g, '#e0bd83', 0, 169, 448, 2)
-    for (let i = 0; i < 15; i++) rect(g, '#c9af7c', Math.floor(i * 45 - phase * 226), 182, 15, 2)
+    for (let i = 0; i < 16; i++) rect(g, '#c9af7c', Math.floor(i * 45 - phase * 226), 182, 15, 2)
     const x = Math.round(86 + phase * 177), bounce = Math.floor(elapsed / 110) % 2
     rect(g, '#535848', x - 4, 187, 68, 5)
     poly(g, '#415956', [[x, 185], [x + 4, 169], [x + 18, 167], [x + 25, 150 + bounce], [x + 47, 150 + bounce], [x + 60, 172], [x + 64, 174], [x + 64, 185]])
     rect(g, '#b0bfad', x + 26, 153 + bounce, 17, 10); rect(g, '#6b8d7c', x + 4, 173, 54, 8); rect(g, '#ffe298', x + 58, 175, 6, 3)
+    rect(g, '#f1ce85', x + 35, 156 + bounce, 5, 6)
+    rect(g, '#704636', x + 33, 155 + bounce, 8, 3)
+    for (let i = 0; i < 6; i++) {
+      const drift = (phase * 10 + i / 6) % 1
+      rect(g, '#e4c68b88', x - Math.round(46 * drift), 186 - Math.round(12 * drift) + i % 3, 8 - Math.floor(7 * drift), 2)
+    }
     for (const wheel of [9, 45]) { rect(g, '#353935', x + wheel, 181, 11, 10); rect(g, '#b9aa8d', x + wheel + 4, 184 + bounce, 4, 4) }
+    for (let i = 0; i < 10; i++) {
+      const post = Math.round(i * 110 - phase * 605)
+      rect(g, '#674c3b', post, 196, 6, 24)
+      rect(g, '#cc9963', post, 196, 6, 3)
+    }
   }
   private village(g: Brush, phase: number, elapsed: number, meeting: boolean) {
     rect(g, '#8fa663', 0, 0, 448, 220)
-    const pan = meeting ? -75 : Math.round(15 - phase * 124)
-    g.save(); g.translate(pan, 0)
+    const pan = meeting ? -75 : -Math.round(75 * ease(phase, 0, 1))
+    const zoom = meeting ? 1 + .48 * ease(phase, 0, .64) : 1
+    g.save()
+    g.translate(218, 143)
+    g.scale(zoom, zoom)
+    g.translate(pan - 218, -143)
     rect(g, '#699796', 410, 0, 115, 220); rect(g, '#c4bb85', 404, 0, 6, 220)
     for (let n = 0; n < 170; n++) {
       const x = (n * 59) % 538, y = (n * 97) % 220
       rect(g, x > 411 ? '#9ebeb0' : n % 2 ? '#9eae72' : '#728650', x + Math.floor(elapsed / 170) % (x > 411 ? 8 : 1), y, 2 + n % 4, 1)
     }
     rect(g, '#c1a674', 0, 149, 553, 29); rect(g, '#dbc38a', 0, 153, 553, 3)
+    for (let x = 400; x < 525; x += 9) {
+      rect(g, '#825840', x, 147, 9, 34)
+      rect(g, '#c08a57', x, 148, 8, 31)
+      rect(g, '#d8a86d', x, 149, 1, 30)
+      if ((x - 400) % 27 === 0) {
+        rect(g, '#5d4032', x, 140, 5, 12)
+        rect(g, '#d8a86d', x, 140, 5, 3)
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const drift = (elapsed / 2600 + i / 5) % 1
+      const size = 3 + Math.floor(5 * drift)
+      rect(g, '#f5ecc375', 210 + Math.round(12 * drift), 92 - Math.round(34 * drift), size, size)
+    }
     rect(g, '#ae8b62', 233, 58, 18, 100)
     for (const [x, y] of [[45, 35], [89, 76], [130, 20], [287, 24], [354, 25], [379, 77], [73, 184]]) g.drawImage(this.trees[x % 2], x, y, 35, 50)
     g.drawImage(this.cottage, 153, 65, 76, 78); g.drawImage(this.market, 272, 73, 78, 70)
     g.drawImage(this.farm, 5, 79, 88, 65)
-    g.drawImage(this.person[Math.floor(elapsed / 125) % 4], Math.round(meeting ? 203 + Math.min(phase * 1.9, 1) * 54 : 112 + phase * 176), 138, 36, 42)
-    g.drawImage(this.nora[meeting && phase > .58 ? 0 : Math.floor(elapsed / 170) % 4], Math.round(meeting ? 325 - Math.min(phase * 2, 1) * 29 : 307), 134, 36, 42)
-    if (meeting && phase > .53) {
-      const exchange = Math.round(318 - Math.min(1, (phase - .53) * 3) * 36)
-      rect(g, '#83644a', exchange, 160, 10, 9); rect(g, '#ebd5a0', exchange + 1, 161, 8, 6)
-      rect(g, '#ecc477', exchange + 6, 156, 8, 2); rect(g, '#f7dc91', exchange + 6, 154, 3, 4)
+    const approach = ease(phase, .03, .39)
+    const hero = Math.round(meeting ? 203 + approach * 54 : 94 + phase * 109)
+    const nora = Math.round(meeting ? 325 - approach * 29 : 325)
+    const nod = meeting ? Math.round(2 * Math.sin(Math.PI * ease(phase, .65, .73))) : 0
+    g.drawImage(this.person[meeting && approach === 1 ? 0 : Math.floor(hero / 4) % 4], hero, 138 + nod, 36, 42)
+    g.drawImage(this.nora[meeting && approach < 1 ? Math.floor((325 - nora) / 4) % 4 : 0], nora, 136, 36, 42)
+    if (meeting) {
+      const reach = ease(phase, .4, .51)
+      const take = ease(phase, .53, .63)
+      const hand = Math.round(303 - 9 * reach - 8 * take)
+      sleeve(g, '#d1af55', 304, 161, Math.round(303 - 9 * (reach - take)), 164)
+      sleeve(g, '#768c96', 285, 162, Math.round(285 + 9 * (reach - take)), 164 + nod)
+      rect(g, '#65432f', hand - 6, 158 + nod, 12, 10)
+      rect(g, '#ebd5a0', hand - 5, 159 + nod, 10, 6)
+      rect(g, '#ecc477', hand - 3, 155 + nod, 8, 2)
+      rect(g, '#f7dc91', hand - 4, 153 + nod, 3, 4)
     }
     g.restore()
   }
