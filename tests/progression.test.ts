@@ -78,7 +78,7 @@ describe('living world progression', () => {
     valley.nextDay()
     expect(regionTerms(state, 'alder').importLimit).toBe(20)
     // Set completed milestones to exercise the whole ladder with the real appointment function.
-    state.population = 66; state.gold = 8000; state.satisfaction = 90
+    state.stage = 4; state.population = 1000; state.gold = 8000; state.satisfaction = 90
     state.research.unlocked = technologies.map(tech => tech.id)
     for (const quest of state.content.quests.filter(quest => quest.type === 'main')) state.quests[quest.id] = { status: 'complete', start: {}, day: 1 }
     state.region.alder!.shipments = 150

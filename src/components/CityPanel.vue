@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FinancePanel from "./FinancePanel.vue"
 import { computed, ref } from 'vue'
 import { contentT, gold, n, t } from '../i18n'
 import { Activity, ArrowDownRight, ArrowUpRight, Check, Coins, Heart, House, Users } from 'lucide-vue-next'
@@ -19,7 +20,7 @@ const today = computed(() => { void props.tick; return [props.state.dayIncome, p
   <div v-if="!ledger">
     <div class="stat-grid">
       <div><Users :size="18" /><small>{{ t('city.residents') }}</small><strong>{{ state.population }} / {{ stats.housing }}</strong></div>
-      <div><Activity :size="18" /><small>{{ t('city.employed') }}</small><strong>{{ stats.employment }}%</strong></div>
+      <div><Activity :size="18" /><small>{{ t('city.employed') }}</small><strong>{{ Math.round(100*Object.values(state.residents).filter(p=>p.workplace && p.profession).length/Math.max(1,state.population)) }}%</strong></div>
       <div><Heart :size="18" /><small>{{ t('city.satisfaction') }}</small><strong>{{ state.satisfaction }}%</strong></div>
       <div><House :size="18" /><small>{{ t('city.buildings') }}</small><strong>{{ stats.operating }}</strong></div>
     </div>
@@ -38,6 +39,7 @@ const today = computed(() => { void props.tick; return [props.state.dayIncome, p
     </article></div>
   </div>
   <div v-else>
+    <FinancePanel :state="state" />
     <div class="stat-grid">
       <div><Coins :size="18" /><small>{{ t('ledger.treasury') }}</small><strong>{{ gold(state.gold) }}</strong></div>
       <div><ArrowUpRight :size="18" /><small>{{ t('ledger.todayIncome') }}</small><strong>{{ gold(today[0]) }}</strong></div>

@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [vue()],
   build: {
     chunkSizeWarningLimit: 1550,
-    rollupOptions: { output: { manualChunks(id) {
+    rollupOptions: { input: ['index.html','mayor.html'], output: { manualChunks(id) {
       if (id.includes('/node_modules/phaser/')) return 'phaser'
     } } },
   },

@@ -3,7 +3,7 @@ import { activePolicy, type Policy } from './governance'
 import { hasTechnology, type Technology } from './research'
 
 export const STAGE_LIMITS = [50, 200, 500, 1000, 2000] as const
-const requirements: { technology: Technology; policy: Policy; quest: string }[] = [
+export const requirements: readonly { technology: Technology; policy: Policy; quest: string }[] = [
   { technology: 'agriculture', policy: 'irrigation', quest: 'basket' },
   { technology: 'construction', policy: 'trade', quest: 'crossing' },
   { technology: 'education', policy: 'paving', quest: 'charter' },

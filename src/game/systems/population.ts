@@ -88,9 +88,9 @@ export function removeResidents(state: GameState, amount: number, test = false) 
   const owners = new Set(state.buildings.map(b => b.owner).filter(Boolean))
   const gone = new Set(content.npcs.filter(({ id }) => !referenced.has(id) &&
     (test ? isNewcomer(id) : id.startsWith(newPrefix) && !state.residents[id]?.profession && !Object.keys(state.residents[id]?.cargo ?? {}).length)
-    && !owners.has(id))
+    && !Object.keys(state.residents[id]?.account?.arrears??{}).length && !owners.has(id))
     .slice(-amount).map(({ id }) => id))
-  if (!gone.size) return 0
+  if (!gone.size || (test && gone.size < amount)) return 0
   content.npcs = content.npcs.filter(npc => !gone.has(npc.id))
   for (const id of gone) {
     delete state.residents[id]

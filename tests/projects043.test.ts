@@ -1,3 +1,4 @@
+import { reserve } from '../src/game/systems/residentEconomy'
 import { describe, it, expect } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
 import { GENERATOR_VERSION } from '../src/game/generation'
@@ -42,14 +43,14 @@ describe('v0.4.3 commissions', () => {
     const a = s.residents.mira.account!, house = s.buildings.find(b => b.uid === 'riverside')!
     const price = listingPrice(s, house), gold = s.gold
     house.forSale = true
-    a.savings = price - 1
+    a.savings = price + reserve(s.residents.mira) - 1
     s.autoManage = true
     autonomousDay(v)
     expect(house.owner).toBeUndefined()
     a.savings++
     autonomousDay(v)
     expect(house.owner).toBe('mira')
-    expect(a.savings).toBe(0)
+    expect(a.savings).toBe(reserve(s.residents.mira))
     expect(s.gold).toBe(gold + price)
     expect(purchase(s, 'theo', house)).toBe(false)
     expect(decodeSave(encodeSave(s)).state.homes.mira).toBe(house.uid)

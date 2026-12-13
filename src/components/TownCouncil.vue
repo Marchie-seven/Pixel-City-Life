@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Check, ChevronRight, Compass, Home, Landmark, Sprout } from 'lucide-vue-next'
 import { contentT, gold, n, t, text } from '../i18n'
 import type { GameState } from '../types/game'
+import { needsStudy } from '../game/systems/narrative'
 import { housingSummary } from '../game/systems/housing'
 import { councilReport, townPerks, type AdviceAction } from '../game/systems/advisor'
 import { MIGRATION_SATISFACTION } from '../game/systems/economy'
@@ -25,6 +26,7 @@ const measure = (value: number, key: string) => key === 'gold' ? gold(value) : k
     </div>
     <div v-if="report.development.next" class="advisor-list">
       <article><p>{{ (report.development.next.met.science ? '✓ ' : '○ ') + t('phase.science', { name: t('living.tech.' + report.development.next.technology) }) }}</p><button class="button" @click="emit('navigate', 'research')">{{ t('phase.reviewScience') }}</button></article>
+      <p v-if="needsStudy(state)">{{ t('path.study') }}</p>
       <article><p>{{ (report.development.next.met.policy ? '✓ ' : '○ ') + t('phase.policy', { name: t('alpha.policy.' + report.development.next.policy) }) }}</p><button class="button" @click="emit('navigate', 'policies')">{{ t('phase.reviewPolicy') }}</button></article>
       <article v-if="report.development.next.quest"><p>{{ (report.development.next.met.quest ? '✓ ' : '○ ') + t('phase.quest', { name: contentT(state.content, 'quests', report.development.next.quest, 'name') }) }}</p><button class="button" @click="emit('navigate', 'journal')">{{ t('phase.reviewQuest') }}</button></article>
       <p v-else>{{ t('phase.missingQuest') }}</p>

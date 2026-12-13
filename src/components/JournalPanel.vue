@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ChevronRight, ClipboardList, Compass, Gift, Sparkles } from 'lucide-vue-next'
 import type { GameState, Outcome, QuestDef } from '../types/game'
-import { accept, available, claim, dailyQuest, readyToSubmit, selectEvent } from '../game/systems/narrative'
+import { accept, available, claim, dailyQuest, needsStudy, readyToSubmit, selectEvent } from '../game/systems/narrative'
 import { defaultContent } from '../data/content'
 import { textFields } from '../data/content-strings'
 import { contentT, gold, t } from '../i18n'
@@ -56,7 +56,8 @@ function chronicle(entry: GameState['eventLog'][number]) {
         <span class="soft-tag quest-category" :data-type="quest.type">{{ quest.type === 'daily' && dailyQuest(state)?.id === quest.id ? t('quest.today', { type: t('quest.daily') }) : t('quest.' + quest.type) }}</span>
       </div>
       <p>{{ contentT(state.content, 'quests', quest.id, 'description') }}</p>
-      <QuestDetails :state="state" :quest="quest" />
+      <QuestDetails :state="state" :quest="quest" :tick="tick" />
+      <p v-if="quest.type === 'daily' && filter !== 'complete' && needsStudy(state)">{{ t('path.study') }}</p>
       <div v-if="filter === 'active'" class="button-row">
         <button v-if="state.trackedQuest !== quest.id" class="button" @click="emit('track', quest.id)"><Compass :size="15" /> {{ t('quest.track') }}</button>
         <template v-else>
@@ -72,6 +73,12 @@ function chronicle(entry: GameState['eventLog'][number]) {
         <button v-else class="button primary" @click="report(accept(state, quest.id))">{{ t('quest.accept') }} <ChevronRight :size="15" /></button>
       </template>
     </section>
+    <template v-if="filter === 'active' && category === 'main'">
+      <details v-for="later in state.content.quests.filter(q => q.type === 'main' && q.after && !state.quests[q.id])" :key="later.id" class="quest-entry">
+        <summary>{{ contentT(state.content, 'quests', later.id, 'name') }} · {{ t('path.prior', { name: contentT(state.content, 'quests', later.after!, 'name') }) }}</summary>
+        <QuestDetails :state="state" :quest="later" :tick="tick" />
+      </details>
+    </template>
     <div v-if="!entries.length" class="empty-box">{{ t(empty[filter]) }}</div>
   </div>
   <div v-else>

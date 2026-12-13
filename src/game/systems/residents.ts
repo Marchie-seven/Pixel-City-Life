@@ -1,3 +1,5 @@
+import { hiringPlan,rate,payer } from './payroll'
+import { WAGE_MINUTES } from './career'
 import { managedIndustries } from '../../data/regional-content'
 import { industryDay, logFlow } from './production'
 import { defaultContent } from '../../data/content'
@@ -13,7 +15,7 @@ import { villagePoint } from '../generation'
 import type { Navigation } from '../pathfinding'
 import { canStand, getTile, hash, key, propAt, roadType, safePosition, START, treeProp, type World } from '../world'
 import { eligibleDistrict, inWorkDistrict, occupationDistrict, rawWorksite, workRadius } from './worksites'
-import { creditLabor, newAccount, type PersonalAccount } from './residentEconomy'
+import { creditLabor, post, reserve, newAccount, type PersonalAccount } from './residentEconomy'
 import type { CareerHistory } from './career'
 import { isNewcomer } from './population'
 import { addResearch } from './research'
@@ -30,6 +32,7 @@ const workplaces: Record<Profession, string[]> = {
 }
 export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
 export interface Resident extends Point {
+  paidShift?:number
   account?: PersonalAccount
   career?: CareerHistory
   manualJob?: boolean
@@ -104,6 +107,7 @@ export class ResidentLife {
   private guildCrews = new Map<string, string>()
   private claims = new Map<string, Point>()
   private targets = new Map<string, string>()
+  private consignments = new WeakMap<Resident, object>()
   private deliveries = new Map<string, string>()
   revision = 0
   constructor(private state: GameState, private world: World, private nav: Navigation) {
@@ -204,6 +208,7 @@ export class ResidentLife {
     if (profession) {
       const site = jobSites(this.state, profession).find(entry => entry.uid === uid)
       if (!site || site.condition <= 0 && !site.construction) return outcome(false, 'workplaceInvalid')
+      if ((person.profession!==profession||person.workplace!==uid) && hiringPlan(this.state,new Set([id])).available(site,profession,true)<rate(person,profession)) return outcome(false,'budget')
       if (!vacancies(this.state, site, id, profession)) return outcome(false, 'workplaceFull')
     }
     person.manualJob = true
@@ -223,6 +228,8 @@ export class ResidentLife {
     if (profession) {
       const site = jobSites(this.state, profession).find(building => building.uid === uid && (building.condition > 0 || building.construction))
       if (!site) return outcome(false, 'workplaceInvalid')
+      const required=selected.reduce((sum,id)=>sum+rate(this.state.residents[id],profession),0)
+      if(hiringPlan(this.state,new Set(selected)).available(site,profession,true)<required) return outcome(false,'budget')
       const existing = selected.filter(id => this.state.residents[id].workplace === uid && !!this.state.residents[id].profession && constructionRole(profession) === constructionRole(this.state.residents[id].profession)).length
       if (vacancies(this.state, site, undefined, profession) + existing < selected.length) return outcome(false, 'workplaceFull')
     }
@@ -255,6 +262,7 @@ export class ResidentLife {
     this.release(id)
     this.deliveries.delete(id)
     this.guildCrews.delete(id)
+    delete this.state.residents[id].paidShift
     delete this.state.residents[id].labor
     this.actors[id].checkpoint = undefined
   }
@@ -481,6 +489,12 @@ export class ResidentLife {
       return
     }
     if (work && person.profession && shift) {
+      const offBudget=person.paidShift!==undefined && (person.account?.workedMinutes??0)>=person.paidShift
+      const onStrike=person.workplace && (person.account?.lateDays??0)>=2 && person.account?.arrears?.[payer(person.profession,person.workplace)]
+      if((offBudget||onStrike) && !work.construction?.prepaid && !byCount(person.cargo)){
+        this.release(id); this.idle(person,actor,'waiting')
+        return
+      }
       const rule = WORK_RULES[person.profession]
       const labor = person.labor ??= { target: '', points: 0, stretch: 0 }
       if (labor.restUntil && now >= labor.restUntil && person.fatigue <= WORK_REST.recoverTo) {
@@ -506,8 +520,15 @@ export class ResidentLife {
       person.activity = market && index % 2 === 0 ? 'shop' : 'social'
       const arrived = this.go(actor, market && person.activity === 'shop' ? this.sitePoint(market) : this.authored(npc, this.routine(npc)), 3)
       if (!force && arrived && person.activity === 'shop' && person.lastShop !== state.day) {
-        if (stock(state, 'berry') > 0) { updateBag(state, { berry: -1 }); money(state, 3); person.hunger = Math.max(0, person.hunger - 8) }
         person.lastShop = state.day
+        const account=person.account
+        if (account && account.savings>=reserve(person)+3 && state.gold<=1e9-3 && (state.bag.berry??0)>0) {
+          post(account,state.day,'goods',-3)
+          updateBag(state,{berry:-1},'usage',undefined,0,true)
+          money(state,3,true)
+          state.counters.shopToday=(state.counters.shopToday??0)+3
+          person.hunger=Math.max(0,person.hunger-8)
+        }
       }
       return
     }
@@ -586,6 +607,17 @@ export class ResidentLife {
       point = bank
       approach = 0
     }
+    const order = site.construction
+    if (order?.prepaid && !order.delivered && constructionRole(profession) && this.consignments.get(person)!==order) {
+      const depot = state.buildings.find(b=>!b.construction && b.condition>0 &&
+        ['warehouse','market'].includes(findBuilding(state,b.kind)?.art??'') &&
+        this.nav.canReach(person,this.sitePoint(b),3))
+      if (depot && !this.go(actor,this.sitePoint(depot),3)) {
+        person.activity='commute'
+        return
+      }
+      this.consignments.set(person,order)
+    }
     const raw = rawWorksite(site.kind)
     const managed = managedIndustries.has(site.kind) && profession === 'artisan'
     const zone = site.kind === 'ore-quarry' ? 'mining' : site.kind === 'timber-yard' ? 'forestry' : occupationDistrict(profession)
@@ -639,6 +671,7 @@ export class ResidentLife {
     if (handoff && arrived) this.stay(actor)
     person.activity = arrived ? 'work' : actor.path.length ? 'commute' : 'waiting'
     if (!arrived || force) return
+    if (order?.prepaid && this.consignments.get(person)===order) order.delivered=true
     if (managed) {
       if (wasWorking) {
         labor.stretch += elapsed
@@ -667,7 +700,9 @@ export class ResidentLife {
       const pointGain = project.progress - previous
       const worked = Math.round(elapsed * Math.min(1, pointGain / contribution))
       labor.stretch += worked
-      creditLabor(person, worked)
+      // Meter the earned share of the fee in wage units, even on short ticks.
+      const earned=(points:number)=>Math.floor(project.paid*WAGE_MINUTES*points/project.required)
+      creditLabor(person, worked, project.prepaid ? earned(project.progress)-earned(previous) : undefined)
       if (status === 'materials') person.activity = 'waiting-input'
       if (status === 'complete') this.revision++
       return

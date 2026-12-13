@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { t } from '../i18n'
-const props = defineProps<{ nodes: readonly { id: string; requires: readonly string[] }[]; revision: number }>()
+const props = defineProps<{ nodes: readonly { id: string; requires: readonly string[] }[]; revision: number; rowHeight?: number }>()
 const zoom = ref(1)
 const viewport = ref<HTMLElement>()
 let drag: { x: number; y: number; left: number; top: number } | undefined
@@ -13,10 +13,10 @@ const layout = computed(() => {
     levels.set(node.id, level)
     const row = rows[level] ?? 0
     rows[level] = row + 1
-    return { ...node, x: 25 + level * 236, y: 20 + row * 190 }
+    return { ...node, x: 25 + level * 236, y: 20 + row * (props.rowHeight ?? 190) }
   })
 })
-const size = computed(() => ({ width: Math.max(510, ...layout.value.map(node => node.x + 216)), height: Math.max(260, ...layout.value.map(node => node.y + 183)) }))
+const size = computed(() => ({ width: Math.max(510, ...layout.value.map(node => node.x + 216)), height: Math.max(260, ...layout.value.map(node => node.y + (props.rowHeight ?? 190) - 7)) }))
 const edges = computed(() => layout.value.flatMap(node => node.requires.flatMap(id => {
   const prior = layout.value.find(entry => entry.id === id)
   return prior ? [{ id: id + node.id, path: 'M ' + (prior.x + 196) + ' ' + (prior.y + 34) + ' C ' + (prior.x + 216) + ' ' + (prior.y + 34) + ', ' + (node.x - 20) + ' ' + (node.y + 34) + ', ' + node.x + ' ' + (node.y + 34) }] : []

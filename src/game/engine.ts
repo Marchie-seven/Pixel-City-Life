@@ -1,10 +1,11 @@
+import { scheduleShifts } from './systems/payroll'
 import { defaultContent, DEFAULT_NAME } from '../data/content'
 import { label, msg, type DisplayText } from '../types/localization'
 import type { Building, Content, Direction, GameState, Interaction, Outcome, Point, Speed, Tool } from '../types/game'
 import { climateWaters, forecast } from './systems/calendar'
 import { buildCharge, buildCostCheck, byCount, findBuilding, money, promotion, settle, storage, trade, updateBag, upgrade, upgradeQuote } from './systems/economy'
 import { farmAction, grow, irrigateWells } from './systems/farming'
-import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative } from './systems/narrative'
+import { announceReadyQuests, applyEffects, canApply, count, dawnNarrative, startMainQuest } from './systems/narrative'
 import { advanceClock, setClockSpeed } from './systems/clock'
 import { advanceTutorial, startTutorial } from './systems/tutorial'
 import { recordNotice } from './systems/notices'
@@ -24,7 +25,7 @@ import { Transport, initialLogistics } from './systems/transport'
 import { emptyProduction, industryDay } from './systems/production'
 import { addGovernance } from './systems/governance'
 import { prosperity } from './systems/prosperity'
-import { privatePayment, materialValue } from './systems/residentEconomy'
+import { post, privatePayment, materialValue } from './systems/residentEconomy'
 import { autonomousDay } from './systems/automation'
 import { rehouse } from './systems/housing'
 
@@ -97,6 +98,7 @@ export class Valley {
     state.population = state.content.npcs.length
     rehouse(state)
     Object.assign(state.player, safePosition(this.world, state, state.player))
+    startMainQuest(state)
     this.residents = new ResidentLife(state, this.world, this.navigation)
   }
   refresh() {
@@ -104,6 +106,7 @@ export class Valley {
     const topology = this.state.day + ':' + this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0) + ':' + b.level + ':' + Number(!!b.construction) + ':' + Number(b.condition > 0)).join('/') + ':' + Object.keys(this.state.depleted).filter(where => this.world.props.get(where)?.kind === 'rock').join('/')
     if (this.navigationKey !== topology) {
       rehouse(this.state)
+      this.state.governance.roadLinks = this.transport.connections().filter(entry => entry.route).length
       this.navigationKey = topology
       this.navigation.invalidate()
       const roads = this.state.buildings.filter(b => findBuilding(this.state, b.kind)?.art === 'road')
@@ -188,7 +191,6 @@ export class Valley {
     state.day++
     state.marketStock = {}
     state.minute = rest ? DAY_START : 0
-    state.governance.roadLinks = this.transport.connections().filter(entry => entry.route).length
     if (rest) this.transport.step()
     state.weather = forecast(state.seed, state.day)
     if (finance.arrivals) recordNotice(state, 'migration', { amount: finance.arrivals })
@@ -210,10 +212,11 @@ export class Valley {
     this.refresh()
     this.residents.rebuild()
     autonomousDay(this)
+    scheduleShifts(state)
     return result(true, msg('feedback.newDay', { day: state.day, weather: msg('weather.' + state.weather) }))
   }
   reloadResidents() { this.residents = new ResidentLife(this.state, this.world, this.navigation) }
-  placement(kind: string, x: number, y: number, terrainOnly = false, orientation: Orientation = 0, commissioned = false): Outcome {
+  placement(kind: string, x: number, y: number, terrainOnly = false, orientation: Orientation = 0, commissioned = false, privateHome=false): Outcome {
     const state = this.state
     const def = findBuilding(state, kind)
     if (!def) return result(false, msg('feedback.unknownBlueprint'))
@@ -226,6 +229,7 @@ export class Valley {
     for (let py = y; py < y + height; py++) for (let px = x; px < x + width; px++) {
       const where = { x: px, y: py }
       if (!inBounds(px, py)) return result(false, msg('district.outside', where))
+      if(def.housing && (privateHome ? !zoned(state,px,py,'housing') || zoned(state,px,py,'publicHousing') : zoned(state,px,py,'housing'))) return result(false,msg('finance.zoning'))
       const tile = getTile(this.world, px, py)
       if (tile === 'water') return result(false, msg('district.water', where))
       const occupied = buildingAt(state, px, py)
@@ -246,7 +250,7 @@ export class Valley {
     const def = findBuilding(state, kind)
     if (!def) return result(false, msg('feedback.unknownBlueprint'))
     const staged = !!owner || !debugEnabled(state, 'instantBuild')
-    const check = this.placement(kind, x, y, !!owner, orientation, commissioned)
+    const check = this.placement(kind, x, y, !!owner, orientation, commissioned, !!owner)
     if (!check.ok) return check
     const { width, height } = footprint(def, orientation)
     const clearing = clearingQuote(this.world, this.state, landCells(x, y, width, height))
@@ -332,7 +336,7 @@ export class Valley {
           // is a real treasury transfer, never a second refund of the build fee.
           const compensation = order ? refund : Math.min(state.gold, refund, 1e9 - account.savings)
           if (!order) money(state, -compensation, true)
-          account.savings = Math.min(1e9, account.savings + compensation + unused)
+          post(account,state.day,'refund',Math.min(1e9-account.savings,compensation+unused))
         }
         money(state, escrow - unused)
         if (order?.prepaid) updateBag(state, unspentMaterials(order), 'transfer')

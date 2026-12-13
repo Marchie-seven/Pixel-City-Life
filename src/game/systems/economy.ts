@@ -1,6 +1,7 @@
 import { breakthrough, populationLimit, STAGE_LIMITS } from './stageProgress'
 import { migrationCapacity } from './migration'
 import { addResidents, removeResidents, rosterSlots } from './population'
+import { settleConsumption } from './consumption'
 import { settleWages } from './residentEconomy'
 import { rehouse } from './housing'
 import { prosperity } from './prosperity'
@@ -156,14 +157,19 @@ export function forecastTown(state: GameState) {
   const capacity = storage(state)
   let sales = 0
   let idle = 0
-  const operations: { source: string; input: Resources; output: Resources; income: number; expenses: number }[] = []
+  const operations: { staffed?:boolean; source: string; input: Resources; output: Resources; income: number; expenses: number }[] = []
   const artisanSites = new Set(Object.values(state.residents).filter(person => person.profession === 'artisan').map(person => person.workplace))
   for (const building of state.buildings) {
     const def = findBuilding(state, building.kind)
     if (!def || building.condition <= 0) continue
     if (managedIndustries.has(building.kind)) continue
     const staffedIndustry = building.kind === 'sawmill' || building.kind === 'forge' || artisanSites.has(building.uid)
-    if (staffedIndustry) { sales += def.revenue * building.level * building.condition / 100; continue }
+    if (staffedIndustry) {
+      const earnings = def.revenue * building.level * building.condition / 100
+      sales += earnings
+      operations.push({staffed:true,source:building.uid,input:{},output:{},income:Math.round(earnings*staffing),expenses:def.upkeep*building.level})
+      continue
+    }
     const input = Object.fromEntries(Object.entries(def.input).map(([id, count]) => [id, count * building.level]))
     if (!Object.entries(input).every(([id, count]) => stock(state, id, inventory.bag) >= count)) { idle++; continue }
     const debits = Object.fromEntries(Object.entries(input).filter(([id]) => !unlimitedItem(state, id)))
@@ -206,7 +212,9 @@ export function settle(state: GameState) {
   logFlow(state, 'food', -forecast.ration, 'usage')
   for (const op of forecast.operations) {
     const record = industryDay(state, op.source)
-    record.attempts++; record.batches++; record.income += op.income; record.expenses += op.expenses
+    if(!op.staffed) { record.attempts++; record.batches++ }
+    record.income = Math.min(1e9,record.income+op.income)
+    record.expenses = op.expenses
     for (const [id, amount] of Object.entries(op.input)) logFlow(state, id, -amount, 'production', op.source)
     for (const [id, amount] of Object.entries(op.output)) logFlow(state, id, amount, 'production', op.source)
   }
@@ -214,6 +222,7 @@ export function settle(state: GameState) {
   money(state, -forecast.stats.upkeep)
   settleWages(state, forecast.income - forecast.stats.upkeep)
   if (!forecast.paid) for (const building of state.buildings) if (!building.construction) building.condition = Math.max(35, building.condition - 4)
+  settleConsumption(state, forecast.availableFood)
   state.satisfaction = forecast.satisfaction
   if (forecast.arrivals) forecast.arrivals = addResidents(state, forecast.arrivals)
   else if (state.satisfaction < 35 && state.population > 2) removeResidents(state, 1)

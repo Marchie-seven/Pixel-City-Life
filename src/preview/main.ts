@@ -20,7 +20,7 @@ const toggle = button('toggle')
 const replay = button('replay')
 const sound = button('sound')
 const full = button('full')
-const options: FilmOptions = { onComplete: () => { replay.style.display = 'grid' } }
+const options: FilmOptions = { onComplete: () => { replay.style.display = 'grid'; if(window.parent!==window && location.search==='?appointment') window.parent.postMessage('mayor-complete',location.origin) } }
 const film = new MayorFilm(options)
 const paths = {
   play: 'M6 4v16l14-8z',

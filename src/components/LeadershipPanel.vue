@@ -5,12 +5,13 @@ import type { Transport } from '../game/systems/transport'
 import { appoint, leadership, titles } from '../game/systems/leadership'
 import type { GameState, Outcome } from '../types/game'
 const props = defineProps<{ state: GameState; tick: number; transport: Transport }>()
-const emit = defineEmits<{ action: [value: Outcome] }>()
+const emit = defineEmits<{ action: [value: Outcome]; mayor: [] }>()
 const letter = ref('')
 function requestAppointment() {
   const outcome = appoint(props.state, props.transport)
   if (outcome.ok) letter.value = titles[props.state.rank].id
   emit('action', outcome)
+  if(outcome.ok && props.state.rank===2) emit('mayor')
 }
 const progress = computed(() => { void props.tick; return leadership(props.state, props.transport) })
 </script>
@@ -24,9 +25,10 @@ const progress = computed(() => { void props.tick; return leadership(props.state
       <dl class="rank-goals">
         <div v-for="goal of progress.milestones" :key="goal.key">
           <dt>{{ t('living.rankGoal.' + goal.key) }}</dt>
-          <dd><progress :value="Math.min(goal.current, goal.target)" :max="Math.max(1, goal.target)" /> {{ n(goal.current) }} / {{ n(goal.target) }} <strong v-if="goal.met" :aria-label="t('living.requirementMet')">✓</strong></dd>
+          <dd><progress :value="Math.min(goal.current, goal.target)" :max="Math.max(1, goal.target)" /> {{ goal.key === 'stage' ? t('stage.' + goal.current) : n(goal.current) }} / {{ goal.key === 'stage' ? t('stage.' + goal.target) : n(goal.target) }} <strong v-if="goal.met" :aria-label="t('living.requirementMet')">✓</strong></dd>
         </div>
       </dl>
+      <p v-if="progress.milestones.some(m => !m.met && (m.key === 'network' || m.key === 'trade'))">{{ t('path.trade') }}</p>
       <p>{{ t('living.rankStory.' + progress.next.id) }}</p>
       <p>{{ t('alpha.promotionLine.' + progress.next.id) }}</p>
       <ul v-if="state.content.buildings.some(def => def.office === state.rank + 1)"><li v-for="def of state.content.buildings.filter(def => def.office === state.rank + 1)" :key="def.id">{{ contentT(state.content, 'buildings', def.id, 'name') }}</li></ul>

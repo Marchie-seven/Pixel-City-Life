@@ -14,6 +14,7 @@ export interface Construction {
   paid: number
   prepaid?: true
   materialEscrow?: Resources
+  delivered?: boolean
   upgradeTo?: number
   overRoad?: true
 }
@@ -62,6 +63,8 @@ export function advanceConstruction(state: GameState, building: Building, points
   }
   if (project.progress < project.required) return 'work'
   if (project.materialEscrow) money(state, materialValue(project.materials, project.materialEscrow))
+  const buyer = building.owner && state.residents[building.owner]?.account
+  if (buyer) buyer.moved = state.day
   delete building.construction
   building.condition = 100
   if (project.upgradeTo) building.level = project.upgradeTo

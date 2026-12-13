@@ -1,7 +1,8 @@
+import { hiringPlan,rate,payer } from './payroll'
 import type { Building, GameState, Point } from '../../types/game'
 import type { Valley } from '../engine'
 import { entrance } from '../footprint'
-import { careerFit, temperament, type CareerReason } from './career'
+import { professionTerms, careerFit, temperament, type CareerReason } from './career'
 import { findBuilding } from './economy'
 import { constructionRole, jobSites, professions, workSlots, type Profession, type Resident } from './residents'
 import { eligibleDistrict, occupationDistrict } from './worksites'
@@ -27,11 +28,12 @@ function model(valley: Valley) {
     occupied.set(pool, (occupied.get(pool) ?? 0) + 1)
   }
   const needs = (item: string, amount: number) => (state.bag[item] ?? 0) < amount
+  const orders=state.buildings.filter(b=>b.construction)
   const urgency: Record<Profession, number> = {
     farmer: needs('food', state.population) ? 15 : 6,
     logger: needs('wood', 32) ? 21 : 10,
     miner: needs('stone', 28) || needs('ore', 8) ? 23 : 12,
-    builder: 8, 'road-worker': 7,
+    builder: 8 + Math.min(22,orders.filter(b=>b.kind!=='road').length*6), 'road-worker': 7 + Math.min(22,orders.filter(b=>b.kind==='road').length*3),
     hauler: Math.min(15, 6 + state.logistics.shipments.length * 2), merchant: 11,
     artisan: 14, teacher: 8, researcher: state.research.queue.length ? 15 : 9,
   }
@@ -93,13 +95,25 @@ function reasonWithoutWork(state: GameState, jobs: Job[], occupied: Map<string, 
 export function assignCareers(valley: Valley) {
   const { state, residents } = valley
   const { jobs, workers, employed, occupied, buildings, visited } = model(valley)
+  const budget=hiringPlan(state)
   const free: typeof workers = [], transfers: typeof workers = []
   const part = Math.ceil(workers.length / 8)
   const first = part * ((state.day - 1) % 8)
   let changed = false
   for (const [index, entry] of workers.entries()) {
     const [id, person] = entry
-    if (person.manualJob || person.workplace === 'village-guild' || person.workplace === 'village-roads') continue
+    if (person.manualJob) continue
+    if(person.profession && person.workplace && (person.account?.lateDays??0)>=3){
+      const k=payer(person.profession,person.workplace)
+      if(person.account?.arrears?.[k]){
+        budget.reserve(person,person.profession,person.workplace,-1)
+        const slot=group(person.workplace,person.profession)
+        occupied.set(slot,Math.max(0,(occupied.get(slot)??0)-1))
+        employed.set(person.profession,Math.max(0,(employed.get(person.profession)??0)-1))
+        residents.automaticAssign(id,null,null);changed=true
+      }
+    }
+    if (person.workplace === 'village-guild' || person.workplace === 'village-roads') continue
     const existing = person.workplace && person.profession ? buildings.get(person.workplace) : undefined
     const retired = person.profession && (!existing || constructionRole(person.profession) && !existing.construction
       && !['roadworks', 'builders-guild'].includes(existing.kind) && existing.condition >= 100)
@@ -143,7 +157,10 @@ export function assignCareers(valley: Valley) {
     }
     const score = (job: Job) => {
       const headcount = Math.max(0, (employed.get(job.role) ?? 0) - Number(job.role === person.profession))
-      return fit(job.role).total + job.demand + Math.min(4, available(job, occupied) * .32)
+      const skill = Math.min(person.training??0,professionTerms[job.role].skill)
+      const understaffed = !headcount && job.demand>=12 ? 6 : 0
+      const unpaid = (person.account?.arrears?.['site:'+job.site.uid]??0)>0
+      return fit(job.role).total + job.demand + skill*2 + understaffed - (unpaid?8:0) + Math.min(4, available(job, occupied) * .32)
         - Math.min(29, Math.log2(1 + headcount) * 6)
         - Math.min(24, distance(origin, job.point) * .5)
     }
@@ -152,6 +169,7 @@ export function assignCareers(valley: Valley) {
     for (const job of jobs) {
       if (job === old || job.blocker || !available(job, occupied)) continue
       if (old && !old.blocker && old.role !== job.role && (employed.get(old.role) ?? 0) <= 1 && old.demand >= 12) continue
+      if(budget.available(job.site,job.role)<rate(person,job.role)) continue
       const value = score(job)
       if (value <= bestScore || !valley.navigation.canReach(person, job.point, 3)) continue
       best = job
@@ -168,10 +186,12 @@ export function assignCareers(valley: Valley) {
     if (switching) {
       switches--
       const previous = person.profession!
+      budget.reserve(person,previous,person.workplace!,-1)
       employed.set(previous, Math.max(0, (employed.get(previous) ?? 1) - 1))
       const oldGroup = group(person.workplace!, previous)
       occupied.set(oldGroup, Math.max(0, (occupied.get(oldGroup) ?? 0) - 1))
     }
+    budget.reserve(person,best.role,best.site.uid)
     residents.automaticAssign(id, best.role, best.site.uid)
     person.career = { reviewed: state.day, changed: state.day, reason: explain(person, best, fit(best.role), distance(origin, best.point)) }
     occupied.set(best.group, (occupied.get(best.group) ?? 0) + 1)
@@ -184,10 +204,11 @@ export function assignCareers(valley: Valley) {
 export function employmentReport(valley: Valley) {
   const { jobs, workers, employed, occupied } = model(valley)
   const active = [...employed.values()].reduce((sum, count) => sum + count, 0)
+  const budget=hiringPlan(valley.state)
   const byRole = professions.map(role => {
     const positions = jobs.filter(job => job.role === role)
     return { role, workers: employed.get(role) ?? 0, capacity: positions.reduce((sum, job) => sum + job.slots, 0),
-      vacancies: positions.reduce((sum, job) => sum + (job.blocker ? 0 : available(job, occupied)), 0) }
+      vacancies: positions.reduce((sum, job) => sum + (job.blocker ? 0 : Math.min(available(job,occupied),Math.floor(budget.available(job.site,role)/professionTerms[role].wage))), 0) }
   })
   const reasons = new Map<CareerReason, number>()
   const { state } = valley

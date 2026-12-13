@@ -62,7 +62,7 @@ async function upload(archive, index = 1) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(url)
-  await expect(page.locator('.version')).toHaveText('v0.4.3')
+  await expect(page.locator('.version')).toHaveText('v0.4.4')
   await expect(cinema).toBeVisible()
   const frame = () => cinema.locator('canvas').evaluate(c => c.toDataURL())
   const start = await frame()
@@ -162,10 +162,10 @@ try {
   const archive = await exportSlot()
   // A late-game acceptance scenario uses the real UI for promotion and trade.
   archive.version = 7
-  archive.state.population = 20
+  archive.state.population = 200
   archive.state.gold = 5000
   archive.state.satisfaction = 90
-  archive.state.stage = 1
+  archive.state.stage = 2
   archive.state.minute = 560
   archive.state.bag.wheat = 12
   archive.state.buildings.push({ uid: 'acceptance-mill', kind: 'grain-mill', x: 62, y: 58, level: 1, condition: 100 })
@@ -179,7 +179,15 @@ try {
   await btn('Reeve').click()
   await expect(dialog).toContainText('Connected sites')
   await btn('Accept appointment', dialog).click()
-  await toast('Town mayor')
+  const film=page.frameLocator('iframe[src*="mayor.html"]')
+  await expect(film.locator('#film')).toBeVisible()
+  await expect.poll(()=>film.locator('input').evaluate(e=>Number(e.value))).toBeGreaterThan(0.2)
+  if(process.env.PCL_FILM_END==='full'){
+    await expect(page.locator('iframe[src*="mayor.html"]')).toHaveCount(0,{timeout:210000})
+  }else if(process.env.PCL_FILM_END==='1'){
+    await film.locator('input').evaluate(e=>{e.value='179.6';e.dispatchEvent(new Event('input'))})
+  }else await film.locator('#skip').click()
+  await expect(page.locator('iframe[src*="mayor.html"]')).toHaveCount(0)
   await close()
   await openCity()
   await btn('Regional map & trade', dialog).click()
@@ -190,6 +198,11 @@ try {
   await page.reload()
   await expect(cinema).toHaveCount(0)
   await expect(btn('Town mayor', page)).toBeVisible()
+  await expect(page.locator('iframe[src*="mayor.html"]')).toHaveCount(0)
+  await btn('Town mayor').click()
+  await expect(btn('Accept appointment',dialog)).toBeDisabled()
+  await expect(page.locator('iframe[src*="mayor.html"]')).toHaveCount(0)
+  await close()
   await openCity()
   await btn('Residents & jobs', dialog).click()
   await dialog.getByLabel('Assignment').selectOption('artisan')

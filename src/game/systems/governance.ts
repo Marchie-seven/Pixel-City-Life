@@ -15,9 +15,18 @@ export type Policy = typeof policies[number]['id']
 export const activePolicy = (state: GameState, id: Policy) => state.governance.active.includes(id)
 export function addGovernance(state: GameState, amount: number) { state.governance.points = Math.max(0, Math.min(10000, state.governance.points + amount)) }
 export const policyUpkeep = (state: GameState) => policies.filter(p => activePolicy(state, p.id)).reduce((total, p) => total + p.upkeep, 0)
-export function policyLocked(state: GameState, policy: typeof policies[number], prosperity: number, toggle = false) {
-  return !debugEnabled(state, 'ignoreLocks') && (state.rank < policy.rank || prosperity < policy.prosperity || policy.requires.some(id => !activePolicy(state, id)))
-    || !toggle && !debugEnabled(state, 'governance') && state.governance.points < policy.cost
+export function policyGaps(state: GameState, policy: typeof policies[number], prosperity: number) {
+  const enforce = !debugEnabled(state, 'ignoreLocks')
+  return {
+    rank: enforce && state.rank < policy.rank,
+    score: enforce && prosperity < policy.prosperity,
+    requires: enforce ? policy.requires.filter(id => !activePolicy(state, id)) : [],
+    points: debugEnabled(state, 'governance') ? 0 : Math.max(0, policy.cost - state.governance.points),
+  }
+}
+export function policyLocked(state: GameState, policy: typeof policies[number], prosperity: number) {
+  const gaps = policyGaps(state, policy, prosperity)
+  return gaps.rank || gaps.score || gaps.requires.length > 0 || gaps.points > 0
 }
 export function setPolicy(state: GameState, id: Policy, prosperity: number): Outcome {
   const policy = policies.find(def => def.id === id)

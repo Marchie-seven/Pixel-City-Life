@@ -91,6 +91,15 @@ function commitPlan() {
   if (outcome.ok) planPoints.value = []
   report(outcome, true)
 }
+const mayorPlaying=ref(false)
+const movie=ref<HTMLIFrameElement>()
+function promotionMessage(event:MessageEvent){
+  if(mayorPlaying.value && event.origin===location.origin && event.source===movie.value?.contentWindow && event.data==='mayor-complete') mayorPlaying.value=false
+}
+watch(mayorPlaying,on=>{
+  keys.clear()
+  audio.cinematic(on,settings.value)
+})
 function finishIntro() { intro.value = false; keys.clear(); audio.cinematic(false, settings.value) }
 const managing = ref(false)
 const target = ref<Interaction>()
@@ -389,6 +398,7 @@ function fullscreen() {
   } catch { report({ ok: false, text: msg('feedback.noFullscreen') }) }
 }
 function keyDown(event: KeyboardEvent) {
+  if(mayorPlaying.value){ if(event.key==='Escape') mayorPlaying.value=false; return }
   audio.start()
   const key = event.key.toLowerCase()
   if (key === 'escape' && !event.isComposing) {
@@ -474,6 +484,7 @@ watch(epoch, () => {
   unreadNotices.value = 0
 })
 onMounted(() => {
+  window.addEventListener('message',promotionMessage)
   window.addEventListener('keydown', keyDown)
   if (developerBuild) { window.addEventListener('error', onGameError); window.addEventListener('unhandledrejection', onGameRejection) }
   window.addEventListener('keyup', keyUp)
@@ -487,6 +498,7 @@ onUnmounted(() => {
   clearInterval(autosave)
   clearTimeout(toastTimer)
   clearTimeout(tradeTimer)
+  window.removeEventListener('message',promotionMessage)
   window.removeEventListener('keydown', keyDown)
   if (developerBuild) { window.removeEventListener('error', onGameError); window.removeEventListener('unhandledrejection', onGameRejection) }
   window.removeEventListener('keyup', keyUp)
@@ -649,6 +661,10 @@ onUnmounted(() => {
 
     <div v-if="toast" class="toast" :class="{ bad: !toast.ok, reward: rewardToast }" role="status"><Sparkles v-if="rewardToast" :size="19" /><Check v-else-if="toast.ok" :size="18" /><CircleHelp v-else :size="18" /><span>{{ translate(toast.text) }}</span></div>
 
+    <div v-if="mayorPlaying" style="position:fixed;inset:0;z-index:10000;background:#141c26">
+      <iframe ref="movie" title="Pixel City Life" src="./mayor.html?appointment" allowfullscreen style="width:100%;height:100%;border:0"></iframe>
+      <button class="button" style="position:absolute;right:12px;top:56px" @click="mayorPlaying=false">{{ t('finance.skip') }}</button>
+    </div>
     <OpeningScene v-if="intro" :name="valleyName" :volume="settings.music" @done="finishIntro" />
     <ModalFrame v-for="(page, index) in menu" :key="page.id" :active="index === menu.length - 1" :parent="index ? modalHeading(menu[index - 1].name) : undefined" :title="modalHeading(page.name)" :label="t(expansionPanels.includes(page.name) ? 'living.' + page.name : ['industry', 'policies', 'bulk'].includes(page.name) ? 'alpha.' + page.name : page.name === 'developer' ? 'dev.activeLabel' : page.name === 'inbox' ? 'panel.events' : 'panel.' + page.name)" :wide="['build', 'city', 'ledger', 'editor', 'shop', 'developer', 'industry', 'policies', 'bulk', 'zones', ...expansionPanels].includes(page.name)" :full-map="page.name === 'map'" @close="close" @back="back">
       <div v-if="page.name === 'menu'" class="main-menu">
@@ -670,6 +686,7 @@ onUnmounted(() => {
       <ContentEditor v-else-if="page.name === 'editor'" :content="state.content" @apply="(content: Content) => report(game.applyContent(content))" @result="report" />
       <template v-else-if="page.name === 'city' || page.name === 'ledger'">
         <div v-if="page.name === 'city'" class="button-row"><button class="button" @click="show('residents')"><Users :size="16" /> {{ t('living.residents') }}</button>
+          <button class="button" @click="show('ledger')"><ChartNoAxesCombined :size="16" /> {{ t('finance.entry') }}</button>
           <button class="button" @click="show('employment')"><ChartNoAxesCombined :size="16" /> {{ t('living.employment') }}</button>
           <button class="button" @click="show('research')"><Sparkles :size="16" /> {{ t('living.research') }}</button>
           <button class="button" @click="show('region')"><MapIcon :size="16" /> {{ t('living.region') }}</button>
@@ -689,9 +706,9 @@ onUnmounted(() => {
       <ResearchPanel v-else-if="page.name === 'research'" :state="state" :tick="miniTick" @action="result => report(result, true)" @build="show('build')" />
       <RegionPanel v-else-if="page.name === 'region'" :state="state" :tick="miniTick" @action="result => report(result, true)" />
       <IndustryPanel v-else-if="page.name === 'industry'" :valley="valley" :tick="miniTick" />
-      <GovernancePanel v-else-if="page.name === 'policies'" :valley="valley" :tick="miniTick" @action="outcome => { if (outcome.ok) valley.refresh(); report(outcome, true) }" />
+      <GovernancePanel @leadership="show('leadership')" v-else-if="page.name === 'policies'" :valley="valley" :tick="miniTick" @action="outcome => { if (outcome.ok) { valley.refresh(); miniTick++ } report(outcome, true) }" />
       <BuildingBatch v-else-if="page.name === 'bulk'" :valley="valley" :tick="miniTick" :confirming="confirmingBatch" @confirmation="confirmingBatch = $event" @action="outcome => report(outcome, true)" />
-      <LeadershipPanel v-else-if="page.name === 'leadership'" :transport="valley.transport" :state="state" :tick="miniTick" @action="result => report(result, true)" />
+      <LeadershipPanel @mayor="mayorPlaying=true" v-else-if="page.name === 'leadership'" :transport="valley.transport" :state="state" :tick="miniTick" @action="result => { if (result.ok) miniTick++; report(result, true) }" />
       <JournalPanel v-else-if="page.name === 'journal' || page.name === 'events'" :state="state" :tick="miniTick" :initial="page.name === 'events' ? 'events' : 'quests'" :focus="page.journal" :has-location="!!questMarkers.length" @track="trackQuest" @locate="locateQuest" @result="report" @change="() => { valley.refresh(); game.dirty(); miniTick++ }" />
       <TownInbox v-else-if="page.name === 'inbox'" :state="state" :tick="miniTick" />
 
@@ -766,7 +783,7 @@ onUnmounted(() => {
           <div class="button-row">
             <button class="button" v-for="site in orders" :key="site.uid" @click="openBuilding(site.uid)">
               {{ site.bridge ? t('projects.bridge', { length: site.bridge.length }) : ct('buildings', site.kind, 'name') }}
-              ({{ site.x }}, {{ site.y }}) · {{ site.owner ? t('projects.owner', { name: ct('npcs', site.owner, 'name') }) : t('projects.public') }}
+              ({{ site.x }}, {{ site.y }}) · {{ site.owner ? t(site.construction && !site.construction.upgradeTo ? 'house.client':'projects.owner', { name: ct('npcs', site.owner, 'name') }) : t('projects.public') }}
               · {{ Math.floor(100 * site.construction!.progress / site.construction!.required) }}%
             </button>
           </div>
@@ -781,7 +798,7 @@ onUnmounted(() => {
         <div class="dialogue-profile"><img :src="displayArt(buildingDef, building.level, building.orientation)" alt="" /><div><strong>{{ constructionStatus ? t('worksite.site') : t('build.level', { level: building.level, condition: building.condition }) }}</strong><p>{{ ct('buildings', buildingDef.id, 'description') }}</p><small v-if="!constructionStatus">{{ t('build.running', { upkeep: gold(buildingDef.upkeep * building.level), jobs: buildingDef.jobs * building.level, housing: buildingDef.housing * building.level }) }}</small></div></div>
         <WorksiteSettings v-if="!building.construction && buildingDef.jobs > 0" :key="building.uid" :state="state" :building="building" :tick="miniTick" @change="outcome => { valley.residents.rebuild(); report(outcome, true) }" @map="show('map', false, false, building.uid)" />
         <strong v-if="building.bridge">{{ t('projects.bridge', { length: building.bridge.length }) }}</strong>
-        <strong v-if="buildingDef.housing || constructionStatus">{{ building.owner ? t('projects.owner', { name: ct('npcs', building.owner, 'name') }) : t('projects.public') }}</strong>
+        <strong v-if="buildingDef.housing || constructionStatus">{{ building.owner ? t(building.construction && !building.construction.upgradeTo ? 'house.client':'projects.owner', { name: ct('npcs', building.owner, 'name') }) : t('projects.public') }}</strong>
         <div v-if="listingPrice(state, building)" class="worksite-card">
           <p>{{ t('projects.market') }}</p>
           <button class="button" @click="building.forSale = !building.forSale; game.dirty(); miniTick++">{{ t(building.forSale ? 'projects.withdraw' : 'projects.list', { price: gold(listingPrice(state, building)) }) }}</button>

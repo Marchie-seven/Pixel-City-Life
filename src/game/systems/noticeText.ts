@@ -11,6 +11,7 @@ export function noticeText(notice: TownNotice) {
   if (kind === 'event' && subject) return msg('notice.event', { name: label('events', subject, 'name', undefined) })
   if ((kind === 'quest' || kind === 'ready') && subject) return msg('notice.' + kind, { name: label('quests', subject, 'name') })
   if (kind === 'ripe' && subject) return msg('notice.ripe', { name: label('crops', subject, 'name'), count: amount ?? 1 })
+  if (kind === 'supplies' && subject === 'households') return msg('house.shortages',{count:amount??0})
   if (kind === 'supplies') return msg('notice.' + (subject === 'food' || subject === 'workshops' ? subject : 'supplies'), { count: amount ?? 1 })
   if (kind === 'finance') return subject === 'deficit' ? msg('notice.deficit', { amount: msg('ui.gold', { count: amount ?? 0 }) }) : msg('notice.unpaid')
   return msg('notice.migration', { count: amount ?? 1 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuickLab from './QuickLab.vue'
 import { computed, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
 import { contentT, gameClock, n, t } from '../i18n'
@@ -15,7 +16,7 @@ const game = useSession()
 const tool = computed(() => new DeveloperTools(game.valley))
 const state = computed(() => game.state)
 const rules = computed(() => { void props.tick; return tool.value.rules })
-const labs = ['resources', 'residents', 'technology', 'clock', 'map', 'story', 'performance'] as const
+const labs = ['resources', 'residents', 'technology', 'clock', 'map', 'story', 'performance', 'quick'] as const
 const active = ref<typeof labs[number]>('resources')
 const confirmCopy = ref(false)
 const stat = ref<TestStat>('gold'), amount = ref(1000)
@@ -65,6 +66,12 @@ async function enter(copy: boolean) {
     x.value = Math.floor(state.value.player.x); y.value = Math.floor(state.value.player.y)
   }
 }
+watch(() => game.epoch, () => {
+  const s = state.value
+  day.value = s.day; hour.value = Math.floor(s.minute / 60); minute.value = s.minute % 60
+  season.value = seasonOf(s.day); weather.value = s.weather
+  x.value = Math.floor(s.player.x); y.value = Math.floor(s.player.y)
+})
 function changeTime() {
   if (!Number.isInteger(hour.value) || hour.value < 0 || hour.value > 23 || !Number.isInteger(minute.value) || minute.value < 0 || minute.value > 59) { run({ ok: false, text: msg('dev.invalid') }); return }
   run(tool.value.calendar(day.value, hour.value * 60 + minute.value, weather.value))
@@ -95,7 +102,8 @@ function changeRate(index: number) {
         <button class="button danger" :disabled="game.switchingTest" @click="game.leaveTest().then(outcome => emit('action', outcome))">{{ t('dev.exitMode') }}</button>
       </div>
       <nav class="dev-tabs" :aria-label="t('dev.title')"><button v-for="lab of labs" :key="lab" class="button" :class="{ primary: active === lab }" :aria-pressed="active === lab" @click="active = lab">{{ t('dev.tab.' + lab) }}</button></nav>
-      <section v-if="active === 'resources'" class="dev-page">
+      <QuickLab v-if="active === 'quick'" :tick="tick" :stats="stats" @action="run" />
+      <section v-else-if="active === 'resources'" class="dev-page">
         <div class="dev-checks">
           <label v-for="flag of [...debugSwitches.slice(0, 8), 'governance' as const]" :key="flag"><input type="checkbox" :checked="rules.switches[flag]" @change="run(tool.toggle(flag, ($event.target as HTMLInputElement).checked))" />{{ t('dev.flag.' + flag) }}</label>
         </div>

@@ -1,11 +1,11 @@
-import { addResearch } from './research'
+import { addResearch, technology } from './research'
 import type { Effect, GameState, Metric, Objective, Outcome, QuestDef, Requirement } from '../../types/game'
 import { label, msg, type DisplayText } from '../../types/localization'
 import { hash, noise } from '../world'
 import { climateWaters, seasonOf } from './calendar'
 import { cityStats, money, updateBag } from './economy'
 import { addResidents, removeResidents } from './population'
-import { populationLimit } from './stageProgress'
+import { breakthrough, populationLimit } from './stageProgress'
 import { rehouse } from './housing'
 import { addGovernance } from './governance'
 import { recordNotice } from './notices'
@@ -109,6 +109,13 @@ export function announceReadyQuests(state: GameState) {
     recordNotice(state, 'ready', { subject: quest.id })
   }
 }
+export function needsStudy(state: GameState) {
+  const gate = breakthrough(state).next
+  if (!gate?.met.population || gate.met.science || state.research.queue.includes(gate.technology)) return false
+  const goal = technology(gate.technology)!
+  const cost = goal.requires.reduce<number>((sum, id) => sum + (state.research.unlocked.includes(id) || state.research.queue.includes(id) ? 0 : technology(id)!.cost), goal.cost)
+  return state.research.points < cost
+}
 export function claim(state: GameState, id: string, giver?: string, force = false): Outcome {
   const quest = state.content.quests.find(entry => entry.id === id)
   if (!quest || !(force && debugRules(state) && state.quests[id]?.status === 'active') && !readyToSubmit(state, quest)) return outcome(false, msg('feedback.questObjectives'))
@@ -118,6 +125,8 @@ export function claim(state: GameState, id: string, giver?: string, force = fals
   state.reputation++
   addGovernance(state, quest.type === 'main' ? 2 : 1)
   if (quest.type === 'main') addResearch(state, 3)
+  // A settlement can spend its finite early research before unlocking its first school.
+  if (quest.type === 'daily' && needsStudy(state)) addResearch(state, 1)
   applyEffects(state, quest.reward)
   startMainQuest(state)
   if (state.trackedQuest === id) {

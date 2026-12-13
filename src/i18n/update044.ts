@@ -1,0 +1,108 @@
+export const update044 = `
+district.kind.housing|私人住宅区|Private housing
+district.kind.publicHousing|政府住宅区|Public housing
+living.budget|工资预算不足或单位仍有欠薪，暂缓招聘。|Hiring suspended due to arrears or a limited payroll budget.
+finance.zoning|私人住宅区由居民委托建设，政府住宅区仅允许公共住宅。|Residents commission private homes. Public housing districts require public funding.
+finance.title|财政与经营明细|Public and business accounts
+finance.rules|收支取最近结算，余额及人数为当前值。国库代收营业款、代付维护费，划拨到单位的资金只在国库记一次支出。经营损益按营业额减维护和实发工资计算，两表不可相加。当前债务仅含欠薪。|Flows show the last settlement. Balances and staff are current. The treasury collects sales, covers upkeep and books transfers once. Operating results subtract upkeep and wages paid from sales. Do not add these views. Debt consists of unpaid wages.
+finance.public|政府财政|Treasury
+finance.city|全城就业与经营单位|City employment and operations
+finance.legacy|旧账或原单位|Legacy or former employer
+finance.cash|财政储备|Treasury cash
+finance.income|收入|Income
+finance.cost|支出|Expenses
+finance.net|盈亏|Net
+finance.publicDebt|政府负债（欠薪）|Public debt (arrears)
+finance.debt|负债（未偿欠薪）|Debt (arrears)
+finance.history|累计发生欠薪|Lifetime unpaid accruals
+finance.funds|单位资金|Operating funds
+finance.wages|已付工资|Wages paid
+finance.startup|启动拨款|Startup funding
+finance.transfer|收到划拨（含启动款）|Transfers incl. startup
+finance.hired|已聘人数|Employed
+finance.idle|未就业|Unemployed
+finance.capacity|基础工资可负担岗|Affordable base-rate jobs
+finance.extra|可新增岗|Affordable openings
+finance.shift|预算排班 · 当日最多 {minutes} 分钟|Budgeted shift · up to {minutes} minutes today
+finance.skip|跳过任职动画|Skip appointment film
+alpha.edition|{version} · 住宅规划与经营财政|{version} · Housing and payroll
+v042.wageSource|每 360 分钟实际劳动计一个日薪，每级培训加薪 10%。公共岗位由国库支付，经营岗位以本单位收入的 85% 为限，私人施工从预付款计薪。未付工资结转。|360 work minutes earn a day’s base pay plus 10% per training level. Public jobs draw on the treasury, businesses use up to 85% of site receipts and private crews draw on prepaid fees. Arrears carry over.
+house.shortages|{count} 名居民缺少口粮或燃料，满意度下降。|{count} residents lacked food or fuel and lost satisfaction.
+house.client|委托人 · {name}|Client · {name}
+house.overview|家庭经济 · 最近结算与住房现状|Households · Last settlement and current housing
+house.unemployed|失业人数|Unemployed
+house.balance|居民总存款|Total savings
+finance.entry|经济与财政|Economy & finance
+house.owed|当前未偿欠薪|Outstanding wages
+house.payroll|当日实发工资|Total wages paid
+house.publicPay|国库 → 公职|Treasury → staff
+house.sitePay|经营收入 → 雇员|Sites → workers
+house.privatePay|委托款 → 工人|Escrow → crew
+house.spending|消费 → 国库|Purchases → treasury
+house.average|住宅均价|Mean home value
+house.vacant|空置住宅|Vacant houses
+house.sales|累计购房|Homes sold
+house.receipts|累计售房款 → 国库|Home sales → treasury
+house.orders|私人在建|Private works
+house.offer|挂牌|Listed
+house.book|培训 {level} 级 · 生活储备 {reserve} · 最近收支|Training {level} · Reserve {reserve} · Transactions
+house.title|名下住宅|Owned home
+house.day|第 {day} 天|Day {day}
+house.wage|工资到账|Payroll
+house.food|口粮|Food
+house.goods|日用品与加餐|Supplies and snacks
+house.purchase|购买住宅|Home purchase
+house.commission|委托施工|Construction order
+house.refund|退款或补偿|Refund or compensation
+lab.jobs|待业与自主就业|Job matching
+lab.payday|发薪前夕与储蓄|Payroll and savings
+lab.poor|预算不足 · 米拉|Insufficient funds · Mira
+lab.buyer|即将购房 · 米拉|Ready to purchase · Mira
+lab.commission|委托建房 · 诺拉|Private commission · Nora
+lab.shortage|住房满员与迁入|Full housing and migration
+lab.stageGate|市长晋升 · 待实施干道维护|City mayor · road maintenance pending
+lab.economy100|家庭经济压力测试|Household benchmark
+lab.economy500|家庭经济压力测试|Household benchmark
+lab.economy1000|家庭经济压力测试|Household benchmark
+living.rankGoal.stage|聚落等级|Settlement stage
+dev.tab.quick|快速测试|Quick tests
+lab.start|初始村庄|Starting village
+lab.village|成熟村庄|Established village
+lab.town|繁荣小镇|Thriving town
+lab.city|成熟城市|Established city
+lab.stress|大型城市|Large city
+lab.score99|繁荣度 99，实施第三项政策|99 prosperity · enact a third policy
+lab.office|镇长晋升差 1 件区域贸易|Mayor · trade one more unit
+lab.paving|干道维护差 1 治理点|Road maintenance · one point short
+lab.pause|暂停模拟|Pause simulation
+lab.resume|继续模拟|Resume simulation
+lab.step|单步 1 分钟|Step one minute
+lab.hint|加载替换当前测试进度，请先保存快照。快照仅保存游戏数据，加载后清除测试覆盖。导入前请填写新名称。|Loading replaces the test session. Save a snapshot first. Snapshots store game data only and clear overrides on load. Name imports before choosing a file.
+lab.seed|地图种子|Map seed
+lab.load|加载场景|Load scenario
+lab.restore|恢复初始状态|Restore baseline
+lab.name|快照名称|Snapshot name
+lab.create|创建快照|Create snapshot
+lab.import|导入快照|Import snapshot
+lab.open|读取快照|Load snapshot
+lab.export|导出快照|Export snapshot
+lab.remove|删除快照|Delete snapshot
+lab.score|繁荣度 · 实际 {actual} / 生效 {score}|Prosperity · actual {actual} / effective {score}
+lab.apply|覆盖繁荣度|Override prosperity
+lab.clear|恢复实际值|Use actual score
+lab.grant|启用政策及前置政策|Enable policy and dependencies
+lab.gates|主线、阶段、政策和晋升条件|Story, stages, policies and promotion
+lab.queue|施工及研究队列|Construction and research queues
+lab.direct|施工人数|Crew size
+lab.people|居民 · 日薪 / 实发 / 存款 · 住房 · 寻路步数 · 任务|Residents · rate / paid / savings · home · route steps · task
+lab.failed|操作失败，请检查快照名称是否重复、文件格式、种子或浏览器存储。|Check for duplicate names, invalid archive, seed or browser storage.
+path.prior|先提交「{name}」|Turn in “{name}” first
+path.policyScore|施政 {score}/5 · 已实施 {count} 项|Policy score {score}/5 · {count} active
+path.stock|口粮满分需 {goal} 份，当前 {food} 份。|Full supply score requires {goal} food. Current stock is {food}.
+path.study|人口已满且阶段所需科技点不足。此时完成每日任务可额外获得 1 科技点。|At the cap and short of research points for the next stage. Turn in a daily quest for one extra research point.
+path.missing|尚缺 · {list}|Missing · {list}
+path.build|蓝图需要达到{stage}。请到城镇大厅查看聚落突破条件，建筑须完工才计入。|Reach {stage} to unlock this blueprint. See Town Hall for stage requirements. Finish construction to count it.
+path.trade|区域贸易进出口按件累计。用道路把非仓储设施接到集市或仓库，再申请晋升。|Each regional import or export unit counts. Link other facilities to a market or warehouse by road before applying.
+path.policies|政策没有直接科技门槛。施政每项 2 分，最多 5 分。每日任务也可补充治理点。|Policies have no direct technology gate. Each active policy scores 2 up to 5. Daily quests also earn governance points.
+path.formula|各项分别向下取整后求和。施政每项 2 分，3 项封顶。产业统计今天和昨天的产量，交通按已建道路和联网设施计分。|Each factor rounds down separately. Three policies cap the policy score. Output covers today and yesterday. Roads and connected sites count toward transport.
+`

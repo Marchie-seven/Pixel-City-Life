@@ -3,11 +3,12 @@ import type { GameState, Outcome, Point, Resources } from '../../types/game'
 export const developerBuild = import.meta.env.DEV || import.meta.env.MODE === 'developer'
 export const debugSwitches = ['gold', 'energy', 'wood', 'stone', 'food', 'seeds', 'science', 'other', 'freeBuild', 'ignoreLocks', 'instantBuild', 'instantResearch', 'instantCrops', 'migration', 'governance'] as const
 export type DebugSwitch = typeof debugSwitches[number]
-export const debugRates = [10, 50, 100] as const
+export const debugRates = [5, 10, 50, 100] as const
 export type DebugRate = typeof debugRates[number]
 export interface DebugRules {
   switches: Partial<Record<DebugSwitch, boolean>>
   rate?: DebugRate
+  score?: number
   paths: boolean
   collision: boolean
   metrics: boolean
@@ -26,7 +27,7 @@ export function debugRules(state: object) { return attached.get(state) }
 export function debugEnabled(state: GameState, key: DebugSwitch) { return attached.get(state)?.switches[key] === true }
 export function resetDebugRules(state: GameState) {
   const rules = debugRules(state)
-  if (rules) Object.assign(rules, { switches: {}, rate: undefined, paths: false, collision: false, metrics: false, pending: undefined, constructionResult: undefined })
+  if (rules) Object.assign(rules, { switches: {}, score: undefined, rate: undefined, paths: false, collision: false, metrics: false, pending: undefined, constructionResult: undefined })
 }
 export function detachDebugRules(state: GameState) { attached.delete(state) }
 export function unlimitedItem(state: Pick<GameState, 'bag'>, id: string) {

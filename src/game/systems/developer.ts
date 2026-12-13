@@ -30,7 +30,7 @@ function setStat(valley: Valley, field: TestStat, value: number, add: boolean): 
   else if (field === 'population') {
     if (next > old && next - old > rosterSlots(state)) return invalid()
     if (next > old) addResidents(state, next - old, true)
-    else if (next < old) removeResidents(state, old - next, true)
+    else if (next < old && removeResidents(state, old - next, true) !== old - next) return invalid()
     rehouse(state)
     valley.residents.syncRoster()
   } else state[field] = next

@@ -8,7 +8,7 @@ import { MINUTE_MS } from '../src/game/systems/clock'
 import { advanceConstruction } from '../src/game/systems/construction'
 import { editZone, removeZone, updateZone } from '../src/game/systems/zones'
 import { applyPlan, quotePlan, traceRoad } from '../src/game/systems/planning'
-import { privateQuote } from '../src/game/systems/residentEconomy'
+import { privateQuote, reserve } from '../src/game/systems/residentEconomy'
 import { addResidents } from '../src/game/systems/population'
 import { MAP_SIZE, key, roadMask, roadType } from '../src/game/world'
 import { decodeSave, encodeSave } from '../src/services/saves'
@@ -45,7 +45,7 @@ describe('v0.4.1 resident economy and land development', () => {
     expect(account.workedMinutes).toBeGreaterThan(0)
     expect(account.savings).toBe(0)
     valley.nextDay()
-    expect(account.savings).toBe(account.lastWage)
+    expect(account.savings).toBe(account.history!.reduce((n,row)=>n+row.amount,0))
     expect(account.lastWage).toBeGreaterThan(0)
     expect(state.ledger[0].expenses).toBeGreaterThan(account.lastWage)
     const paid = account.lifetimeWages
@@ -60,12 +60,16 @@ describe('v0.4.1 resident economy and land development', () => {
     Object.assign(state.bag, { wood: 70, stone: 60 })
     const quote = privateQuote(state, definition.price, definition.materials)
     editZone(state, 'housing', { x: 60, y: 54, width: 2, height: 2 })
-    account.savings = quote.total + 12
+    const cushion = reserve(state.residents.mira)
+    account.savings = quote.total + cushion - 1
+    autonomousDay(valley)
+    expect(state.buildings.some(b=>b.owner==='mira')).toBe(false)
+    account.savings++
     const wood = state.bag.wood
     autonomousDay(valley)
     const home = state.buildings.find(b => b.owner === 'mira')!
     expect(home?.construction).toMatchObject({ progress: 0, prepaid: true })
-    expect(account.savings).toBe(12)
+    expect(account.savings).toBe(cushion)
     expect(state.gold).toBe(before)
     expect(home.construction?.materialEscrow).toEqual(quote.rates)
     expect(state.bag.wood).toBe(wood - definition.materials.wood)

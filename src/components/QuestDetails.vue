@@ -4,7 +4,7 @@ import { contentT, gold, t, text } from '../i18n'
 import type { GameState, QuestDef } from '../types/game'
 import { progress } from '../game/systems/narrative'
 import { objectiveMethod } from '../game/systems/questGuide'
-defineProps<{ state: GameState; quest: QuestDef }>()
+defineProps<{ state: GameState; quest: QuestDef; tick?: number }>()
 </script>
 <template>
   <div class="quest-details">
@@ -17,6 +17,13 @@ defineProps<{ state: GameState; quest: QuestDef }>()
         <span class="count">{{ state.quests[quest.id]?.status === 'complete' ? obj.count : Math.min(obj.count, progress(state, quest, obj)) }}/{{ obj.count }}</span>
       </div>
       <progress :max="obj.count" :value="state.quests[quest.id]?.status === 'complete' ? obj.count : Math.min(obj.count, progress(state, quest, obj))" :aria-label="contentT(state.content, 'quests', quest.id, 'objectives.' + index + '.text')" />
+      <template v-if="quest.type === 'main' && state.quests[quest.id]?.status !== 'complete' && progress(state, quest, obj) < obj.count">
+        <strong>{{ t('town.remaining', { count: obj.count - progress(state, quest, obj) }) }}</strong>
+        <template v-for="def in state.content.buildings.filter(d => obj.metric === 'build' && d.id === obj.target)" :key="def.id">
+          <small v-if="state.stage < def.stage">{{ t('path.build', { stage: t('stage.' + def.stage) }) }}</small>
+          <small v-if="def.technology && !state.research.unlocked.includes(def.technology)">{{ t('phase.science', { name: t('living.tech.' + def.technology) }) }}</small>
+        </template>
+      </template>
       <small class="objective-method">{{ text(objectiveMethod(obj)) }}</small>
     </div>
     <div class="quest-rewards" v-if="quest.reward.length">

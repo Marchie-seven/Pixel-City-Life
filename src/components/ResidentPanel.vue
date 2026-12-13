@@ -4,10 +4,10 @@ import { contentT, gameClock, gold, n, t } from '../i18n'
 import type { Outcome } from '../types/game'
 import type { Valley } from '../game/engine'
 import { WORK_RULES, WORK_SHIFT } from '../game/systems/workRules'
-import { careerReasons, professionTerms } from '../game/systems/career'
+import { careerReasons } from '../game/systems/career'
 import { personalPreference } from '../game/systems/employment'
 import { findBuilding } from '../game/systems/economy'
-import { housingNeed } from '../game/systems/residentEconomy'
+import { housingNeed, dailyRate, reserve } from '../game/systems/residentEconomy'
 import { rawWorksite } from '../game/systems/worksites'
 import { jobSites, professions, vacancies, type Profession } from '../game/systems/residents'
 const props = defineProps<{ valley: Valley; tick: number; initialSite?: string }>()
@@ -111,13 +111,20 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <dl class="migration-facts"><div><dt>{{ t('v041.savings') }}</dt><dd>{{ gold(resident.account?.savings ?? 0) }}</dd></div><div><dt>{{ t('v041.lastWage') }}</dt><dd>{{ gold(resident.account?.lastWage ?? 0) }}</dd></div><div><dt>{{ t('v041.wagesTotal') }}</dt><dd>{{ gold(resident.account?.lifetimeWages ?? 0) }}</dd></div><div><dt>{{ t('v041.housingDemand') }}</dt><dd>{{ t('v041.need.' + housingNeed(state, npc.id)) }}</dd></div></dl>
+        <details class="worksite-card">
+          <summary>{{ t('house.book',{level:resident.training??0,reserve:gold(reserve(resident))}) }}</summary>
+          <p>{{ t('house.title') }} · {{ state.buildings.filter(b=>b.owner===selected && (!b.construction || b.construction.upgradeTo)).map(b=>contentT(state.content,'buildings',b.kind,'name')+' ('+b.x+', '+b.y+')').join(', ') || '—' }}</p>
+          <p>{{ t('house.owed') }} · {{ gold(Object.values(resident.account?.arrears??{}).reduce((a,b)=>a+b,0)) }}</p>
+          <p v-for="(row,i) in resident.account?.history?.slice().reverse()" :key="i">{{ t('house.day',{day:row.day}) }} · {{ t('house.'+row.kind) }} · {{ row.amount>0?'+':'−' }}{{ gold(Math.abs(row.amount)) }}</p>
+        </details>
         <section class="worksite-card career-profile">
           <strong>{{ t('v042.careerProfile') }}</strong>
           <p>{{ t('v042.traits.' + preference.traits.type) }} · {{ t('v042.prefers', { role: t('living.role.' + preference.role) }) }}</p>
           <div class="resident-needs"><label v-for="trait in (['wealth', 'ambition', 'leisure', 'tolerance'] as const)" :key="trait">
             {{ t('v042.trait.' + trait) }} <meter :value="preference.traits[trait]" min="0" max="100" /> {{ n(preference.traits[trait]) }}
           </label></div>
-          <p v-if="resident.profession">{{ t('v042.dailyRate', { wage: gold(professionTerms[resident.profession].wage) }) }}</p>
+          <p v-if="resident.paidShift!==undefined">{{ t('finance.shift',{minutes:resident.paidShift}) }}</p>
+          <p v-if="resident.profession">{{ t('v042.dailyRate', { wage: gold(dailyRate(resident)) }) }}</p>
           <p>{{ t('v042.reason.' + choiceReason) }}</p>
         </section>
         <label class="checkline"><input type="checkbox" :checked="resident.manualJob" @change="resident.manualJob = !resident.manualJob; emit('action', { ok: true, text: '' })" /> {{ t('phase.manual') }}</label>

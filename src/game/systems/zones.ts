@@ -1,13 +1,13 @@
 import type { Building, GameState, Point } from '../../types/game'
 import { footprint } from '../footprint'
 
-export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'commerce', 'housing'] as const
+export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'commerce', 'housing','publicHousing'] as const
 export type ZoneKind = typeof zoneKinds[number]
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface Zone { id: number; kind: ZoneKind; name: string; bounds: Bounds[] }
 export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; shape: Bounds[]; anchor: Point; mineral?: string; mineralTypes?: string[] }
 export const zoneColors: Record<ZoneKind, string> = {
-  agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba',
+  agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba', publicHousing:'#70adff',
 }
 const SIZE = 128
 export const MAX_ZONES = 128
@@ -126,7 +126,7 @@ export function legacyZones(state: GameState) {
     if (!def) continue
     const size = footprint(def, site.orientation)
     if (def.art === 'farm') add('agriculture', serviceArea(site, size))
-    if (def.housing) add('housing', { ...site, ...size })
+    if (def.housing) add(site.owner?'housing':'publicHousing', { ...site, ...size })
     if (def.art === 'market') add('commerce', { ...site, ...size })
     if (def.art === 'workshop' || def.art === 'school') add('industry', { ...site, ...size })
     if (site.kind === 'builders-guild' || site.kind === 'roadworks') continue

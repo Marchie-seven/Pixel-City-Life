@@ -48,12 +48,17 @@ describe('resident work and inventory', () => {
     for (const id of Object.keys(valley.actors).slice(0, 3)) expect(valley.residents.assign(id, 'miner', 'stone-depot').ok).toBe(true)
     const fourth = Object.keys(valley.actors)[3]
     expect(valley.residents.assign(fourth, 'miner', 'stone-depot').ok).toBe(false)
+    expect(valley.residents.assign(Object.keys(valley.actors)[0], null, null).ok).toBe(true)
+    expect(valley.residents.assign(fourth,'miner','stone-depot').ok).toBe(true)
     valley.setSpeed(4)
     for (let hour = 0; hour < 34; hour++) valley.tick(MINUTE_MS * 15)
     expect(state.bag.stone).toBeGreaterThan(createState().bag.stone)
     expect(Object.keys(state.depleted).length).toBeGreaterThan(0)
     expect(valley.residents.assign(Object.keys(valley.actors)[0], null, null).ok).toBe(true)
-    expect(valley.residents.assign(fourth, 'miner', 'stone-depot').ok).toBe(true)
+    // The launch grant expires after real operations. A vacancy alone cannot fund replacement.
+    expect(valley.residents.assign(fourth,null,null).ok).toBe(true)
+    expect(state.units!['site:stone-depot'].days).toBeGreaterThan(0)
+    expect(valley.residents.assign(fourth, 'miner', 'stone-depot')).toMatchObject({ok:false,text:{key:'living.budget'}})
   })
 
   it('validates stock, wallet, bag space and quantity before applying a batch', () => {

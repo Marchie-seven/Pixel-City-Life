@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import type { Valley } from '../game/engine'
 import type { Building } from '../types/game'
-import { cityStats, findBuilding } from '../game/systems/economy'
+import { findBuilding } from '../game/systems/economy'
 import { prosperity } from '../game/systems/prosperity'
 import { foundryRecipes, productionRecipe } from '../game/systems/mineralRecipes'
 import { managedIndustries } from '../data/regional-content'
@@ -10,7 +10,6 @@ import { contentT, gold, n, t } from '../i18n'
 const props = defineProps<{ valley: Valley; tick: number }>()
 const state = computed(() => props.valley.state)
 const report = computed(() => { void props.tick; return prosperity(state.value, props.valley.transport) })
-const stats = computed(() => { void props.tick; return cityStats(state.value) })
 const assigned = computed(() => { void props.tick; return Object.values(state.value.residents).filter(resident => resident.workplace && resident.profession).length })
 const current = ref(true)
 const range = computed(() => { void props.tick; return current.value ? state.value.production : state.value.ledger.at(-1)?.production })
@@ -34,9 +33,11 @@ const caption = computed(() => current.value ? { income: state.value.dayIncome, 
 </script>
 <template>
   <div class="industry-panel">
-    <div class="subheading"><h3>{{ t('alpha.score', { score: report.score }) }}</h3><span>{{ t('alpha.jobs', { working: stats.employed, idle: state.population - stats.employed }) }} · {{ t('alpha.assigned', { count: assigned }) }}</span></div>
+    <div class="subheading"><h3>{{ t('alpha.score', { score: report.score }) }}</h3><span>{{ t('alpha.jobs', { working: assigned, idle: state.population - assigned }) }}</span></div>
     <div class="prosperity-meters"><div v-for="metric of report.metrics" :key="metric.id"><span>{{ t('alpha.factor.' + metric.id) }}</span><meter :max="metric.limit" :value="metric.value" /> <small>{{ metric.value }}/{{ metric.limit }}</small></div></div>
-    <p>{{ t('alpha.bottleneck', { names: report.weakest.map(m => t('alpha.factor.' + m.id)).join(' · ') }) }}</p>
+    <p>{{ t('path.formula') }}</p>
+    <p v-if="(state.bag.food ?? 0) < report.fullSupply">{{ t('path.stock', { goal: n(report.fullSupply), food: n(state.bag.food ?? 0) }) }}</p>
+    <p v-if="report.weakest.length">{{ t('alpha.bottleneck', { names: report.weakest.map(m => t('alpha.factor.' + m.id)).join(' · ') }) }}</p>
     <p v-for="weak of report.weakest" :key="weak.id">{{ t('alpha.advice.' + weak.id) }}</p>
     <div class="subheading"><h3>{{ t('alpha.accounting') }}</h3><span v-if="caption">{{ t('alpha.cash', { income: gold(caption.income), expenses: gold(caption.expenses) }) }}</span></div>
     <div class="button-row"><button class="button" :class="{primary: current}" @click="current = true">{{ t('alpha.today') }}</button><button class="button" :class="{primary: !current}" @click="current = false">{{ t('alpha.yesterday') }}</button></div>

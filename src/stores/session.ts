@@ -14,7 +14,7 @@ const repository = new IndexedSaveRepository()
 const testRepository = new IndexedSaveRepository('pixel-city-life-test', true)
 const testBlocked = (): Outcome => ({ ok: false, text: msg('dev.saveIsolation') })
 const defaults: Settings = { music: .36, ambient: .32, effects: .55, zoom: 1, quality: 'detailed', rail: true, tips: true }
-function appointNew(state: GameState) {
+export function appointNew(state: GameState) {
   state.rank = 1
   state.governance.appointed = true
   state.governance.points = 3
@@ -42,6 +42,7 @@ export const useSession = defineStore('valley', () => {
   const intro = ref(false)
   const testing = ref(false)
   const switchingTest = ref(false)
+  let baseline: SavedGame | undefined
   let normal: { state: GameState; slot?: Slot; status: Message } | undefined
   const status = ref(msg('status.opening'))
   const settings = ref(getSettings())
@@ -169,6 +170,7 @@ export const useSession = defineStore('valley', () => {
       const archive = copy ? encodeSave(snapshot.state, true) : await testRepository.read(1)
       if (!archive) return { ok: false, text: msg('dev.noTestSave') }
       if (copy) await testRepository.write(1, archive)
+      baseline = structuredClone(archive)
       normal = snapshot
       testing.value = true
       replace(archive.state, 1, true)
@@ -176,6 +178,20 @@ export const useSession = defineStore('valley', () => {
       return { ok: true, text: status.value }
     } catch (error) { return { ok: false, text: errorText(error, 'dev.saveIsolation') } }
     finally { switchingTest.value = false }
+  }
+  function restoreTest(input?: SavedGame) {
+    if (!developerBuild || !testing.value || switchingTest.value || !normal) return testBlocked()
+    try {
+      const archive = decodeSave(structuredClone(input ?? baseline))
+      if (!archive.test) return testBlocked()
+      const previous = state.value
+      const initial = structuredClone(archive)
+      replace(archive.state, 1, true)
+      detachDebugRules(previous)
+      baseline = initial
+      dirty()
+      return { ok: true, text: msg('dev.updated') }
+    } catch { return testBlocked() }
   }
   async function leaveTest(): Promise<Outcome> {
     if (!testing.value || switchingTest.value || !normal) return testBlocked()
@@ -188,6 +204,7 @@ export const useSession = defineStore('valley', () => {
       detachDebugRules(state.value)
       replace(original.state, original.slot, false)
       normal = undefined
+      baseline = undefined
       testing.value = false
       status.value = original.status
       return { ok: true, text: msg('dev.normalRestored') }
@@ -222,5 +239,5 @@ export const useSession = defineStore('valley', () => {
     settings.value[key] = value
     try { localStorage.setItem('pcl-settings', JSON.stringify(settings.value)) } catch { /* optional preferences */ }
   }
-  return { valley, state, epoch, slot, ready, intro, status, settings, testing, switchingTest, enterTest, leaveTest, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => testing.value ? testRepository.list() : repository.list() }
+  return { valley, state, epoch, slot, ready, intro, status, settings, testing, switchingTest, enterTest, restoreTest, leaveTest, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => testing.value ? testRepository.list() : repository.list() }
 })

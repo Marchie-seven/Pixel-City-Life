@@ -1,6 +1,6 @@
 {
   "name": "pixel-city-life",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,8 @@
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
+    "test:lab": "vitest run --reporter=default --reporter=json --outputFile.json=test-results/simulation.json",
+    "test:lab-ui": "node tests/lab-browser.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:living": "node tests/living-browser.mjs",
     "test:developer": "node tests/developer-browser.mjs",

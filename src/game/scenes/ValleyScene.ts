@@ -67,6 +67,7 @@ export class ValleyScene extends Phaser.Scene {
   private lastCell = ''
   private lastRevision = -1
   private lastLandscape = -100
+  private lastFastDraw = -Infinity
   private lastOverlay = -1
   private lastView = 0
   private lastPointer?: Point
@@ -118,6 +119,11 @@ export class ValleyScene extends Phaser.Scene {
     const input = mode.suspended || mode.building || mode.manage || mode.planning ? { x: 0, y: 0 } : this.hooks.input()
     valley.move(input.x, input.y, delta)
     if (!mode.suspended || mode.livePanel) valley.tick(delta)
+    // Limit background drawing behind the lab, never skip simulation minutes.
+    if (developerBuild && mode.suspended && mode.livePanel && (debugRules(valley.state)?.rate ?? 0) >= 10) {
+      if (time - this.lastFastDraw < 65) return
+      this.lastFastDraw = time
+    }
     const player = valley.state.player
     this.player.setPosition(Math.round(player.x * TILE_SIZE), Math.round(player.y * TILE_SIZE))
       .setTexture(this.actorTexture(player.direction, valley.moving ? Math.floor(time / 108) % 4 : time % 4200 < 115 ? 4 : 0, '#748f91', true))
