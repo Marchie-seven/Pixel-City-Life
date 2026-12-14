@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { surfaceAt } from '../game/hydrology'
+import { getTile, isBlocked, inBounds } from '../game/world'
 import QuickLab from './QuickLab.vue'
 import { computed, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
@@ -7,7 +9,7 @@ import { downloadJSON } from '../services/saves'
 import { DeveloperTools, testStats, testWeather, type TestStat } from '../game/systems/developer'
 import { debugRates, debugSwitches, effectiveSpeed } from '../game/systems/debugRules'
 import { technologies, type Technology } from '../game/systems/research'
-import { SEASONS, seasonOf } from '../game/systems/calendar'
+import { SEASONS, seasonOf, yearOf, dayOfSeason } from '../game/systems/calendar'
 import { msg } from '../types/localization'
 import type { Outcome, Season, Weather } from '../types/game'
 const props = defineProps<{ tick: number; fps: number; frameMs: number; errors: string[] }>()
@@ -72,9 +74,16 @@ watch(() => game.epoch, () => {
   season.value = seasonOf(s.day); weather.value = s.weather
   x.value = Math.floor(s.player.x); y.value = Math.floor(s.player.y)
 })
+function applyCalendar(outcome: Outcome) {
+  run(outcome)
+  if (!outcome.ok) return
+  day.value = state.value.day
+  weather.value = state.value.weather
+  season.value = seasonOf(day.value)
+}
 function changeTime() {
   if (!Number.isInteger(hour.value) || hour.value < 0 || hour.value > 23 || !Number.isInteger(minute.value) || minute.value < 0 || minute.value > 59) { run({ ok: false, text: msg('dev.invalid') }); return }
-  run(tool.value.calendar(day.value, hour.value * 60 + minute.value, weather.value))
+  applyCalendar(tool.value.calendar(day.value, hour.value * 60 + minute.value, weather.value))
 }
 function changeRate(index: number) {
   if (!rules.value) return
@@ -158,7 +167,7 @@ function changeRate(index: number) {
         <button class="button" @click="run(tool.upgrade(building))">{{ t('dev.quickUpgrade') }}</button>
       </section>
       <section v-else-if="active === 'clock'" class="dev-page">
-        <p>{{ t('dev.timeNow', { day: state.day, time: gameClock(state.minute), season: t('season.' + seasonOf(state.day)), weather: t('weather.' + state.weather) }) }}</p>
+        <p>{{ t('menu.date', { year: yearOf(state.day), day: dayOfSeason(state.day), season: t('season.' + seasonOf(state.day)) }) }} · {{ gameClock(state.minute) }} · {{ t('weather.' + state.weather) }}</p>
         <div class="dev-row">
           <label>{{ t('dev.day') }}<input v-model.number="day" type="number" min="1" max="100000" /></label>
           <label>{{ t('dev.hour') }}<input v-model.number="hour" type="number" min="0" max="23" /></label>
@@ -166,13 +175,17 @@ function changeRate(index: number) {
           <label>{{ t('dev.weather') }}<select v-model="weather" :aria-label="t('dev.weather')"><option v-for="entry of testWeather" :key="entry" :value="entry">{{ t('weather.' + entry) }}</option></select></label>
           <button class="button" @click="changeTime">{{ t('dev.applyTime') }}</button>
         </div>
-        <div class="dev-row"><label>{{ t('dev.season') }}<select v-model="season"><option v-for="entry of SEASONS" :key="entry" :value="entry">{{ t('season.' + entry) }}</option></select></label><button class="button" @click="run(tool.season(season))">{{ t('dev.applySeason') }}</button></div>
+        <div class="dev-row"><label>{{ t('dev.season') }}<select v-model="season"><option v-for="entry of SEASONS" :key="entry" :value="entry">{{ t('season.' + entry) }}</option></select></label><button class="button" @click="applyCalendar(tool.season(season))">{{ t('dev.applySeason') }}</button></div>
         <div class="button-row"><button class="button" @click="changeRate(0)">{{ t('dev.normalRates') }}</button><button v-for="rate of debugRates" :key="rate" class="button" :aria-pressed="rules.rate === rate" @click="changeRate(rate)">{{ rate }}×</button></div>
         <p>{{ t('dev.timeLimits') }}</p>
         <div class="dev-row"><label>{{ t('dev.safeDays') }}<input v-model.number="days" type="number" min="1" max="7" /></label><button class="button primary" @click="run(tool.advance(days))">{{ t('dev.advanceDays') }}</button></div>
       </section>
       <section v-else-if="active === 'map'" class="dev-page">
         <p>{{ t('map.seed', { seed: state.seed }) }} · G{{ state.worldVersion }}</p>
+        <p v-if="Number.isInteger(x) && Number.isInteger(y) && inBounds(x,y)">
+          {{ x }}, {{ y }} · {{ surfaceAt(game.valley.world,x,y) }} / {{ getTile(game.valley.world,x,y) }}
+          · {{ isBlocked(game.valley.world,state,x,y) ? '×' : '✓' }}
+        </p>
         <div class="dev-row"><label>X<input v-model.number="x" type="number" min="0" max="127" /></label><label>Y<input v-model.number="y" type="number" min="0" max="127" /></label><button class="button" @click="run(tool.teleport({ x, y }))">{{ t('dev.teleport') }}</button><button class="button" @click="emit('map')">{{ t('dev.mapTeleport') }}</button></div>
         <label class="dev-check"><input v-model="rules.collision" type="checkbox" />{{ t('dev.collision') }}</label>
       </section>

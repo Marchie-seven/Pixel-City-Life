@@ -31,7 +31,7 @@ function paintTile(g: Brush, world: World, x: number, y: number) {
   rect(g, palettes[patch], 0, 0, 16, 16)
   if (tile === 'water' || tile === 'bridge') {
     const depth = around.filter(side => side === 'water' || side === 'bridge').length
-    rect(g, depth < 4 ? '#579b96' : '#4e8f91', 0, 0, 16, 16)
+    rect(g, depth < 4 ? '#579b96' : world.surfaces?.[y*MAP_SIZE+x] === 'sea' ? '#397793' : '#4e8f91', 0, 0, 16, 16)
     around.forEach((side, i) => {
       if (side !== 'water' && side !== 'bridge') {
         feather(g, '#6aa9a0', i, 5, x, y, seed)

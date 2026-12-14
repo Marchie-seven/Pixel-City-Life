@@ -47,7 +47,8 @@ import { mapInk } from './game/art/cartography'
 import { artIcon, tools } from './game/art/icons'
 import { footprint, rotate, type Orientation } from './game/footprint'
 import { actorSprite, buildingSprite } from './game/art/sprites'
-import { dayOfSeason, seasonOf, yearOf } from './game/systems/calendar'
+import { stageLabel } from './game/systems/leadership'
+import { DAYS_PER_SEASON, seasonProgress, dayOfSeason, seasonOf, yearOf } from './game/systems/calendar'
 import { listingPrice } from './game/systems/residentEconomy'
 import { constructionMinutes, constructionMissing } from './game/systems/construction'
 import { buildCostCheck, cityStats, findBuilding, stages, upgradeQuote } from './game/systems/economy'
@@ -131,7 +132,7 @@ const stats = computed(() => { void miniTick.value; return cityStats(state.value
 const ct = (category: ContentCategory, id: string, path: string) => contentT(state.value.content, category, id, path)
 const translate = (value?: DisplayText) => text(value, state.value.content)
 const valleyName = computed(() => settlementName(state.value.name))
-const currentStage = computed(() => t('stage.' + state.value.stage))
+const currentStage = computed(() => t(stageLabel(state.value.stage, state.value.rank)))
 const seasonLabel = computed(() => t('season.' + season.value))
 watchEffect(() => { document.title = t('meta.title', { name: valleyName.value }) })
 const activeQuest = computed(() => state.value.content.quests.find(q => q.id === state.value.trackedQuest && state.value.quests[q.id]?.status === 'active'))
@@ -549,7 +550,7 @@ onUnmounted(() => {
             <div v-else class="map-loading"><Sprout :size="24" /> {{ t('hud.loading') }}</div>
             <div class="map-time" :class="{ 'clock-stopped': !state.speed }">
               <component :is="weatherIcon" :size="23" role="img" :aria-label="t('weather.' + state.weather)" />
-              <div><span>{{ t('hud.date', { day: String(seasonDay).padStart(2, '0'), season: seasonLabel.toLocaleUpperCase(locale) }) }}</span><strong>{{ gameClock(state.minute) }}</strong><small class="clock-state">{{ state.speed ? t('clock.running', { speed: displaySpeed }) : t('clock.paused') }}</small></div>
+              <div><span>{{ t('hud.date', { year: yearOf(state.day), day: seasonDay, season: seasonLabel.toLocaleUpperCase(locale) }) }}</span><progress class="season-progress" :title="t('hud.seasonLength', { length: DAYS_PER_SEASON })" :aria-label="t('hud.seasonLength', { length: DAYS_PER_SEASON })" :value="seasonProgress(state.day, state.minute)" max="1" /><strong>{{ gameClock(state.minute) }}</strong><small class="clock-state">{{ t('weather.' + state.weather) }} · {{ state.speed ? t('clock.running', { speed: displaySpeed }) : t('clock.paused') }}</small></div>
             </div>
             <div class="map-buttons">
               <button :title="t('hud.zoomIn')" :aria-label="t('hud.zoomIn')" @click="zoom(1)"><Plus :size="17" /></button>

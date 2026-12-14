@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stageLabel } from '../game/systems/leadership'
 import FinancePanel from "./FinancePanel.vue"
 import { computed, ref } from 'vue'
 import { contentT, gold, n, t } from '../i18n'
@@ -26,7 +27,7 @@ const today = computed(() => { void props.tick; return [props.state.dayIncome, p
     </div>
     <TownCouncil :state="state" :tick="tick" @navigate="emit('navigate', $event)" />
     <details class="town-directory">
-      <summary>{{ t('city.stages') }} · {{ t('stage.' + state.stage) }}</summary>
+      <summary>{{ t('city.stages') }} · {{ t(stageLabel(state.stage,state.rank)) }}</summary>
       <div class="stage-list"><div v-for="(step, i) in stages" :key="i" :class="{ current: i === state.stage }">
         <span class="stage-marker"><Check v-if="i < state.stage" :size="15" /><template v-else>{{ i + 1 }}</template></span>
         <span><strong>{{ t('stage.' + i) }}</strong><small>{{ t('phase.stageCap', { cap: n(step.cap) }) }}</small></span>

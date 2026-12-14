@@ -47,7 +47,7 @@ function draw() {
   g.scale(zoom, zoom)
   g.save()
   g.translate(-origin.x * SCALE, -origin.y * SCALE)
-  g.drawImage(chartTerrain(world), 0, 0)
+  g.drawImage(chartTerrain(world, state), 0, 0)
   drawStructures(g, state)
   g.restore()
   drawDistricts(g, state, world, visible, natural.value, selectedId.value, zoom)

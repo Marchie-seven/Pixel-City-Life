@@ -34,6 +34,8 @@ farmWork.overview|农业区已种植 {planted}/{total} 格 · 已派工农民 {w
 farmWork.noWorkers|请在下方给至少一位村民分配农场岗位。|Assign at least one resident to a farm below.
 farmWork.expandCrew|村民优先收获和浇水。可增加农场岗位或多派农民，加快耕种。|Farmers harvest and water first. Add farm jobs or assign more farmers to cover the fields sooner.
 farmWork.issue.seeds|缺少当季种子。请在集市补充。|Seasonal seeds are out of stock. Restock at the market.
+farmWork.reserve|农场冬季暂停供应口粮。库存 {stock}，按当前人口过冬约需 {target} 份。|Farmstead provisions pause in winter. Stock: {stock}. Estimated winter need at current population: {target}.
+farmWork.issue.winter|冬季休耕，春季自动复工。已有耕地可种雪甘蓝。|Fields rest until spring. Snow kale can grow on prepared beds.
 farmWork.issue.season|当前季节没有可播种的作物。|No crops can be sown in this season.
 farmWork.issue.unreachable|待处理农田无法到达。请检查通路或桥梁。|Pending fields are unreachable. Check paths and bridges.
 farmWork.issue.storage|库存空间不足，村民正在等待卸货。|Storage is full. The farmer is waiting to unload.

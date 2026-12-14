@@ -15,7 +15,7 @@ export const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_SI
 
 export type PropKind = 'pine' | 'oak' | 'rock' | 'berry' | 'flowers' | 'grass' | 'reeds' | 'fence' | 'sign' | 'lilies' | 'stump' | 'crates'
 export interface Prop extends Point { kind: PropKind; variant: number; mineral?: Mineral }
-export interface World { tiles: Tile[]; props: Map<string, Prop>; seed: number; districts?: NaturalDistrict[] }
+export interface World { surfaces?: import("./hydrology").Surface[]; tiles: Tile[]; props: Map<string, Prop>; seed: number; districts?: NaturalDistrict[] }
 export const getTile = (world: World, x: number, y: number) => inBounds(x, y) ? world.tiles[y * MAP_SIZE + x] : 'water'
 export const treeProp = (kind: PropKind) => kind === 'pine' || kind === 'oak'
 export const constructionObstacle = (kind: PropKind) => kind === 'rock' || kind === 'fence' || kind === 'crates'
@@ -30,7 +30,7 @@ export function noise(x: number, y: number, seed: number) {
   value = Math.imul(value ^ (value >>> 13), 1274126177)
   return ((value ^ (value >>> 16)) >>> 0) / 4294967296
 }
-function riverX(y: number, seed: number) {
+export function riverX(y: number, seed: number) {
   const phase = noise(0, 0, seed) * 2
   const distance = y - 62
   return 74.3 + Math.sin(distance * .175) * 3.4 + Math.sin(distance * .067) * 1.7

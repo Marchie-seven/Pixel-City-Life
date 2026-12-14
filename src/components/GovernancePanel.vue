@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stageLabel } from '../game/systems/leadership'
 import { computed } from 'vue'
 import type { Valley } from '../game/engine'
 import type { Outcome } from '../types/game'
@@ -30,7 +31,7 @@ function toggle(id: string) { emit('action', setPolicy(state.value, id as Policy
     <div class="subheading"><h3>{{ t('alpha.policies') }}</h3><strong>{{ t('alpha.points', { points: state.governance.points }) }} · {{ t('alpha.score', { score: report.score }) }}</strong></div>
     <p>{{ t('alpha.policyHint') }}</p>
     <button class="button" @click="emit('leadership')">{{ t('living.leadership') }} · {{ t('living.rank.' + office.active.id) }}<span v-if="office.next"> → {{ t('living.rank.' + office.next.id) }}</span></button>
-    <p v-if="office.next">{{ office.eligible ? t('living.appoint') : office.milestones.filter(m => !m.met).map(m => t('living.rankGoal.' + m.key) + ' ' + (m.key === 'stage' ? t('stage.' + m.target) : m.current + '/' + m.target)).join(' · ') }}</p>
+    <p v-if="office.next">{{ office.eligible ? t('living.appoint') : office.milestones.filter(m => !m.met).map(m => t('living.rankGoal.' + m.key) + ' ' + (m.key === 'stage' ? t(stageLabel(m.target,state.rank+1)) : m.current + '/' + m.target)).join(' · ') }}</p>
     <p>{{ t('path.policyScore', { score: report.metrics.find(m => m.id === 'policy')?.value ?? 0, count: state.governance.active.length }) }} · {{ t('path.policies') }}</p>
     <DependencyTree :nodes="policies" :row-height="260" :revision="tick">
       <template #default="{ id }">

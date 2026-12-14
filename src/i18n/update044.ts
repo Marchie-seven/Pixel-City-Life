@@ -13,8 +13,8 @@ finance.income|收入|Income
 finance.cost|支出|Expenses
 finance.net|盈亏|Net
 finance.publicDebt|政府负债（欠薪）|Public debt (arrears)
-finance.debt|负债（未偿欠薪）|Debt (arrears)
-finance.history|累计发生欠薪|Lifetime unpaid accruals
+finance.debt|当前欠薪|Debt (arrears)
+finance.history|历史累计欠薪|Lifetime unpaid accruals
 finance.funds|单位资金|Operating funds
 finance.wages|已付工资|Wages paid
 finance.startup|启动拨款|Startup funding
@@ -25,7 +25,7 @@ finance.capacity|基础工资可负担岗|Affordable base-rate jobs
 finance.extra|可新增岗|Affordable openings
 finance.shift|预算排班 · 当日最多 {minutes} 分钟|Budgeted shift · up to {minutes} minutes today
 finance.skip|跳过任职动画|Skip appointment film
-alpha.edition|{version} · 住宅规划与经营财政|{version} · Housing and payroll
+alpha.edition|{version} · 季节农业 · 第一阶段|{version} · Seasonal Farming · Phase 1
 v042.wageSource|每 360 分钟实际劳动计一个日薪，每级培训加薪 10%。公共岗位由国库支付，经营岗位以本单位收入的 85% 为限，私人施工从预付款计薪。未付工资结转。|360 work minutes earn a day’s base pay plus 10% per training level. Public jobs draw on the treasury, businesses use up to 85% of site receipts and private crews draw on prepaid fees. Arrears carry over.
 house.shortages|{count} 名居民缺少口粮或燃料，满意度下降。|{count} residents lacked food or fuel and lost satisfaction.
 house.client|委托人 · {name}|Client · {name}
@@ -33,7 +33,7 @@ house.overview|家庭经济 · 最近结算与住房现状|Households · Last se
 house.unemployed|失业人数|Unemployed
 house.balance|居民总存款|Total savings
 finance.entry|经济与财政|Economy & finance
-house.owed|当前未偿欠薪|Outstanding wages
+house.owed|当前欠薪|Outstanding wages
 house.payroll|当日实发工资|Total wages paid
 house.publicPay|国库 → 公职|Treasury → staff
 house.sitePay|经营收入 → 雇员|Sites → workers

@@ -1,3 +1,4 @@
+import { shapeWaters } from './hydrology'
 import { thinCanopy } from './canopy'
 import { placeDeposits } from './geology'
 import { surveyDistricts } from './naturalDistricts'
@@ -6,8 +7,8 @@ import { MAP_SIZE, generateWorld, getTile, hash, key, noise, type PropKind, type
 
 export const worldTypes = ['valley', 'forest', 'highland', 'archipelago', 'plains', 'random'] as const
 export type WorldType = typeof worldTypes[number]
-export type WorldVersion = 1 | 2 | 3 | 4 | 5 | 6
-export const GENERATOR_VERSION = 6
+export type WorldVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7
+export const GENERATOR_VERSION = 7
 export const DEFAULT_SEED = 'foxglove-1978'
 const profiles = {
   valley: { lakes: 3, size: 10, woods: .51, rocks: .013, river: 3 },
@@ -37,6 +38,7 @@ export function worldFor(seedText: string, version: WorldVersion, type: WorldTyp
   if (version === 1 || version >= 3 && seedText === DEFAULT_SEED && type === 'valley') {
     const world = generateWorld(seedText)
     const village = { x: 49, y: 50, width: 39, height: 26 }
+    if (version >= 7) shapeWaters(world, {x:61,y:64}, true, 0, 0, 0)
     if (version >= 4) thinCanopy(world, village)
     if (version >= 3) placeDeposits(world, village, false, version >= 6 ? 'clustered' : version >= 5 ? 'compact' : 'classic')
     world.districts = surveyDistricts(world, version >= 6)
@@ -58,8 +60,8 @@ export function worldFor(seedText: string, version: WorldVersion, type: WorldTyp
     const local = localX >= 50 && localX <= 71 && localY >= 57 && localY <= 71
     const a = transpose ? y : x, b = transpose ? x : y
     const variation = noise(x, y, seed)
-    const riverDist = Math.abs(a - river[b]) / profile.river
-    const lakeDist = Math.min(...lakes.map(lake => ((x - lake.x) / lake.rx) ** 2 + ((y - lake.y) / lake.ry) ** 2))
+    const riverDist = version >= 7 ? Infinity : Math.abs(a - river[b]) / profile.river
+    const lakeDist = version >= 7 ? Infinity : Math.min(...lakes.map(lake => ((x - lake.x) / lake.rx) ** 2 + ((y - lake.y) / lake.ry) ** 2))
       + (field(x, y, 6, seed + 21) - .5) * .48
     const high = field(x, y, 22, seed + 82)
     const grove = field(x, y, 17, seed + 72) * .78 + field(x, y, 5, seed - 825) * .22
@@ -79,17 +81,19 @@ export function worldFor(seedText: string, version: WorldVersion, type: WorldTyp
     world.tiles.push(tile)
     if (kind) world.props.set(key(x, y), { x, y, kind, variant: Math.floor(noise(x + 103, y - 61, seed) * 6) })
   }
+  const south = version >= 7 && shapeWaters(world, {x:61+shift.x,y:64+shift.y}, false, profile.lakes, profile.size, profile.river)
   function road(x: number, y: number) {
     const index = y * MAP_SIZE + x
     const tile = world.tiles[index]
-    if (tile === 'soil') return
+    if (tile === 'soil' || world.surfaces?.[index] === 'sea') return
     world.tiles[index] = tile === 'water' || tile === 'bridge' ? 'bridge' : 'road'
     world.props.delete(key(x, y))
   }
   // The two village exits connect to a continuous four-way trail network.
   for (const side of [-1, 1]) {
     const start = { x: (side === -1 ? 50 : 71) + shift.x, y: 62 + shift.y }
-    const far = 64 + Math.round((noise(side * 13, 44, seed) - .5) * 92)
+    const bend = 64 + Math.round((noise(side * 13, 44, seed) - .5) * 92)
+    const far = version < 7 ? bend : south ? Math.min(103, bend) : Math.max(24, bend)
     const edge = side === -1 ? 3 : MAP_SIZE - 4
     const turn = side === -1 ? start.x - 8 : start.x + 8
     for (let x = start.x; x !== turn; x += side) road(x, start.y)

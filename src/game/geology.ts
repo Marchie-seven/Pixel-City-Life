@@ -2,7 +2,7 @@ import { minerals } from '../data/minerals'
 import type { Bounds } from './systems/zones'
 import { getTile, key, MAP_SIZE, noise, type World } from './world'
 
-const land = (world: World, x: number, y: number) => ['grass', 'forest', 'sand'].includes(getTile(world, x, y))
+const land = (world: World, x: number, y: number) => !world.surfaces?.[y*MAP_SIZE+x] && ['grass', 'forest', 'sand'].includes(getTile(world, x, y))
 
 export function placeDeposits(world: World, village: Bounds, highland: boolean, layout: 'classic' | 'compact' | 'clustered' = 'classic') {
   const { seed, props } = world

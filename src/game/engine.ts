@@ -182,7 +182,7 @@ export class Valley {
     if (!state.speed) return result(false, msg('feedback.resumeToSleep'))
     state.clockCarry = 0
     irrigateWells(state)
-    const ripe = grow(state, state.day + 1)
+    const ripe = grow(state)
     scholarIncome(state)
     for (const building of state.buildings) {
       if (state.production.industries[building.uid]) industryDay(state, building.uid).expenses = (findBuilding(state, building.kind)?.upkeep ?? 0) * building.level

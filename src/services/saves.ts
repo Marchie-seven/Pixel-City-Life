@@ -1,3 +1,4 @@
+import { precipitation } from '../game/systems/calendar'
 import type { GameState } from '../types/game'
 import { errorText, LocalizedError, msg, type Message } from '../types/localization'
 import { getTile, bridgeSize, MAP_SIZE, key, REGIONS } from '../game/world'
@@ -103,7 +104,7 @@ export function decodeSave(input: unknown): SavedGame {
       occupied.add(coordinate)
     }
   }
-  invariant(object(state.plots) && Object.entries(state.plots).every(([coordinate, plot]) => object(plot) && position(plot) && coordinate === key(plot.x, plot.y) && !occupied.has(coordinate) && whole(plot.growth, 0, 1e8) && whole(plot.planted, 1) && typeof plot.watered === 'boolean' && (plot.cultivated === undefined || plot.cultivated === true) && (plot.crop === undefined || typeof plot.crop === 'string' && cropIds.has(plot.crop))), 'garden')
+  invariant(object(state.plots) && Object.entries(state.plots).every(([coordinate, plot]) => object(plot) && position(plot) && coordinate === key(plot.x, plot.y) && !occupied.has(coordinate) && finite(plot.growth, 0, 1e8) && whole(plot.planted, 1) && typeof plot.watered === 'boolean' && (plot.cultivated === undefined || plot.cultivated === true) && (plot.crop === undefined || typeof plot.crop === 'string' && cropIds.has(plot.crop))), 'garden')
   invariant(state.clearedVegetation === undefined || object(state.clearedVegetation) && Object.keys(state.clearedVegetation).length <= MAP_SIZE ** 2
     && Object.entries(state.clearedVegetation).every(([coordinate, removed]) => gridKey(coordinate, MAP_SIZE) && removed === true), msg('clearing.invalidSave'))
   invariant(object(state.depleted) && Object.entries(state.depleted).every(([coordinate, day]) => gridKey(coordinate, MAP_SIZE) && whole(day, 1)), 'depleted')
@@ -131,12 +132,12 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(object(tutorial) && ['active', 'complete', 'skipped'].includes(String(tutorial.status)) && whole(tutorial.step, 0, 10) && valuesFit(tutorial.baseline, value => whole(value)), 'tutorial')
   const notices = experience.notices
   invariant(Array.isArray(notices) && notices.length <= 72 && notices.every(notice => object(notice)
-    && whole(notice.day, 1) && whole(notice.minute, 0, 1439)
+    && whole(notice.day, 1) && whole(notice.minute, 0, 1440)
     && ['migration', 'stage', 'quest', 'ready', 'ripe', 'supplies', 'finance', 'event', 'research', 'appointment', 'regional', 'construction'].includes(String(notice.kind))
     && (notice.subject === undefined || typeof notice.subject === 'string' && notice.subject.length <= 48)
     && (notice.amount === undefined || whole(notice.amount))), 'notices')
   const map = version < 3 ? { worldVersion: 1, worldType: 'valley', pins: [] } : state
-  invariant((map.worldVersion === 1 || map.worldVersion === 2 || map.worldVersion === 3 || map.worldVersion === 4 || map.worldVersion === 5 || map.worldVersion === 6) && worldTypes.some(type => type === map.worldType)
+  invariant((map.worldVersion === 1 || map.worldVersion === 2 || map.worldVersion === 3 || map.worldVersion === 4 || map.worldVersion === 5 || map.worldVersion === 6 || map.worldVersion === 7) && worldTypes.some(type => type === map.worldType)
     && Array.isArray(map.pins) && map.pins.length <= 24 && map.pins.every(pin => position(pin)), 'exploration')
   const marketStock = state.marketStock ?? {}
   invariant(resourceMap(marketStock) && Object.entries(marketStock as object).every(([id, count]) => itemIds.has(id) && whole(count, 0, 100)), 'marketStock')
@@ -193,6 +194,9 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(object(homes) && Object.keys(homes).length <= ROSTER_LIMIT && Object.values(homes).every(uid => typeof uid === 'string') && whole(residentSerial, 1), msg('housing.invalid'))
   const restored = { ...state, ...experience, ...regional, zones, zoneSerial, zoneOverlay, content: { ...content }, residents, marketStock, research, rank, region,
     worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool, homes, residentSerial, autoManage } as unknown as GameState
+  // Preserve v0.4.4 shortage notices emitted during the midnight settlement.
+  restored.weather = precipitation(restored.day, restored.weather)
+  restored.notices = restored.notices.map(n => n.minute === 1440 ? { ...n, day: n.day + 1, minute: 0 } : n)
   if (restored.buildings.some(b => b.bridge)) {
     const world = worldFor(restored.seed, restored.worldVersion, restored.worldType)
     for (const b of restored.buildings) if (b.bridge) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stageLabel } from '../game/systems/leadership'
 import { computed, ref } from 'vue'
 import { contentT, n, t } from '../i18n'
 import type { Transport } from '../game/systems/transport'
@@ -25,7 +26,7 @@ const progress = computed(() => { void props.tick; return leadership(props.state
       <dl class="rank-goals">
         <div v-for="goal of progress.milestones" :key="goal.key">
           <dt>{{ t('living.rankGoal.' + goal.key) }}</dt>
-          <dd><progress :value="Math.min(goal.current, goal.target)" :max="Math.max(1, goal.target)" /> {{ goal.key === 'stage' ? t('stage.' + goal.current) : n(goal.current) }} / {{ goal.key === 'stage' ? t('stage.' + goal.target) : n(goal.target) }} <strong v-if="goal.met" :aria-label="t('living.requirementMet')">✓</strong></dd>
+          <dd><progress :value="Math.min(goal.current, goal.target)" :max="Math.max(1, goal.target)" /> {{ goal.key === 'stage' ? t(stageLabel(goal.current,state.rank)) : n(goal.current) }} / {{ goal.key === 'stage' ? t(stageLabel(goal.target,state.rank+1)) : n(goal.target) }} <strong v-if="goal.met" :aria-label="t('living.requirementMet')">✓</strong></dd>
         </div>
       </dl>
       <p v-if="progress.milestones.some(m => !m.met && (m.key === 'network' || m.key === 'trade'))">{{ t('path.trade') }}</p>

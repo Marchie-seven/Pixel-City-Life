@@ -1,3 +1,4 @@
+import { openFields } from './fieldClimate'
 import { breakthrough, populationLimit, STAGE_LIMITS } from './stageProgress'
 import { migrationCapacity } from './migration'
 import { addResidents, removeResidents, rosterSlots } from './population'
@@ -146,9 +147,10 @@ export function promotion(state: GameState) {
 export const MIGRATION_SATISFACTION = 62
 
 // The council uses the same forecast the midnight settlement applies.
+export const dailyRations = (population: number) => Math.max(1, Math.ceil(population / 3))
 export function forecastTown(state: GameState) {
   const stats = cityStats(state)
-  const foodRequired = Math.max(1, Math.ceil(state.population / 3))
+  const foodRequired = dailyRations(state.population)
   const availableFood = stock(state, 'food')
   const fed = availableFood >= foodRequired
   const inventory = { bag: { ...state.bag } }
@@ -163,6 +165,11 @@ export function forecastTown(state: GameState) {
     const def = findBuilding(state, building.kind)
     if (!def || building.condition <= 0) continue
     if (managedIndustries.has(building.kind)) continue
+    // The farmstead's field provisions and receipts pause together. Stored goods remain usable.
+    if (building.kind === 'farm' && !openFields(state.day)) {
+      operations.push({ staffed: true, source: building.uid, input: {}, output: {}, income: 0, expenses: def.upkeep * building.level })
+      continue
+    }
     const staffedIndustry = building.kind === 'sawmill' || building.kind === 'forge' || artisanSites.has(building.uid)
     if (staffedIndustry) {
       const earnings = def.revenue * building.level * building.condition / 100

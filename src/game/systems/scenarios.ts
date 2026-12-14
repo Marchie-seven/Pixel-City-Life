@@ -1,3 +1,4 @@
+import { DAYS_PER_SEASON } from './calendar'
 import { titles } from './leadership'
 // Historical starting conditions for developer sessions and headless tests only.
 import { createState, Valley } from '../engine'
@@ -129,7 +130,8 @@ export function scenario(id:Scenario, seed=scenarioSeed) {
   s.research.unlocked=technologies.slice(0,cfg.studies).map(t=>t.id)
   s.satisfaction=88
   s.tutorial.status='skipped'
-  s.day=10+cfg.stage*40
+  // The prosperity boundary needs a day of actual harvest-season production.
+  s.day = id === 'score99' ? 2 * DAYS_PER_SEASON + 10 : 10 + cfg.stage * 40
   s.region.alder={...regionState(s,'alder'),shipments:cfg.trade,relation:Math.floor(cfg.trade/5)}
   const build=planBlocks(v)
   const jobs: {uid:string; role:Profession; pos:Point}[]=[]

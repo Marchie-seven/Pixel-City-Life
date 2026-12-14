@@ -2,7 +2,7 @@ import { finish } from './finish'
 import { describe, expect, it } from 'vitest'
 import type { Building } from '../src/types/game'
 import { createState, Valley } from '../src/game/engine'
-import { GENERATOR_VERSION, worldFor } from '../src/game/generation'
+import { worldFor } from '../src/game/generation'
 import { autonomousDay } from '../src/game/systems/automation'
 import { MINUTE_MS } from '../src/game/systems/clock'
 import { advanceConstruction } from '../src/game/systems/construction'
@@ -193,7 +193,7 @@ describe('v0.4.1 resident economy and land development', () => {
 
   it('keeps historic map generation while reducing deposits for new worlds and initializing old accounts', () => {
     const seed = 'foxglove-1978'
-    const prior = worldFor(seed, 4, 'valley'), next = worldFor(seed, GENERATOR_VERSION, 'valley')
+    const prior = worldFor(seed, 4, 'valley'), next = worldFor(seed, 6, 'valley')
     expect(next.tiles).toEqual(prior.tiles)
     const rocks = (world: typeof prior) => [...world.props.values()].filter(prop => prop.kind === 'rock')
     expect(rocks(next).length).toBeLessThan(rocks(prior).length * .8)

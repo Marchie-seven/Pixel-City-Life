@@ -33,7 +33,7 @@ try {
   await mkdir('test-results', { recursive: true })
   await page.addInitScript(() => { if (!localStorage.getItem('pcl-locale')) localStorage.setItem('pcl-locale', 'en-US') })
   await page.goto(url)
-  await expect(page.locator('.version')).toHaveText('v0.4.4')
+  await expect(page.locator('.version')).toHaveText('v0.4.5-alpha.2')
   const film = page.locator('.opening-frame canvas')
   await expect(film).toBeVisible()
   const foreground = () => film.evaluate(c => Array.from(c.getContext('2d').getImageData(150, 170, 87, 43).data))
@@ -47,7 +47,7 @@ try {
   await btn('Hide tutorial').click()
   await expect.poll(async () => (await save()).state.speed).toBe(0)
   const starting = (await save()).state
-  assert.equal(starting.worldVersion, 6)
+  assert.equal(starting.worldVersion, 7)
   const selection = await page.evaluate(async state => {
     const { Valley } = await import('/src/game/engine.ts')
     const { quotePlan } = await import('/src/game/systems/planning.ts')

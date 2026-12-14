@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { saveDate, settlementName, t, text } from '../i18n'
 import { errorText, LocalizedError, msg } from '../types/localization'
+import { dayOfSeason, seasonOf, yearOf } from '../game/systems/calendar'
 import WorldPreview from './WorldPreview.vue'
 import { worldTypes, type WorldType } from '../game/generation'
 import { Download, FileUp, FolderOpen, Save, Sprout, Trash2 } from 'lucide-vue-next'
@@ -69,7 +70,7 @@ function freshSeed() {
     <div class="slot-list">
       <button v-for="entry in entries" :key="entry.slot" class="slot-row" :class="{ selected: selected === entry.slot }" :disabled="busy" @click="select(entry.slot)">
         <span class="slot-index">0{{ entry.slot }}</span>
-        <span><strong>{{ entry.name ? settlementName(entry.name) : t(entry.error ? 'save.unreadable' : 'save.empty') }}</strong><small>{{ entry.error ? text(entry.error) : entry.day && entry.savedAt !== undefined ? t('save.date', { day: entry.day, date: saveDate(entry.savedAt) }) : t('save.available') }}</small></span>
+        <span><strong>{{ entry.name ? settlementName(entry.name) : t(entry.error ? 'save.unreadable' : 'save.empty') }}</strong><small>{{ entry.error ? text(entry.error) : entry.day && entry.savedAt !== undefined ? t('menu.date', { year: yearOf(entry.day), season: t('season.' + seasonOf(entry.day)), day: dayOfSeason(entry.day) }) + ' · ' + saveDate(entry.savedAt) : t('save.available') }}</small></span>
         <span v-if="entry.slot === game.slot && entry.name" class="soft-tag">{{ t('save.current') }}</span>
       </button>
     </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
+import { landscapePhase } from '../game/systems/calendar'
 import { drawDistricts } from '../game/art/districtMap'
 import { mineralColors } from '../data/minerals'
 import { MAP_SIZE, propAt } from '../game/world'
@@ -22,12 +23,12 @@ function draw() {
   const sy = Math.max(0, Math.min(MAP_SIZE - rows, Math.floor(state.player.y) - Math.floor(rows / 2)))
   const px = (x: number) => Math.floor((x - sx) * SCALE), py = (y: number) => Math.floor((y - sy) * SCALE)
   const bound = (x: number, y: number) => x >= sx && x < sx + cols && y >= sy && y < sy + rows
-  const nextKey = [sx, sy, state.zoneOverlay, props.valley.navigation.topology, props.valley.resourceRevision, locale.value].join(':')
+  const nextKey = [sx, sy, landscapePhase(state.day, state.minute), state.zoneOverlay, props.valley.navigation.topology, props.valley.resourceRevision, locale.value].join(':')
   if (!backdrop || backdropKey !== nextKey || drawnZones !== state.zones || drawnValley !== props.valley) {
     backdrop ??= document.createElement('canvas')
     backdrop.width = cols * SCALE; backdrop.height = rows * SCALE
     const base = backdrop.getContext('2d')!
-    base.drawImage(chartTerrain(world), sx * SCALE, sy * SCALE, cols * SCALE, rows * SCALE, 0, 0, cols * SCALE, rows * SCALE)
+    base.drawImage(chartTerrain(world, state), sx * SCALE, sy * SCALE, cols * SCALE, rows * SCALE, 0, 0, cols * SCALE, rows * SCALE)
     for (const prop of world.props.values()) {
       if ((prop.kind !== 'rock' && prop.kind !== 'berry') || !bound(prop.x, prop.y) || !propAt(world, state, prop.x, prop.y)) continue
       base.fillStyle = prop.mineral ? mineralColors[prop.mineral] : prop.kind === 'rock' ? '#aab4b1' : '#ddb2c0'

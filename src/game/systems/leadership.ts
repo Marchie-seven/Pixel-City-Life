@@ -15,6 +15,12 @@ export const titles = [
   { id: 'president', stage: 4, population: STAGE_LIMITS[3], gold: 7500, science: 8, support: 88, quests: 5, trade: 150 },
 ] as const
 
+// Two titles share stage 3. Only the displayed settlement name changes.
+export function stageLabel(stage: number, rank: number) {
+  if (stage >= 3 && rank === 4) return 'stage.governor'
+  if (stage >= 3 && rank === 3) return 'stage.3'
+  return 'stage.' + stage
+}
 export function leadership(state: GameState, transport?: Transport) {
   const active = titles[state.rank]
   const next = titles[state.rank + 1]

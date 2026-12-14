@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createState, Valley } from '../src/game/engine'
-import { GENERATOR_VERSION, worldFor } from '../src/game/generation'
+import { worldFor } from '../src/game/generation'
 import { careerFit, professionTerms, temperament, WAGE_MINUTES } from '../src/game/systems/career'
 import { assignCareers, employmentReport } from '../src/game/systems/employment'
 import { creditLabor, settleWages } from '../src/game/systems/residentEconomy'
@@ -121,7 +121,7 @@ describe('v0.4.2 careers and pay', () => {
 
   it('keeps G5 maps intact while lowering surface deposit density in G6', () => {
     const old = worldFor('foxglove-1978', 5, 'valley')
-    const current = worldFor('foxglove-1978', GENERATOR_VERSION, 'valley')
+    const current = worldFor('foxglove-1978', 6, 'valley')
     const count = (world: typeof old) => [...world.props.values()].filter(prop => prop.kind === 'rock').length
     expect(current.tiles).toEqual(old.tiles)
     expect(count(current)).toBeLessThan(count(old) * .86)

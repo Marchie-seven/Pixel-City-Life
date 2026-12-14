@@ -3,7 +3,7 @@ import { label, msg } from '../../types/localization'
 import type { Valley } from '../engine'
 import { buildingAt, getTile, inBounds, key, propAt, constructionObstacle } from '../world'
 import { clearLand, clearingMessage, clearingQuote, timberRecovery } from './landClearing'
-import { seasonOf } from './calendar'
+import { canSow } from './fieldClimate'
 import { debugEnabled, stock } from './debugRules'
 import { buildCostCheck, findBuilding, money, removeResources, updateBag, upgradeQuote } from './economy'
 import { createConstruction } from './construction'
@@ -97,7 +97,7 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
   else if (invalid.length && mode === 'plant') outcome = planResult(false, 'planInvalid')
   else if (!cells.length) outcome = planResult(false, 'planEmpty')
   else if (!effective.length) outcome = { ok: false, text: msg(mode === 'road' ? 'district.roadAlready' : 'clearing.noSoil') }
-  else if (mode === 'plant' && (!crop || !crop.seasons.includes(seasonOf(state.day)))) outcome = planResult(false, 'planSeason')
+  else if (mode === 'plant' && (!crop || !canSow(crop, state.day))) outcome = planResult(false, 'planSeason')
   else if (state.player.energy < energy) outcome = { ok: false, text: msg('clearing.stamina', { energy }) }
   else if (mode === 'road') outcome = buildCostCheck(state, cost, staged ? {} : materials)
   else if (Object.entries(materials).some(([id, amount]) => stock(state, id) < amount)) outcome = { ok: false, text: msg('feedback.moreSeeds') }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { seasonOf, DAYS_PER_SEASON } from '../game/systems/calendar'
+import { dailyRations } from '../game/systems/economy'
 import { computed, ref, watch } from 'vue'
 import { contentT, gameClock, gold, n, t } from '../i18n'
 import type { Outcome } from '../types/game'
@@ -78,6 +80,7 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
     <p>{{ t('living.residentsLead') }}</p>
     <div v-if="farmOverview.valid" class="migration-facts farm-overview">
       <p>{{ t('farmWork.overview', { planted: n(farmOverview.valid - farmOverview.open), total: n(farmOverview.valid), workers: n(farmOverview.workers) }) }}</p>
+      <p v-if="seasonOf(state.day) === 'Autumn'">{{ t('farmWork.reserve', { stock: n(state.bag.food ?? 0), target: n(dailyRations(state.population) * DAYS_PER_SEASON) }) }}</p>
       <p v-if="!farmOverview.workers">{{ t('farmWork.noWorkers') }}</p>
       <p v-if="farmOverview.issue">{{ t('farmWork.issue.' + farmOverview.issue) }}</p>
       <p v-else-if="farmOverview.open && farmOverview.workers">{{ t('farmWork.expandCrew') }}</p>

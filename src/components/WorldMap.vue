@@ -66,7 +66,7 @@ function draw() {
   g.fillStyle = '#263d38'; g.fillRect(0, 0, size, size)
   g.imageSmoothingEnabled = false
   g.translate(size / 2, size / 2); g.scale(zoom.value, zoom.value); g.translate(-pan.value.x * SCALE, -pan.value.y * SCALE)
-  g.drawImage(chartTerrain(world), 0, 0)
+  g.drawImage(chartTerrain(world, state), 0, 0)
   if (enabled.value.includes('buildings')) drawStructures(g, state)
   const village = villagePoint(state.seed, state.worldVersion, START)
   const regions = [

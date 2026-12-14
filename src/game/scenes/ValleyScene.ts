@@ -17,6 +17,8 @@ import { actorSprite, buildingSprite, cropSprite, propSprite } from '../art/spri
 import { actorArtKey } from '../art/actors'
 import { roadSprite } from '../art/roads'
 import { buildingAt, roadCorners, roadMask, roadType } from '../world'
+import { landscapePhase } from '../systems/calendar'
+import { recolor } from '../art/seasons'
 import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
 import { getTile, key, MAP_SIZE, noise, propAt, treeProp, TILE_SIZE, type Prop } from '../world'
@@ -218,13 +220,18 @@ export class ValleyScene extends Phaser.Scene {
   private wheel(_pointer: Phaser.Input.Pointer, _objects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) {
     this.hooks.zoom(dy < 0 ? 1 : -1)
   }
+  private paintSeason(id: string, phase: number, canopy = false) {
+    const texture = this.textures.get(id) as Phaser.Textures.CanvasTexture
+    if (recolor(texture.canvas, phase, canopy)) texture.refresh()
+  }
   private syncWorld(time = 0) {
     const { world, state, revision } = this.hooks.valley
     const camera = this.cameras.main
     const width = Math.ceil(this.scale.width / camera.zoom / 2 / TILE_SIZE) + 7
     const height = Math.ceil(this.scale.height / camera.zoom / 2 / TILE_SIZE) + 7
     const ox = Math.floor(state.player.x / 3) * 3, oy = Math.floor(state.player.y / 3) * 3
-    const cell = key(ox, oy) + ':' + width + ':' + height
+    const phase = landscapePhase(state.day, state.minute)
+    const cell = phase + ':' + key(ox, oy) + ':' + width + ':' + height
     if (cell === this.lastCell && (revision === this.lastRevision || state.population >= 50 && time - this.lastLandscape < 95)) return
     this.lastLandscape = time
     this.lastCell = cell
@@ -240,6 +247,7 @@ export class ValleyScene extends Phaser.Scene {
           const texture = this.texture(id, () => terrainChunk(world, cx, cy))
           this.terrain.set(id, this.add.image(cx * CHUNK * TILE_SIZE, cy * CHUNK * TILE_SIZE, texture).setOrigin(0).setDepth(-100))
         }
+        this.paintSeason(id, phase)
       }
     for (const [id, image] of this.terrain) if (!ground.has(id)) { image.destroy(); this.terrain.delete(id) }
     const placed = new Set<string>()
@@ -310,6 +318,7 @@ export class ValleyScene extends Phaser.Scene {
       const prop: Prop | undefined = current || (source && !current && treeProp(source.kind) ? { ...source, kind: 'stump' } : undefined)
       if (!prop || plot) continue
       const texture = this.texture('prop-' + prop.kind + '-' + prop.variant + '-' + (prop.mineral ?? ''), () => propSprite(prop.kind, prop.variant, prop.mineral))
+      if (treeProp(prop.kind) || ['flowers', 'grass', 'berry','reeds'].includes(prop.kind)) this.paintSeason(texture, phase, true)
       const yPx = Math.round((y + .85) * TILE_SIZE)
       const image = place('prop-' + coordinate, texture, (x + .5) * TILE_SIZE, yPx, ['flowers', 'grass', 'lilies'].includes(prop.kind) ? -5 : yPx)
       const coversConstruction = treeProp(prop.kind) && [y - 2, y - 1, y].some(behind => [x - 1, x, x + 1].some(column => {

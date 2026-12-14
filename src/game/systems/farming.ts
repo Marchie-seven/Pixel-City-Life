@@ -2,15 +2,15 @@ import type { CropDef, GameState, Outcome, Point, Resources, Tool } from '../../
 import { label, msg, type DisplayText } from '../../types/localization'
 import { buildingAt, constructionObstacle, getTile, key, propAt, treeProp, type World } from '../world'
 import { clearingQuote, clearingMessage, clearLand, TIMBER_PER_TREE } from './landClearing'
-import { seasonOf } from './calendar'
+import { canSow, growthRate, harvestAmount } from './fieldClimate'
 import { byCount, storage, updateBag } from './economy'
 import { activePolicy } from './governance'
 import { count } from './narrative'
 import { debugEnabled, stock } from './debugRules'
 
 const SEEDS_PER_HARVEST = 1
-export function cropHarvest(crop: CropDef): Resources {
-  const harvest = { [crop.product]: crop.yield }
+export function cropHarvest(crop: CropDef, day: number): Resources {
+  const harvest = { [crop.product]: harvestAmount(crop, day) }
   harvest[crop.seed] = (harvest[crop.seed] ?? 0) + SEEDS_PER_HARVEST
   return harvest
 }
@@ -60,7 +60,7 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
     if (!crop) return fail(msg('feedback.chooseCrop'))
     if (plot.crop) return fail(msg('feedback.cropOccupied'))
     if (!stock(state, crop.seed)) return fail(msg('feedback.moreSeeds'))
-    if (!crop.seasons.includes(seasonOf(state.day))) return fail(msg('feedback.cropSeasons', { crop: label('crops', crop.id, 'name'), seasons: crop.seasons.map(season => msg('season.' + season)) }))
+    if (!canSow(crop, state.day)) return fail(msg('feedback.cropSeasons', { crop: label('crops', crop.id, 'name'), seasons: crop.seasons.map(season => msg('season.' + season)) }))
     plot.crop = crop.id
     plot.cultivated = true
     plot.growth = debugEnabled(state, 'instantCrops') ? crop.days : 0
@@ -78,14 +78,14 @@ export function farmAction(world: World, state: GameState, tool: Tool, point: Po
   }
   const crop = state.content.crops.find(entry => entry.id === plot.crop)
   if (!crop || plot.growth < crop.days) return fail(msg('feedback.unripe'))
-  const harvest = cropHarvest(crop)
+  const harvest = cropHarvest(crop, state.day)
   if (byCount(state.bag) + byCount(harvest) > storage(state)) return fail(msg('farmWork.harvestSpace', { count: byCount(harvest) }))
   updateBag(state, harvest, 'production', 'player')
   count(state, 'harvest', 1, crop.id)
   delete plot.crop
   plot.cultivated = true
   plot.growth = 0
-  return success(msg('farmWork.harvested', { quantity: crop.yield, crop: label('crops', crop.id, 'name'), seeds: SEEDS_PER_HARVEST, seed: label('items', crop.seed, 'name') }))
+  return success(msg('farmWork.harvested', { quantity: harvestAmount(crop, state.day), crop: label('crops', crop.id, 'name'), seeds: SEEDS_PER_HARVEST, seed: label('items', crop.seed, 'name') }))
 }
 export function irrigateWells(state: GameState) {
   for (const well of state.buildings.filter(b => b.kind === 'well' && b.condition > 0)) {
@@ -97,23 +97,14 @@ export function irrigateWells(state: GameState) {
     }
   }
 }
-export function grow(state: GameState, tomorrow: number) {
+export function grow(state: GameState) {
   const ripe: Record<string, number> = {}
   for (const plot of Object.values(state.plots)) {
     const crop = state.content.crops.find(def => def.id === plot.crop)
-    if (crop && crop.seasons.includes(seasonOf(state.day))) {
+    if (crop) {
       const previousGrowth = plot.growth
-      if ((plot.watered || activePolicy(state, 'irrigation')) && state.weather !== 'Snow') plot.growth = Math.min(crop.days, plot.growth + 1)
+      if ((plot.watered || activePolicy(state, 'irrigation')) && state.weather !== 'Snow') plot.growth = Math.min(crop.days, plot.growth + growthRate(crop, state.day))
       if (previousGrowth < crop.days && plot.growth >= crop.days) ripe[crop.id] = (ripe[crop.id] ?? 0) + 1
-      if (plot.growth < crop.days && !crop.seasons.includes(seasonOf(tomorrow))) {
-        delete plot.crop
-        plot.cultivated = true
-        plot.growth = 0
-      }
-    } else if (crop && plot.growth < crop.days) {
-      delete plot.crop
-      plot.cultivated = true
-      plot.growth = 0
     }
     plot.watered = false
   }

@@ -48,15 +48,23 @@ export function paintAmbience(g: Phaser.GameObjects.Graphics, view: Phaser.Geom.
   if (state.weather !== 'Clear') g.fillStyle(snow ? 0xc9dceb : 0x455e72, snow ? .19 : rain ? .16 : .1).fillRect(x - 8, y - 8, width + 16, height + 16)
   if (rain || snow) {
     const drops = rain ? (detail ? 110 : 32) : detail ? 76 : 24
-    const speed = rain ? .18 : .019
+    const speed = rain ? .18 : .012
     for (let i = 0; i < drops; i++) {
-      const px = x + ((i * 97 + time * speed * (rain ? -.31 : .59) + Math.sin(i + time / 900) * 5 + width * 2000) % width)
-      const py = y + ((i * 89 + time * speed * (1 + i % 5 * .12)) % height)
+      const depth = i % 3
+      const drift = rain ? Math.sin(i + time / 900) * 5
+        : Math.sin(i * 2.3 + time / (1050 + depth * 330)) * (4 + depth * 3) + Math.sin(time / 2900) * 9
+      const px = x + ((i * 97 + time * speed * (rain ? -.31 : .38) + drift + width * 2000) % width)
+      const py = y + ((i * 89 + time * speed * (1 + i % 5 * .12 + (rain ? 0 : depth * .35))) % height)
       if (rain) {
         g.fillStyle(i % 3 ? 0xb4d5c8 : 0xd6e7e0, i % 3 ? .34 : .56)
         g.fillRect(px | 0, py | 0, 1, 4).fillRect((px | 0) + 1, (py | 0) - 2, 1, 3)
         if (detail && i % 9 === 0) g.fillStyle(0xd3e3cb, .22).fillRect((px | 0) - 2, (py | 0) + 7, 5, 1)
-      } else g.fillStyle(0xf6f1de, .38 + (i % 3) * .18).fillRect(px | 0, py | 0, i % 3 ? 1 : 2, 1 + i % 2)
+      } else {
+        const fx = Math.floor(px), fy = Math.floor(py)
+        g.fillStyle(0xfffdf5, .52 + depth * .18)
+        if (detail && i % 9 === 2) g.fillRect(fx - 1, fy, 3, 1).fillRect(fx, fy - 1, 1, 3)
+        else g.fillRect(fx, fy, depth === 2 ? 2 : 1, depth === 2 ? 2 : 1)
+      }
     }
   } else if (detail) {
     for (let i = 0; i < 27; i++) {

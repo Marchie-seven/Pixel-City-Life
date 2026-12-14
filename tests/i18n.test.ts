@@ -16,10 +16,10 @@ describe('Bilingual catalogs and legacy saves', () => {
     setLocale('fr-FR')
     expect(locale.value).toBe('zh-CN')
     setLocale('en-US')
-    expect(t('stage.4')).toBe('Metropolis')
+    expect(t('stage.4')).toBe('Capital City')
     expect(gameClock(480)).toMatch(/8:00.*AM/)
     setLocale('zh-CN')
-    expect(t('stage.4')).toBe('大型都市')
+    expect(t('stage.4')).toBe('首都城市')
     expect(gameClock(480)).toMatch(/8:00/)
   })
 

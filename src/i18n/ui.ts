@@ -61,7 +61,8 @@ hud.residents|居民|RESIDENTS
 hud.goldUnit|金币|g
 hud.gameTools|游戏和工具栏|Game and tools
 hud.loading|正在进入河谷…|Opening the valley…
-hud.date|{season} · 第 {day} 天|DAY {day} · {season}
+hud.date|第{year}年 · {season} · 第{day}天|Year {year} · {season} · Day {day}
+hud.seasonLength|每季共{length}天|{length} days per season
 hud.zoomIn|放大|Zoom in
 hud.zoomOut|缩小|Zoom out
 hud.fullscreen|切换全屏|Toggle fullscreen
@@ -101,8 +102,9 @@ weather.Snow|下雪|Snow
 stage.0|初始领地|Founding Land
 stage.1|小型村庄|Small Village
 stage.2|繁荣小镇|Thriving Town
-stage.3|现代城市|Modern City
-stage.4|大型都市|Metropolis
+stage.3|近现代城市|Early Modern City
+stage.governor|现代城市|Modern City
+stage.4|首都城市|Capital City
 tool.hand|空手|Hand
 tool.hoe|锄头|Hoe
 tool.seeds|种子|Seeds
@@ -119,7 +121,7 @@ toolHint.axe|砍树收集木材|Gather wood from trees
 toolHint.pick|采石收集石材|Gather stone from boulders
 toolHint.title|{tool} · {hint}|{tool} · {hint}
 toolHint.crop|{crop} · {hint}|{crop} · {hint}
-menu.date|第 {year} 年 · {season}第 {day} 天|{season}, day {day} · Year {year}
+menu.date|第{year}年 · {season} · 第{day}天|Year {year} · {season} · Day {day}
 menu.continue|继续探索|Continue exploring
 menu.saves|新游戏与存档|New game & save files
 map.surveyed|已探索 {count} / {total} 个区域|{count} of {total} sectors explored

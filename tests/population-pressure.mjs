@@ -4,15 +4,16 @@ import { chromium, expect } from '@playwright/test'
 const browser = await chromium.launch({ channel: process.env.PCL_BROWSER ?? (process.platform === 'win32' ? 'chrome' : undefined), headless: true, args: ['--no-proxy-server'] })
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 const base = process.env.PCL_URL ?? 'http://127.0.0.1:5173/'
+const winter = process.env.PCL_WINTER === '1'
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
 await page.addInitScript(() => localStorage.setItem('pcl-locale', 'en-US'))
 
 try {
   await page.goto(base)
-  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.4.4')
+  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.4.5-alpha.2')
   for (const population of [100, 500, 1000]) {
-    const result = await page.evaluate(async population => {
+    const result = await page.evaluate(async ({population, winter}) => {
       const { createState, Valley } = await import('/src/game/engine.ts')
       const { addResidents } = await import('/src/game/systems/population.ts')
       const { assignCareers } = await import('/src/game/systems/employment.ts')
@@ -23,9 +24,11 @@ try {
         const sorted = [...times].sort((a, b) => a - b)
         return [sorted[Math.floor(times.length * .5)], sorted[Math.floor(times.length * .95)], sorted.at(-1)].map(n => +n.toFixed(2))
       }
-      const state = createState()
+      const { GENERATOR_VERSION } = await import('/src/game/generation.ts')
+      const state = createState(undefined, undefined, undefined, GENERATOR_VERSION)
       state.stage = 4
-      state.day = 6
+      state.day = winter ? 90 : 6
+      if (winter) state.weather = 'Snow'
       state.autoManage = true
       state.minute = 477
       state.clockCarry = 0
@@ -80,7 +83,7 @@ try {
       await new IndexedSaveRepository().write(1, visualArchive)
       return { population, workerCount, assigned, employed, worked, reviewMs, buildings: state.buildings.length, pathSearches: valley.navigation.searches - paths,
         logicMs: metrics(timings), saveMs, bytes: new TextEncoder().encode(JSON.stringify(archive)).length }
-    }, population)
+    }, {population,winter})
     assert.equal(result.workerCount, population)
     assert(result.assigned >= Math.floor(population * .84), JSON.stringify(result))
     assert(result.employed >= result.assigned, JSON.stringify(result))

@@ -2,6 +2,7 @@ import { addResearch, technology } from './research'
 import type { Effect, GameState, Metric, Objective, Outcome, QuestDef, Requirement } from '../../types/game'
 import { label, msg, type DisplayText } from '../../types/localization'
 import { hash, noise } from '../world'
+import { growthRate } from './fieldClimate'
 import { climateWaters, seasonOf } from './calendar'
 import { cityStats, money, updateBag } from './economy'
 import { addResidents, removeResidents } from './population'
@@ -58,8 +59,11 @@ export function applyEffects(state: GameState, effects: Effect[], duration = 2) 
     }
     if (effect.flag && !state.flags.includes(effect.flag)) state.flags.push(effect.flag)
     if (effect.weather) { state.weather = effect.weather; climateWaters(state) }
-    if (effect.water) for (const plot of Object.values(state.plots)) plot.watered = true
-    if (effect.harvest) for (const plot of Object.values(state.plots)) if (plot.watered && plot.crop) plot.growth += effect.harvest
+    if (effect.water && state.weather !== 'Snow') for (const plot of Object.values(state.plots)) plot.watered = true
+    if (effect.harvest) for (const plot of Object.values(state.plots)) if (plot.watered && plot.crop) {
+      const crop = state.content.crops.find(c => c.id === plot.crop)
+      if (crop && growthRate(crop, state.day) > 0 && state.weather !== 'Snow') plot.growth = Math.min(crop.days, plot.growth + effect.harvest)
+    }
     if (effect.condition) {
       const building = effect.condition < 0 ? state.buildings.find(b => b.condition > 40) : state.buildings.find(b => !b.construction && b.condition < 100)
       const protectedTown = effect.condition < 0 && state.buildings.some(b => b.kind === 'fire-station' && b.condition > 0)
@@ -148,6 +152,7 @@ export function dawnNarrative(state: GameState) {
   state.priceEffects = state.priceEffects.filter(effect => effect.expires > state.day)
   if (state.day < 2) return
   const eligible = state.content.events.filter(event => meets(state, event.requires)
+    && !(event.id === 'storm' && seasonOf(state.day) === 'Winter')
     && (event.id !== 'investment' || !state.flags.includes('trade-contract'))
     && !state.activeEvents.some(active => active.id === event.id)
     && !state.eventLog.some(log => log.id === event.id && log.day > state.day - 10))

@@ -1,3 +1,5 @@
+import { recolor } from './seasons'
+import { landscapePhase } from '../systems/calendar'
 import { bridgeSize } from '../world'
 import { footprint } from '../footprint'
 import type { GameState } from '../../types/game'
@@ -9,16 +11,20 @@ export const layers: Layer[] = ['npcs', 'buildings', 'resources', 'quests', 'pin
 export const mapInk = { npcs: '#a9daf0', buildings: '#ebba91', resources: '#bcd58b', quests: '#edb86e', pins: '#edabc5', route: '#fff0b4' }
 export const SCALE = 4
 const terrainCache = new WeakMap<World, HTMLCanvasElement>()
-export function chartTerrain(world: World) {
+export function chartTerrain(world: World, state?: Pick<GameState, 'day' | 'minute'>) {
+  const phase = state ? landscapePhase(state.day, state.minute) : 0
   const cached = terrainCache.get(world)
-  if (cached) return cached
+  if (cached) {
+    recolor(cached, phase, false)
+    return cached
+  }
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = MAP_SIZE * SCALE
   const g = canvas.getContext('2d')!
   for (let y = 0; y < MAP_SIZE; y++) for (let x = 0; x < MAP_SIZE; x++) {
     const tile = getTile(world, x, y), px = x * SCALE, py = y * SCALE
     const v = noise(x, y, world.seed)
-    g.fillStyle = minimapColors[tile]; g.fillRect(px, py, SCALE, SCALE)
+    g.fillStyle = world.surfaces?.[y*MAP_SIZE+x] === 'sea' ? '#356889' : minimapColors[tile]; g.fillRect(px, py, SCALE, SCALE)
     if (tile === 'forest') {
       g.fillStyle = v < .5 ? '#31543c' : '#426447'; g.fillRect(px, py, 3, 3)
       g.fillStyle = '#789365'; g.fillRect(px + 1, py, 1, 2)
@@ -30,6 +36,7 @@ export function chartTerrain(world: World) {
       g.fillStyle = tile === 'grass' ? '#8b9d66' : '#ad8b67'; g.fillRect(px + 1, py + 1, 1, 1)
     }
   }
+  recolor(canvas, phase, false)
   terrainCache.set(world, canvas)
   return canvas
 }

@@ -1,3 +1,4 @@
+import { openFields } from './fieldClimate'
 import { hiringPlan,rate,payer } from './payroll'
 import type { Building, GameState, Point } from '../../types/game'
 import type { Valley } from '../engine'
@@ -30,7 +31,7 @@ function model(valley: Valley) {
   const needs = (item: string, amount: number) => (state.bag[item] ?? 0) < amount
   const orders=state.buildings.filter(b=>b.construction)
   const urgency: Record<Profession, number> = {
-    farmer: needs('food', state.population) ? 15 : 6,
+    farmer: !openFields(state.day) ? 0 : needs('food', state.population) ? 15 : 6,
     logger: needs('wood', 32) ? 21 : 10,
     miner: needs('stone', 28) || needs('ore', 8) ? 23 : 12,
     builder: 8 + Math.min(22,orders.filter(b=>b.kind!=='road').length*6), 'road-worker': 7 + Math.min(22,orders.filter(b=>b.kind==='road').length*3),
@@ -138,6 +139,7 @@ export function assignCareers(valley: Valley) {
     return !job || !!job.blocker
   }
   transfers.sort(([, a], [, b]) => Number(blockedAssignment(b)) - Number(blockedAssignment(a)))
+  const fieldSeason = openFields(state.day)
   const candidates = [...free.slice(0, hiringLimit), ...transfers]
   for (const [id, person] of candidates) {
     const old = person.profession && person.workplace ? visited.get(position(person.workplace, person.profession)) : undefined
@@ -167,6 +169,7 @@ export function assignCareers(valley: Valley) {
     let best: Job | undefined
     let bestScore = old && !old.blocker ? score(old) + 5 : -Infinity
     for (const job of jobs) {
+      if (!fieldSeason && job.role === 'farmer') continue
       if (job === old || job.blocker || !available(job, occupied)) continue
       if (old && !old.blocker && old.role !== job.role && (employed.get(old.role) ?? 0) <= 1 && old.demand >= 12) continue
       if(budget.available(job.site,job.role)<rate(person,job.role)) continue
