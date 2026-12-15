@@ -1,3 +1,7 @@
+import { tagStock, hasRations } from './supply'
+import { livingRate, type Living } from './consumption'
+import { tend } from './animals'
+import { isPen } from '../../data/husbandry'
 import { hiringPlan,rate,payer } from './payroll'
 import { WAGE_MINUTES } from './career'
 import { managedIndustries } from '../../data/regional-content'
@@ -22,16 +26,17 @@ import { addResearch } from './research'
 import { debugEnabled, stock } from './debugRules'
 import { buildCostCheck, byCount, findBuilding, money, removeResources, storage, updateBag } from './economy'
 
-export const professions = ['farmer', 'logger', 'miner', 'builder', 'road-worker', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher'] as const
+export const professions = ['farmer', 'logger', 'miner', 'builder', 'road-worker', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher', 'herder'] as const
 export type Profession = typeof professions[number]
 export const activities = ['sleep', 'wake', 'commute', 'work', 'meal', 'rest', 'shop', 'social', 'free', 'return', 'deliver', 'waiting', 'waiting-zone', 'waiting-input'] as const
 type Activity = typeof activities[number]
 const workplaces: Record<Profession, string[]> = {
-  farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'], 'road-worker': [],
+  herder: ['farm'], farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'], 'road-worker': [],
   hauler: ['warehouse', 'market'], merchant: ['market'], artisan: ['workshop'], teacher: ['school'], researcher: ['school'],
 }
 export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
 export interface Resident extends Point {
+  life?: Living; shopping?:number
   paidShift?:number
   account?: PersonalAccount
   career?: CareerHistory
@@ -73,6 +78,7 @@ export function jobSites(state: GameState, profession: Profession) {
     const def = findBuilding(state, building.kind)
     const exclusive: Partial<Record<string, Profession>> = { 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger', roadworks: 'road-worker' }
     if (profession === 'builder' && building.construction && def && def.art !== 'road') return true
+    if(isPen(building.kind)||profession==='herder')return isPen(building.kind)&&profession==='herder'&&!building.construction
     if (!def || exclusive[building.kind] && exclusive[building.kind] !== profession) return false
     if (profession === 'road-worker') return building.kind === 'roadworks' && !building.construction || def.art === 'road' && !!building.construction
     return (profession === 'builder' ? def.art !== 'road' : !building.construction && def.jobs > 0 && workplaces[profession].includes(def.art))
@@ -80,6 +86,7 @@ export function jobSites(state: GameState, profession: Profession) {
 }
 export function workSlots(state: GameState, building: Building, role?: Profession) {
   const def = findBuilding(state, building.kind)
+  if(isPen(building.kind)&&!constructionRole(role))return def?.jobs??0
   return def ? constructionRole(role) && !['builders-guild', 'roadworks'].includes(building.kind) ? scaffoldSlots(def) : def.jobs * building.level : 0
 }
 export function vacancies(state: GameState, building: Building, except?: string, role?: Profession) {
@@ -448,7 +455,7 @@ export class ResidentLife {
         if (moved === amount) delete person.cargo[item]
         else person.cargo[item] -= moved
       }
-      if (byCount(cargo)) { updateBag(state, cargo, 'transfer'); this.revision++ }
+      if (byCount(cargo)) { updateBag(state, cargo, 'transfer'); if(person.workplace)tagStock(state,person.workplace,cargo); this.revision++ }
       if (!byCount(person.cargo)) this.deliveries.delete(id)
     }
   }
@@ -472,13 +479,13 @@ export class ResidentLife {
       this.go(actor, home, 3)
       return
     }
-    if ((minute >= WORK_SHIFT.mealStart + stagger && minute < WORK_SHIFT.mealEnd + stagger) || (state.autoManage && shift && work && person.hunger >= 80 && person.lastMeal !== state.day && stock(state, 'food') >= Math.ceil(state.population / 3))) {
+    if ((minute >= WORK_SHIFT.mealStart + stagger && minute < WORK_SHIFT.mealEnd + stagger) || (state.autoManage && shift && work && person.hunger >= 80 && person.lastMeal !== state.day && hasRations(state))) {
       if (person.profession !== 'farmer') this.release(id)
       person.activity = 'meal'
       if (work && shift) this.stay(actor)
       else this.go(actor, this.authored(npc, this.routine(npc)), 3)
       if (!force && person.lastMeal !== state.day) {
-        if (stock(state, 'food') >= Math.max(1, Math.ceil(state.population / 3))) person.hunger = Math.max(0, person.hunger - 62)
+        if (hasRations(state)) person.hunger = Math.max(0, person.hunger - 62)
         person.lastMeal = state.day
       }
       return
@@ -526,6 +533,8 @@ export class ResidentLife {
           post(account,state.day,'goods',-3)
           updateBag(state,{berry:-1},'usage',undefined,0,true)
           money(state,3,true)
+          person.shopping=(person.shopping??0)+3
+          if(market)industryDay(state,market.uid).income+=3
           state.counters.shopToday=(state.counters.shopToday??0)+3
           person.hunger=Math.max(0,person.hunger-8)
         }
@@ -622,7 +631,7 @@ export class ResidentLife {
     const managed = managedIndustries.has(site.kind) && profession === 'artisan'
     const zone = site.kind === 'ore-quarry' ? 'mining' : site.kind === 'timber-yard' ? 'forestry' : occupationDistrict(profession)
     const reach = workRadius(site)
-    const locallyAssigned = constructionRole(profession) || (site.workZone !== undefined ? eligibleDistrict(state, site, zone) : zone === 'agriculture' ? this.farms.hasFields()
+    const locallyAssigned = profession==='herder'?zoned(state,site.x,site.y,'livestock'):constructionRole(profession) || (site.workZone !== undefined ? eligibleDistrict(state, site, zone) : zone === 'agriculture' ? this.farms.hasFields()
       : zone === 'forestry' || zone === 'mining' ? zoneNearby(state, zone, { x: Math.floor(location.x) - reach, y: Math.floor(location.y) - reach, width: 2 * reach + 1, height: 2 * reach + 1 })
         : !zone || zoned(state, location.x, location.y, zone))
     if (!locallyAssigned) { this.release(id); this.idle(person, actor, 'waiting-zone'); return }
@@ -655,6 +664,12 @@ export class ResidentLife {
       if (byCount(person.cargo)) this.deliver(id, person, actor, location, force)
       else this.idle(person, actor, 'waiting')
       return
+    }
+    if(profession==='herder'){
+      const pen=state.ecology?.pens[site.uid]
+      if(!pen||pen.cared===state.day||!state.ecology!.animals.some(a=>a.pen===site.uid)){
+        this.idle(person,actor,'waiting');return
+      }
     }
     if (profession === 'road-worker' && !site.construction || profession === 'builder' && !site.construction && (site.condition >= 100 || site.kind === 'builders-guild') || profession === 'merchant' && !def.revenue || profession === 'teacher' && person.satisfaction >= 100 || !managed && profession === 'artisan' && !byCount(def.output)) {
       if (byCount(person.cargo)) this.deliver(id, person, actor, location, force)
@@ -691,7 +706,7 @@ export class ResidentLife {
     if (resource) actor.tool = profession === 'logger' ? 'axe' : 'pick'
     if (!wasWorking || !elapsed) return
     if (!site.construction) creditLabor(person, elapsed)
-    const contribution = Math.round(100 * workRate(person.training ?? 0, site.construction ? 100 : site.condition) * (profession === 'artisan' ? 1 + .2 * (site.level - 1) : 1)) * elapsed
+    const contribution = Math.round(100 * livingRate(person.life) * workRate(person.training ?? 0, site.construction ? 100 : site.condition) * (profession === 'artisan' ? 1 + .2 * (site.level - 1) : 1)) * elapsed
     if (constructionRole(profession) && site.construction) {
       actor.tool = 'hand'
       const project = site.construction
@@ -712,6 +727,7 @@ export class ResidentLife {
     labor.points += contribution
     if (labor.points < required) return
     labor.points -= required
+    if(profession==='herder'){tend(state,site);this.revision++;return}
     if (profession === 'farmer') {
       const before = { ...person.cargo }
       const worked = this.farms.perform(id, person, point)

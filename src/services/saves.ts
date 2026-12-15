@@ -1,3 +1,6 @@
+import { ages } from '../game/systems/animals'
+import { isPen, ranches } from '../data/husbandry'
+import { withHusbandry } from '../data/husbandry'
 import { precipitation } from '../game/systems/calendar'
 import type { GameState } from '../types/game'
 import { errorText, LocalizedError, msg, type Message } from '../types/localization'
@@ -55,12 +58,35 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(state.units===undefined || object(state.units) && Object.entries(state.units).every(([k,u])=>
     /^(public|legacy|escrow|site:.+)$/.test(k) && object(u) && ['balance','income','wages','startup','history','days','average','debt','transfer'].every(f=>whole(u[f],0,Number.MAX_SAFE_INTEGER))), 'unit accounts')
   invariant(whole(state.day, 1, 1000000) && whole(state.minute, 0, 1439) && [0, 1, 2, 4].includes(Number(state.speed)) && typeof state.speed === 'number' && ['Clear', 'Cloudy', 'Rain', 'Snow'].includes(String(state.weather)), 'calendar')
+  const ecology=state.ecology
+  if(ecology!==undefined){
+    invariant(object(ecology)&&Array.isArray(ecology.animals)&&object(ecology.pens)
+      &&whole(ecology.serial)&&whole(ecology.lastDay)&&ecology.animals.length<=MAP_SIZE**2,'state')
+    const ids=new Set<number>(),sizes=new Map<string,number>()
+    for(const [uid,p] of Object.entries(ecology.pens)){
+      invariant(object(p)&&typeof p.kind==='string'&&isPen(p.kind)&&typeof p.short==='boolean'
+        &&['feed','consumed','cared','spent','lastCost','lastUsed'].every(k=>whole(p[k])),'state')
+      sizes.set(uid,ranches[p.kind].capacity)
+    }
+    for(const a of ecology.animals){
+      invariant(position(a)&&typeof a.species==='string'&&Object.hasOwn(ages,a.species)
+        &&typeof a.id==='number'&&whole(a.id,1,Number(ecology.serial))&&!ids.has(a.id)
+        &&whole(a.age)&&whole(a.cooldown)&&whole(a.hunger,0,100)&&whole(a.health,1,100)
+        &&['roam','graze','rest'].includes(String(a.activity))
+        &&(a.from===undefined||position(a.from))&&(a.moved===undefined||whole(a.moved,0,2e9)),'state')
+      ids.add(a.id)
+      if(a.pen!==undefined){
+        invariant(typeof a.pen==='string'&&(sizes.get(a.pen)??0)>0,'state')
+        sizes.set(a.pen,sizes.get(a.pen)!-1)
+      }else invariant(['deer','rabbit','boar'].includes(a.species),'state')
+    }
+  }
   const validated = validateContent(state.content)
   invariant(validated.data, validated.issues[0] ?? 'content')
   const previousContent = state.research === undefined ? withLivingContent(validated.data) : validated.data
   const legacyContent = version < 4 ? withRegionalContent(previousContent) : version < 5 ? withMinerals(previousContent) : previousContent
   const phaseTwo = version < 9 ? withPhaseTwo(legacyContent) : legacyContent
-  const content = version < 10 ? withRoadworks(phaseTwo) : phaseTwo
+  const content = withHusbandry(version < 10 ? withRoadworks(phaseTwo) : phaseTwo)
   const npcIds = new Set(content.npcs.map(npc => npc.id))
   const itemIds = new Set(content.items.map(item => item.id))
   const cropIds = new Set(content.crops.map(crop => crop.id))
@@ -146,6 +172,9 @@ export function decodeSave(input: unknown): SavedGame {
     && position(person, true) && ['up', 'down', 'left', 'right'].includes(String(person.direction))
     && (person.profession === null || professions.some(role => role === person.profession))
     && (person.workplace === null || typeof person.workplace === 'string' && buildingIds.has(person.workplace))
+    && (person.shopping===undefined||whole(person.shopping))
+    && (person.life===undefined||object(person.life)&&whole(person.life.health,0,100)&&whole(person.life.day)
+      &&whole(person.life.spent)&&['heated','fed','winter'].every(k=>typeof (person.life as Record<string,unknown>)[k]==='boolean'))
     && activities.some(activity => activity === person.activity) && finite(person.hunger, 0, 100)
     && finite(person.fatigue, 0, 100) && finite(person.satisfaction, 0, 100) && resourceMap(person.cargo)
     && Object.keys(person.cargo as object).every(item => itemIds.has(item)) && whole(person.lastWork) && whole(person.lastMeal) && whole(person.lastShop) && (person.training === undefined || whole(person.training, 0, 3)) && (person.produced === undefined || resourceMap(person.produced))

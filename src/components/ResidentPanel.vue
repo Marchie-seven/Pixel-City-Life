@@ -117,6 +117,7 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <details class="worksite-card">
           <summary>{{ t('house.book',{level:resident.training??0,reserve:gold(reserve(resident))}) }}</summary>
           <p>{{ t('house.title') }} · {{ state.buildings.filter(b=>b.owner===selected && (!b.construction || b.construction.upgradeTo)).map(b=>contentT(state.content,'buildings',b.kind,'name')+' ('+b.x+', '+b.y+')').join(', ') || '—' }}</p>
+          <p v-if="resident.life">{{t('life.health')}} {{resident.life.health}} · {{t(resident.life.fed?'life.full':'life.empty')}} · {{t(resident.life.winter?(resident.life.heated?'life.warm':'life.chill'):'life.mild')}} · {{t('life.spent')}} {{gold(resident.life.spent)}}</p>
           <p>{{ t('house.owed') }} · {{ gold(Object.values(resident.account?.arrears??{}).reduce((a,b)=>a+b,0)) }}</p>
           <p v-for="(row,i) in resident.account?.history?.slice().reverse()" :key="i">{{ t('house.day',{day:row.day}) }} · {{ t('house.'+row.kind) }} · {{ row.amount>0?'+':'−' }}{{ gold(Math.abs(row.amount)) }}</p>
         </details>

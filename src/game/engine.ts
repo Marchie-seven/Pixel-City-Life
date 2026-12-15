@@ -1,3 +1,6 @@
+import { animalDay,moveAnimals,pasture,syncAnimals } from './systems/animals'
+import { isPen } from '../data/husbandry'
+import { zoned as pastureZone } from './systems/zones'
 import { scheduleShifts } from './systems/payroll'
 import { defaultContent, DEFAULT_NAME } from '../data/content'
 import { label, msg, type DisplayText } from '../types/localization'
@@ -93,6 +96,7 @@ export class Valley {
   constructor(state: GameState) {
     this.state = state
     this.world = worldFor(state.seed, state.worldVersion, state.worldType)
+    syncAnimals(state,this.world)
     this.navigation = new Navigation(this.world, state)
     this.transport = new Transport(state, this.world)
     state.population = state.content.npcs.length
@@ -107,6 +111,7 @@ export class Valley {
     if (this.navigationKey !== topology) {
       rehouse(this.state)
       this.state.governance.roadLinks = this.transport.connections().filter(entry => entry.route).length
+      syncAnimals(this.state,this.world)
       this.navigationKey = topology
       this.navigation.invalidate()
       const roads = this.state.buildings.filter(b => findBuilding(this.state, b.kind)?.art === 'road')
@@ -164,6 +169,7 @@ export class Valley {
       minutes++
       this.state.minute++
       if (this.state.minute >= 1440) this.nextDay(false)
+      moveAnimals(this.state,this.world)
       this.residents.update()
       researchMinute(this.state)
       this.transport.step()
@@ -188,6 +194,7 @@ export class Valley {
       if (state.production.industries[building.uid]) industryDay(state, building.uid).expenses = (findBuilding(state, building.kind)?.upkeep ?? 0) * building.level
     }
     const finance = settle(state)
+    animalDay(state,this.world)
     state.day++
     state.marketStock = {}
     state.minute = rest ? DAY_START : 0
@@ -226,8 +233,13 @@ export class Valley {
     const staged = !debugEnabled(state, 'instantBuild')
     const blocksTravel = !def.walkable
     const { width, height } = footprint(def, orientation)
+    if(isPen(kind)){
+      const area=pasture(state,this.world,x,y,width,height)
+      if(!area.road||area.grass.length<4)return result(false,msg('life.site'))
+    }
     for (let py = y; py < y + height; py++) for (let px = x; px < x + width; px++) {
       const where = { x: px, y: py }
+      if(isPen(kind)&&!pastureZone(state,px,py,'livestock'))return result(false,msg('life.site'))
       if (!inBounds(px, py)) return result(false, msg('district.outside', where))
       if(def.housing && (privateHome ? !zoned(state,px,py,'housing') || zoned(state,px,py,'publicHousing') : zoned(state,px,py,'housing'))) return result(false,msg('finance.zoning'))
       const tile = getTile(this.world, px, py)

@@ -65,6 +65,7 @@ export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 's
 export interface TownNotice { day: number; minute: number; kind: NoticeKind; subject?: string; amount?: number }
 export interface TutorialState { status: 'active' | 'complete' | 'skipped'; step: number; baseline: Record<string, number> }
 export interface GameState {
+  ecology?: import('../game/systems/animals').Ecology
   units?: Record<string,import('../game/systems/payroll').Unit>
   clearedVegetation?: Record<string, true>
   zones: import('../game/systems/zones').Zone[]

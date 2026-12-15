@@ -1,13 +1,13 @@
 import type { Building, GameState, Point } from '../../types/game'
 import { footprint } from '../footprint'
 
-export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'commerce', 'housing','publicHousing'] as const
+export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'commerce', 'housing','publicHousing','livestock'] as const
 export type ZoneKind = typeof zoneKinds[number]
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface Zone { id: number; kind: ZoneKind; name: string; bounds: Bounds[] }
 export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; shape: Bounds[]; anchor: Point; mineral?: string; mineralTypes?: string[] }
 export const zoneColors: Record<ZoneKind, string> = {
-  agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba', publicHousing:'#70adff',
+  agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba', publicHousing:'#70adff', livestock:'#ed87da',
 }
 const SIZE = 128
 export const MAX_ZONES = 128

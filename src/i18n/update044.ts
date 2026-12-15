@@ -1,5 +1,57 @@
 export const update044 = `
 district.kind.housing|私人住宅区|Private housing
+district.kind.livestock|畜牧区|Pasture
+living.role.herder|饲养员|Herder
+living.work.herder|在畜牧区饲喂家畜、储备饲料并收集畜产品。|Feeds animals, stores feed and gathers produce.
+panel.animal|动物信息|Animal details
+p.animal|动物信息|Animal details
+life.deer|鹿|Deer
+life.rabbit|兔子|Rabbit
+life.boar|野猪|Boar
+life.cow|牛|Cow
+life.sheep|羊|Sheep
+life.chicken|鸡|Chicken
+life.pig|猪|Pig
+life.days|天|days
+life.young|幼年|Young
+life.adult|成年|Adult
+life.old|老年|Old
+life.health|健康|Health
+life.hunger|饥饿|Hunger
+life.roam|漫游|Roaming
+life.rest|休息|Resting
+life.graze|觅食|Foraging
+life.breed|繁殖冷却|Breeding cooldown
+life.unfit|条件不足|Not eligible
+life.ready|已就绪|Ready
+life.full|食物充足|Fed
+life.empty|缺粮|Hungry
+life.warm|已取暖|Heated
+life.chill|缺燃料|Cold
+life.mild|无需取暖|No heating needed
+life.title|民生与畜牧 · 库存及最近日结|Supplies & livestock · stock and last settlement
+life.stock|食品库存|Food stocks
+life.made|食品产量|Food made
+life.used|食品消耗（含转饲料）|Food used incl. feed orders
+life.net|产耗差额|Production less usage
+life.wood|燃料库存（木材）|Fuel stock (wood)
+life.heat|取暖消耗|Heating use
+life.feed|饲料库存|Stored feed
+life.fed|饲料消耗|Feed eaten
+life.spent|生活开销|Living expenses
+life.wild|野生动物|Wild animals
+life.herd|家畜|Livestock
+life.products|畜产品产量|Livestock output
+life.hungry|缺粮人数|Hungry
+life.cold|缺燃料人数|Cold
+life.short|缺饲料设施|Short of feed
+life.cost|饲料支出|Feed costs
+life.low|饲料不足|Feed shortage
+life.done|已照料|Tended
+life.wait|等待照料|Awaiting care
+life.closed|农庄冬休，库存照常供应。|Winter fallow. Stored food remains on sale.
+life.open|农庄生产季|Growing season
+life.site|请在畜牧区临路建造，周围至少留四格可用草地。|Build by a road inside a pasture with four open grass tiles.
 district.kind.publicHousing|政府住宅区|Public housing
 living.budget|工资预算不足或单位仍有欠薪，暂缓招聘。|Hiring suspended due to arrears or a limited payroll budget.
 finance.zoning|私人住宅区由居民委托建设，政府住宅区仅允许公共住宅。|Residents commission private homes. Public housing districts require public funding.
@@ -25,7 +77,7 @@ finance.capacity|基础工资可负担岗|Affordable base-rate jobs
 finance.extra|可新增岗|Affordable openings
 finance.shift|预算排班 · 当日最多 {minutes} 分钟|Budgeted shift · up to {minutes} minutes today
 finance.skip|跳过任职动画|Skip appointment film
-alpha.edition|{version} · 季节农业 · 第一阶段|{version} · Seasonal Farming · Phase 1
+alpha.edition|{version} · 四季生活与畜牧|{version} · Seasons & Livestock
 v042.wageSource|每 360 分钟实际劳动计一个日薪，每级培训加薪 10%。公共岗位由国库支付，经营岗位以本单位收入的 85% 为限，私人施工从预付款计薪。未付工资结转。|360 work minutes earn a day’s base pay plus 10% per training level. Public jobs draw on the treasury, businesses use up to 85% of site receipts and private crews draw on prepaid fees. Arrears carry over.
 house.shortages|{count} 名居民缺少口粮或燃料，满意度下降。|{count} residents lacked food or fuel and lost satisfaction.
 house.client|委托人 · {name}|Client · {name}
@@ -38,7 +90,7 @@ house.payroll|当日实发工资|Total wages paid
 house.publicPay|国库 → 公职|Treasury → staff
 house.sitePay|经营收入 → 雇员|Sites → workers
 house.privatePay|委托款 → 工人|Escrow → crew
-house.spending|消费 → 国库|Purchases → treasury
+house.spending|居民生活支出|Household spending
 house.average|住宅均价|Mean home value
 house.vacant|空置住宅|Vacant houses
 house.sales|累计购房|Homes sold

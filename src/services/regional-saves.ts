@@ -8,7 +8,7 @@ import { MAP_SIZE } from '../game/world'
 export function validProduction(value: unknown) {
   return object(value) && ['produced', 'consumed', 'imports', 'exports'].every(key => resourceMap(value[key]))
     && object(value.industries) && Object.entries(value.industries).length <= MAP_SIZE ** 2
-    && Object.values(value.industries).every(row => object(row) && ['batches', 'attempts', 'income', 'expenses'].every(key => whole(row[key]))
+    && Object.values(value.industries).every(row => object(row) && (row.direct===undefined||whole(row.direct)) && ['batches', 'attempts', 'income', 'expenses'].every(key => whole(row[key]))
       && resourceMap(row.produced) && resourceMap(row.consumed))
 }
 export function regionalSave(state: Record<string, unknown>, legacy: boolean, items: Set<string>) {

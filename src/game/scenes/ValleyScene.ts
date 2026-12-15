@@ -1,3 +1,5 @@
+import { faunaSprite } from '../art/fauna'
+import { phase,stepFraction } from '../systems/animals'
 import Phaser from 'phaser'
 import type { DisplayText } from '../../types/localization'
 import type { Interaction, Point, Quality, Tool } from '../../types/game'
@@ -42,6 +44,7 @@ type Sprite = Phaser.GameObjects.Image
 export class ValleyScene extends Phaser.Scene {
   private terrain = new Map<string, Sprite>()
   private landscape = new Map<string, Sprite>()
+  private wildlife=new Map<number,Sprite>()
   private actors = new Map<string, Sprite>()
   private water: Point[] = []
   private canopies: { image: Sprite; alpha: number }[] = []
@@ -144,6 +147,7 @@ export class ValleyScene extends Phaser.Scene {
     }
     const simulationTime = (valley.state.day * 1440 + valley.state.minute) * MINUTE_MS + valley.state.clockCarry
     this.drawActors(simulationTime)
+    this.drawWildlife(simulationTime)
     if (time - this.lastOverlay > (valley.state.population >= 50 ? 125 : 70)) {
       this.revealPeople(camera.worldView)
       if (this.debugLayer && debugRules(valley.state)) drawDebugOverlay(this.debugLayer, valley, camera.worldView)
@@ -345,6 +349,24 @@ export class ValleyScene extends Phaser.Scene {
     g.fillStyle = '#f2cf76'
     for (let x = 8; x < right - 3; x += 10) g.fillRect(x, base - 5, 5, 3)
     return canvas
+  }
+  private drawWildlife(time:number){
+    const view=this.cameras.main.worldView
+    for(const sprite of this.wildlife.values())sprite.visible=false
+    for(const a of this.hooks.valley.state.ecology?.animals??[]){
+      if(a.x*16<view.left-32||a.y*16<view.top-32||a.x*16>view.right+24||a.y*16>view.bottom+24)continue
+      const t=stepFraction(a,time/MINUTE_MS)
+      const x=a.x+(1-t)*((a.from?.x??a.x)-a.x),y=a.y+(1-t)*((a.from?.y??a.y)-a.y)
+      const frame=t<1?Math.floor(t*6)%2:a.activity==='graze'&&(time+a.id*170)%1600<900?2:0
+      const tex=this.texture('fauna-'+a.species+frame,()=>faunaSprite(a.species,frame))
+      let image=this.wildlife.get(a.id)
+      if(!image){image=this.add.image(0,0,tex).setOrigin(.5,.9);this.wildlife.set(a.id,image)}
+      if(image.texture.key!==tex)image.setTexture(tex)
+      const scale=phase(a)==='young' ? .57 : .85
+      image.setVisible(true).setScale(scale,scale*(a.activity==='rest' ? .83 : 1)).setFlipX((a.from?.x??a.x)>a.x)
+        .setPosition(Math.round((x+.5)*16),Math.round((y+.82)*16)).setDepth((y+.55)*16)
+    }
+    for(const [id,sprite] of this.wildlife)if(!sprite.visible){sprite.destroy();this.wildlife.delete(id)}
   }
   private drawActors(time: number) {
     const { actors } = this.hooks.valley

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isPen } from '../data/husbandry'
+import LifeStats from './LifeStats.vue'
 import { computed } from 'vue'
 import type { GameState } from '../types/game'
 import { contentT,gold,t } from '../i18n'
@@ -42,7 +44,7 @@ const report=computed(()=>{
     const cost=(last?.production?.industries[key.slice(5)]?.expenses??0)+wages
     funds+=u?.balance??0;income+=receipts;expenses+=cost
     const name=b?(b.name||contentT(s.content,'buildings',b.kind,'name'))+' ('+b.x+', '+b.y+')':key.slice(5)
-    const slots=(def?.jobs??0)*(b?.level??0)
+    const slots=(def?.jobs??0)*(b&&isPen(b.kind)?1:b?.level??0)
     const cheapest=Math.min(...jobs.map(j=>professionTerms[j.role].wage))
     const capacity=b&&jobs.length&&!b.construction&&b.condition>0&&!debt?Math.min(slots,Math.floor(((u?.days?u.average:(def?.revenue??0)*b.level)*.85+(u?.balance??0)/2)/cheapest)):0
     const extra=b&&jobs.length?Math.min(Math.max(0,slots-hired),Math.max(...jobs.map(j=>Math.floor(budget.available(b,j.role)/professionTerms[j.role].wage)))):0
@@ -61,6 +63,7 @@ const format=(key:string,value:number)=>['idle','hired','capacity','extra'].incl
 <template>
   <section class="worksite-card finance">
     <h3>{{t('finance.title')}}</h3>
+    <LifeStats :state="state" />
     <p>{{t('finance.rules')}}</p>
     <template v-for="(items,key) in {public:report.treasury,city:report.city}" :key="key">
       <strong>{{t('finance.'+key)}}</strong>
@@ -69,6 +72,7 @@ const format=(key:string,value:number)=>['idle','hired','capacity','extra'].incl
     <p v-for="line in report.breakdown" :key="line.key">{{line.name}} · {{line.role}} · {{gold(line.amount)}}</p>
     <details v-for="line in report.lines" :key="line.key">
       <summary>{{line.name}} · {{t('finance.debt')}} {{gold(line.debt)}}</summary>
+      <LifeStats :state="state" :site="line.key.slice(5)" />
       <dl class="migration-facts"><div v-for="(v,k) in line.stats" :key="k"><dt>{{t('finance.'+k)}}</dt><dd>{{format(k,v)}}</dd></div></dl>
     </details>
   </section>

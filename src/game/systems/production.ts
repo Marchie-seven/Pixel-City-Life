@@ -1,7 +1,7 @@
 import type { GameState, Resources } from '../../types/game'
 
 export interface OutputLog { produced: Resources; consumed: Resources; imports: Resources; exports: Resources }
-export interface IndustryDay { batches: number; attempts: number; income: number; expenses: number; produced: Resources; consumed: Resources }
+export interface IndustryDay { direct?:number; batches: number; attempts: number; income: number; expenses: number; produced: Resources; consumed: Resources }
 export interface Production extends OutputLog { industries: Record<string, IndustryDay> }
 export type Flow = 'production' | 'trade' | 'transfer' | 'usage'
 export const emptyProduction = (): Production => ({ produced: {}, consumed: {}, imports: {}, exports: {}, industries: {} })

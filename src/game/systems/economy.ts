@@ -1,3 +1,5 @@
+import { isPen } from '../../data/husbandry'
+import { rationPlan, tagStock } from './supply'
 import { openFields } from './fieldClimate'
 import { breakthrough, populationLimit, STAGE_LIMITS } from './stageProgress'
 import { migrationCapacity } from './migration'
@@ -45,7 +47,7 @@ export function cityStats(state: GameState) {
     const def = findBuilding(state, building.kind)
     if (!def || building.construction && !building.construction.upgradeTo) continue
     housing += def.housing * building.level
-    jobs += def.jobs * building.level
+    jobs += def.jobs * (isPen(building.kind)?1:building.level)
     amenities += def.amenity * building.level * building.condition / 100
     if (def.art !== 'road') operating++
     upkeep += def.upkeep * building.level
@@ -151,12 +153,17 @@ export const dailyRations = (population: number) => Math.max(1, Math.ceil(popula
 export function forecastTown(state: GameState) {
   const stats = cityStats(state)
   const foodRequired = dailyRations(state.population)
-  const availableFood = stock(state, 'food')
+  const diet=rationPlan(state,foodRequired)
+  const availableFood=diet.available
   const fed = availableFood >= foodRequired
   const inventory = { bag: { ...state.bag } }
-  if (!unlimitedItem(state, 'food')) updateBag(inventory, { food: -Math.min(foodRequired, availableFood) })
+  for(const [id,n] of Object.entries(diet.taken))updateBag(inventory,{[id]:-n})
   const staffing = stats.jobs ? .4 + .6 * stats.employed / stats.jobs : .4
   const capacity = storage(state)
+  // Keep part of the store available for the next collection round.
+  // Otherwise the nightly farm refill takes every slot freed by dinner.
+  const activePens=new Set(state.ecology?.animals.flatMap(a=>a.pen?[a.pen]:[]))
+  const collectionRoom=Math.min(Math.floor(capacity/10),activePens.size*6)
   let sales = 0
   let idle = 0
   const operations: { staffed?:boolean; source: string; input: Resources; output: Resources; income: number; expenses: number }[] = []
@@ -166,7 +173,7 @@ export function forecastTown(state: GameState) {
     if (!def || building.condition <= 0) continue
     if (managedIndustries.has(building.kind)) continue
     // The farmstead's field provisions and receipts pause together. Stored goods remain usable.
-    if (building.kind === 'farm' && !openFields(state.day)) {
+    if (isPen(building.kind) || building.kind === 'farm' && !openFields(state.day)) {
       operations.push({ staffed: true, source: building.uid, input: {}, output: {}, income: 0, expenses: def.upkeep * building.level })
       continue
     }
@@ -181,10 +188,18 @@ export function forecastTown(state: GameState) {
     if (!Object.entries(input).every(([id, count]) => stock(state, id, inventory.bag) >= count)) { idle++; continue }
     const debits = Object.fromEntries(Object.entries(input).filter(([id]) => !unlimitedItem(state, id)))
     const output = Object.fromEntries(Object.entries(def.output).map(([id, count]) => [id, Math.floor(count * building.level * building.condition / 100)]))
+    // A full granary may refill only the rations actually withdrawn.
+    let portion=1
+    if(building.kind==='farm' && output.food){
+      const harvest=Math.min(output.food,Math.max(0,capacity-collectionRoom-byCount(inventory.bag)))
+      if(!harvest)continue
+      portion=harvest/output.food
+      output.food=harvest
+    }
     if (byCount(output) && byCount(inventory.bag) + byCount(output) - byCount(debits) > capacity) continue
     removeResources(inventory, debits)
     updateBag(inventory, output)
-    const earnings = def.revenue * building.level * building.condition / 100
+    const earnings = portion * def.revenue * building.level * building.condition / 100
     sales += earnings
     operations.push({ source: building.uid, input: debits, output, income: Math.round(earnings * staffing), expenses: def.upkeep * building.level })
   }
@@ -206,22 +221,23 @@ export function forecastTown(state: GameState) {
   const roomUnderCap = Math.max(0, populationLimit(state) - state.population)
   if (!roomUnderCap) blocks.push('populationCap')
   const arrivals = blocks.length ? 0 : Math.min(housing, jobs, capacityLimits.migrationCap, capacityLimits.demand, capacityLimits.foodCapacity, slots, roomUnderCap)
-  return { stats, foodRequired, availableFood, fed, income, paid, satisfaction, housing, jobs, arrivals, prosperityScore, ...capacityLimits, blocks, idle, inventory: inventory.bag, operations, ration: unlimitedItem(state, 'food') ? 0 : Math.min(foodRequired, availableFood) }
+  return { diet, stats, foodRequired, availableFood, fed, income, paid, satisfaction, housing, jobs, arrivals, prosperityScore, ...capacityLimits, blocks, idle, inventory: inventory.bag, operations, ration: unlimitedItem(state, 'food') ? 0 : Math.min(foodRequired, availableFood) }
 }
 export function settle(state: GameState) {
   const forecast = forecastTown(state)
   const quotes = Object.fromEntries(state.content.items.map(item => [item.id, prices(state, item.id)]))
   for (const [id, value] of Object.entries(state.bag)) {
-    const lost = value - (forecast.inventory[id] ?? 0)
+    const lost = Math.max(forecast.diet.taken[id]??0,value - (forecast.inventory[id] ?? 0))
     if (lost > 0) allocateInventory(state, id, value, lost)
   }
   state.bag = forecast.inventory
-  logFlow(state, 'food', -forecast.ration, 'usage')
+  for(const [id,n] of Object.entries(forecast.diet.taken))logFlow(state,id,-n,'usage')
   for (const op of forecast.operations) {
     const record = industryDay(state, op.source)
     if(!op.staffed) { record.attempts++; record.batches++ }
     record.income = Math.min(1e9,record.income+op.income)
-    record.expenses = op.expenses
+    record.expenses = op.expenses + (state.ecology?.pens[op.source]?.spent??0)
+    if(op.output.food)tagStock(state,op.source,op.output)
     for (const [id, amount] of Object.entries(op.input)) logFlow(state, id, -amount, 'production', op.source)
     for (const [id, amount] of Object.entries(op.output)) logFlow(state, id, amount, 'production', op.source)
   }
@@ -229,7 +245,7 @@ export function settle(state: GameState) {
   money(state, -forecast.stats.upkeep)
   settleWages(state, forecast.income - forecast.stats.upkeep)
   if (!forecast.paid) for (const building of state.buildings) if (!building.construction) building.condition = Math.max(35, building.condition - 4)
-  settleConsumption(state, forecast.availableFood)
+  settleConsumption(state, forecast.availableFood,forecast.diet.meals)
   state.satisfaction = forecast.satisfaction
   if (forecast.arrivals) forecast.arrivals = addResidents(state, forecast.arrivals)
   else if (state.satisfaction < 35 && state.population > 2) removeResidents(state, 1)

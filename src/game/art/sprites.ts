@@ -1,3 +1,5 @@
+import { isPen,ranches } from '../../data/husbandry'
+import { faunaSprite } from './fauna'
 import { mineralColors, type Mineral } from '../../data/minerals'
 import type { BuildingArt } from '../../types/game'
 import type { PropKind } from '../world'
@@ -212,6 +214,14 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
       if (level === 3) { rect(g, '#59584a', center - 8, 10, 16, 9); rect(g, '#a59b76', center - 7, 10, 14, 2); rect(g, '#75968a', center - 6, 12, 12, 5) }
     }
     buildingDetails(g, art, left, right, center, ground, 11, level)
+    if(isPen(kind)){
+      const color={coop:'#b45036',fold:'#699280',cowshed:'#627291',pigsty:'#be7865'}[kind]
+      rect(g,'#553f34',center-13,11,26,21)
+      rect(g,'#ffe0a4',center-12,12,24,19)
+      for(let y=5;y<12;y++)rect(g,color,center-6-y,y,12+y*2,1)
+      rect(g,'#edb96e',center-10,5,20,1)
+      g.drawImage(faunaSprite(ranches[kind].species,0),center-10,11)
+    }
     gate(g, left, right, 13, ground, orientation)
     return node
   }

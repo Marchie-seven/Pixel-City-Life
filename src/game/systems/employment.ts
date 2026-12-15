@@ -1,3 +1,4 @@
+import {seasonOf,dayOfSeason,yearOf} from './calendar'
 import { openFields } from './fieldClimate'
 import { hiringPlan,rate,payer } from './payroll'
 import type { Building, GameState, Point } from '../../types/game'
@@ -30,14 +31,18 @@ function model(valley: Valley) {
   }
   const needs = (item: string, amount: number) => (state.bag[item] ?? 0) < amount
   const orders=state.buildings.filter(b=>b.construction)
+  const restart=yearOf(state.day)>1&&seasonOf(state.day)==='Spring'&&dayOfSeason(state.day)<=7
+    &&!employed.get('farmer')&&state.content.crops.some(c=>c.seasons.includes('Spring')&&(state.bag[c.seed]??0)>0)
   const urgency: Record<Profession, number> = {
-    farmer: !openFields(state.day) ? 0 : needs('food', state.population) ? 15 : 6,
+    herder: 12,
+    farmer: !openFields(state.day) ? 0 : restart ? 29 : needs('food', state.population) ? 15 : 6,
     logger: needs('wood', 32) ? 21 : 10,
     miner: needs('stone', 28) || needs('ore', 8) ? 23 : 12,
     builder: 8 + Math.min(22,orders.filter(b=>b.kind!=='road').length*6), 'road-worker': 7 + Math.min(22,orders.filter(b=>b.kind==='road').length*3),
     hauler: Math.min(15, 6 + state.logistics.shipments.length * 2), merchant: 11,
     artisan: 14, teacher: 8, researcher: state.research.queue.length ? 15 : 9,
   }
+  const herds=new Set(state.ecology?.animals.map(a=>a.pen))
   const jobs: Job[] = []
   const visited = new Map<string, Job>()
   for (const role of professions) for (const site of jobSites(state, role)) {
@@ -53,10 +58,12 @@ function model(valley: Valley) {
       if (gathering !== 'open') blocker = gathering
     }
     if (!blocker && role === 'farmer' && !valley.residents.farms.hasFields()) blocker = 'district'
+    if(role==='herder'&&!herds.has(site.uid))blocker='district'
     const materials = Object.entries(def.input)
     const supply = materials.every(([item, amount]) => !needs(item, amount))
     const demand = site.construction ? 31 : urgency[role] + (role === 'artisan' && !supply ? -6 : 0)
-    const job = { site, role, group: group(site.uid, role), point: entrance(site, def), slots: workSlots(state, site, role), demand, blocker }
+    const dormant = role==='farmer'&&!openFields(state.day)
+    const job = { site, role, group: group(site.uid, role), point: entrance(site, def), slots: dormant?0:workSlots(state, site, role), demand, blocker }
     jobs.push(job)
     visited.set(position(site.uid, role), job)
   }
@@ -167,7 +174,7 @@ export function assignCareers(valley: Valley) {
         - Math.min(24, distance(origin, job.point) * .5)
     }
     let best: Job | undefined
-    let bestScore = old && !old.blocker ? score(old) + 5 : -Infinity
+    let bestScore = old && !old.blocker && (fieldSeason||old.role!=='farmer') ? score(old) + 5 : -Infinity
     for (const job of jobs) {
       if (!fieldSeason && job.role === 'farmer') continue
       if (job === old || job.blocker || !available(job, occupied)) continue

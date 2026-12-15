@@ -3,6 +3,7 @@ import { hash } from '../world'
 
 export const WAGE_MINUTES = 360
 export const professionTerms = {
+  herder: { wage: 21, strain: 3, skill: 1 },
   farmer: { wage: 20, strain: 3, skill: 1 },
   logger: { wage: 30, strain: 6, skill: 2 },
   'road-worker': { wage: 35, strain: 7, skill: 3 },

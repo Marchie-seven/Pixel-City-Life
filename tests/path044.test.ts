@@ -107,7 +107,9 @@ describe('development path', () => {
       const def = findBuilding(s,kind)!
       const cost = prior ? upgradeQuote(def,prior.level) : def
       while(s.gold < cost.price+1100) day()
-      for(const [id,qty] of Object.entries(cost.materials)) {
+      // Fuel can be consumed while waiting for stone deliveries. Buy it last,
+      // immediately before commissioning, so construction can reserve it.
+      for(const [id,qty] of Object.entries(cost.materials).sort(([a],[b])=>Number(a==='wood')-Number(b==='wood'))) {
         while((s.bag[id]??0)<qty && !trade(s,id,qty-(s.bag[id]??0),'buy').ok) day()
       }
       if (prior) expect(v.manage(prior.uid,'upgrade').ok).toBe(true)

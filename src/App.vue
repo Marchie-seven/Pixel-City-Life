@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { MINUTE_MS as animalMinute } from './game/systems/clock'
+import {animalAt,phase as animalPhase} from './game/systems/animals'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
@@ -61,7 +63,7 @@ import type { SceneHooks } from './game/scenes/ValleyScene'
 import { buildingAt, propAt } from './game/world'
 import type { BuildingDef, Content, Interaction, Outcome, Point, Speed, Tool } from './types/game'
 
-type Panel = '' | 'menu' | 'bag' | 'build' | 'shop' | 'journal' | 'events' | 'city' | 'ledger' | 'saves' | 'settings' | 'map' | 'editor' | 'help' | 'dialogue' | 'manage' | 'rest' | 'inbox' | 'residents' | 'employment' | 'research' | 'region' | 'leadership' | 'pause' | 'developer' | 'industry' | 'policies' | 'bulk' | 'zones'
+type Panel = 'animal' | '' | 'menu' | 'bag' | 'build' | 'shop' | 'journal' | 'events' | 'city' | 'ledger' | 'saves' | 'settings' | 'map' | 'editor' | 'help' | 'dialogue' | 'manage' | 'rest' | 'inbox' | 'residents' | 'employment' | 'research' | 'region' | 'leadership' | 'pause' | 'developer' | 'industry' | 'policies' | 'bulk' | 'zones'
 import { version } from '../package.json'
 const game = useSession()
 const { state, valley, epoch, ready, intro, status, settings } = storeToRefs(game)
@@ -109,6 +111,9 @@ const reply = ref<DisplayText>()
 const detail = ref('')
 const buildingAction = ref<'upgrade' | 'remove' | ''>('')
 const miniTick = ref(0)
+const animalId=ref(0)
+const animal=computed(()=>{void miniTick.value;return state.value.ecology?.animals.find(a=>a.id===animalId.value)})
+const animalHome=computed(()=>state.value.buildings.find(b=>b.uid===animal.value?.pen))
 const questMarkers = ref<QuestMarker[]>([])
 const directionHint = ref<EdgeMarker>()
 const unreadNotices = ref(0)
@@ -376,6 +381,11 @@ function useTile(point: Point) {
   const nearby = Math.hypot(point.x + .5 - player.x, point.y + .5 - player.y) < 3
   const actor = Object.entries(valley.value.actors).filter(([, value]) => Math.hypot(value.x - point.x - .5, value.y - point.y - .5) < .88)
     .sort(([, a], [, b]) => Math.hypot(a.x - point.x - .5, a.y - point.y - .5) - Math.hypot(b.x - point.x - .5, b.y - point.y - .5))[0]
+  if(!found&&!actor){
+    const s=state.value
+    const a=animalAt(s,point,s.day*1440+s.minute+s.clockCarry/animalMinute)
+    if(a){animalId.value=a.id;show('animal');return}
+  }
   if (nearby && actor) { talk(actor[0]); return }
   if (nearby && found) { interact({ type: 'building', id: found.uid, name: '', ...point }); return }
   if (propAt(valley.value.world, state.value, point.x, point.y)?.kind === 'berry') report(valley.value.useTool('hand', point), true)
@@ -685,6 +695,14 @@ onUnmounted(() => {
       <component :is="DeveloperPanel" v-else-if="page.name === 'developer' && DeveloperPanel" :tick="miniTick" :fps="frameRate" :frame-ms="frameMs" :errors="developerErrors" @action="report" @map="show('map', false, true)" @residents="show('residents')" @region="show('region')" @journal="openJournal()" @events="show('events')" @reset-error="developerErrors = []" @intro="close(); intro = true" @industry="show('industry')" @policies="show('policies')" @bulk="show('bulk')" @zones="show('zones')" />
       <SavePanel v-else-if="page.name === 'saves'" @result="report" @close="close" />
       <ContentEditor v-else-if="page.name === 'editor'" :content="state.content" @apply="(content: Content) => report(game.applyContent(content))" @result="report" />
+      <template v-else-if="page.name === 'animal'">
+        <article v-if="animal" class="worksite-card">
+          <h3>{{t('life.'+animal.species)}} · {{t('life.'+animalPhase(animal))}} · {{animal.age}} {{t('life.days')}}</h3>
+          <p>{{t('life.health')}} {{animal.health}} · {{t('life.hunger')}} {{animal.hunger}} · {{t('life.'+animal.activity)}}</p>
+          <p>{{t('life.breed')}} · {{animalPhase(animal)!=='adult'||animal.hunger>=45||animal.health<70?t('life.unfit'):animal.cooldown?animal.cooldown+' '+t('life.days'):t('life.ready')}}</p>
+          <p v-if="animalHome">{{animalHome.name||ct('buildings',animalHome.kind,'name')}} ({{animalHome.x}}, {{animalHome.y}})</p>
+        </article>
+      </template>
       <template v-else-if="page.name === 'city' || page.name === 'ledger'">
         <div v-if="page.name === 'city'" class="button-row"><button class="button" @click="show('residents')"><Users :size="16" /> {{ t('living.residents') }}</button>
           <button class="button" @click="show('ledger')"><ChartNoAxesCombined :size="16" /> {{ t('finance.entry') }}</button>

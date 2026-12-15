@@ -8,7 +8,7 @@ export interface Unit {
   balance:number; income:number; wages:number; startup:number; history:number; days:number
   average:number; debt:number; transfer:number
 }
-const empty=():Unit=>({balance:0,income:0,wages:0,startup:0,history:0,days:0,average:0,debt:0,transfer:0})
+export const empty=():Unit=>({balance:0,income:0,wages:0,startup:0,history:0,days:0,average:0,debt:0,transfer:0})
 export const payer=(role:Profession,uid:string)=>['builder','road-worker','teacher','researcher'].includes(role)?'public':'site:'+uid
 export const rate=(p:Resident,role:Profession)=>Math.round(professionTerms[role].wage*(1+.1*(p.training??0)))
 export const total=(row?:Resources)=>Object.values(row??{}).reduce((a,b)=>a+b,0)
@@ -32,6 +32,10 @@ export function hiringPlan(s:GameState,except=new Set<string>()){
     if(k==='public') return Math.max(0,Math.floor(s.gold/3)-committed)
     const def=defs.get(b.kind)
     const forecast=Math.floor((def?.revenue??0)*b.level*b.condition*.0085)
+    if(role==='herder'&&u){
+      // One daily care round, budgeted with a safety margin for illness and feed.
+      return Math.max(0,(u.balance-4)*3-committed)
+    }
     const initial=!u?.days && s.gold>=500 ? (manual?startupLimit(def?.price??0):!committed && !forecast?Math.min(50,startupLimit(def?.price??0)):0) : 0
     const income=u?.days?Math.floor(u.average*.85):forecast
     return Math.max(0,income+Math.floor((u?.balance??0)/2)+initial-committed)
@@ -114,8 +118,11 @@ export function distribute(s:GameState,people:Resident[],net:number){
     const prior=claims.old.reduce((n,x)=>n+x.amount,0)
     if(!u.days) u.history=prior
     const revenue=site?s.production.industries[uid]?.income??0:0
-    u.average=u.days?Math.round((u.average*2+revenue)/3):revenue
-    u.income=revenue
+    // Feed invoices were paid directly between units, not through treasury.
+    const direct=site?s.production.industries[uid]?.direct??0:0
+    u.income=revenue+direct
+    u.average=u.days?Math.round((u.average*2+u.income)/3):u.income
+    if(direct)s.production.industries[uid].income+=direct
     u.startup=u.transfer=u.wages=u.debt=0
     if(site){
       const current=claims.today.reduce((n,x)=>n+x.amount,0)
