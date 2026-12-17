@@ -4,7 +4,7 @@ import {GENERATOR_VERSION} from '../src/game/generation'
 import {MINUTE_MS} from '../src/game/systems/clock'
 import {editZone,removeZone,updateZone,zoned} from '../src/game/systems/zones'
 import {decodeSave,encodeSave} from '../src/services/saves'
-import {animalDay,fodder,moveAnimals,phase,tend} from '../src/game/systems/animals'
+import {orderFeed,animalDay,fodder,moveAnimals,phase,tend} from '../src/game/systems/animals'
 import {isBlocked} from '../src/game/world'
 import {settle,updateBag} from '../src/game/systems/economy'
 import {tagStock} from '../src/game/systems/supply'
@@ -31,6 +31,24 @@ function barn(kind='coop'){
   }
   throw Error('no plot')
 }
+it('orders winter reserves directly once even before a shift starts',()=>{
+  const {s,b}=barn()
+  s.day=84
+  s.bag={wheat:65}
+  s.logistics.provenance={}
+  tagStock(s,'cooperative',{wheat:20})
+  const buyer=s.units!['site:'+b.uid],seller=s.units!['site:cooperative'],pen=s.ecology!.pens[b.uid]
+  const cash=buyer.balance,sales=seller.balance,before=pen.feed
+  orderFeed(s)
+  const amount=pen.feed-before
+  expect(amount).toBeGreaterThanOrEqual(20)
+  expect(seller.balance-sales).toBe(20)
+  expect(buyer.balance).toBe(cash-amount)
+  expect(s.bag.wheat).toBe(65-amount)
+  orderFeed(s)
+  expect(pen.feed).toBe(before+amount)
+  expect(buyer.balance).toBe(cash-amount)
+})
 it('sells real food and winter fuel once, protects savings and recovers after shortage',()=>{
   const s=fresh().state
   s.day=85

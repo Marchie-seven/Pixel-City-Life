@@ -4,6 +4,7 @@ export const WORK_SHIFT = { start: 480, end: 1050, mealStart: 720, mealEnd: 750,
 export const WORK_REST = { fatigue: 80, recoverTo: 45, minutes: 45 } as const
 // Task duration, work stretch, and cargo limits are independent of game speed.
 export const WORK_RULES = {
+  fisher: { minutes: 84, stretch: 240, cargo: 1 },
   herder: { minutes: 75, stretch: 250, cargo: 1 },
   farmer: { minutes: 23, stretch: 270, cargo: 24 },
   logger: { minutes: 45, stretch: 270, cargo: 24 },

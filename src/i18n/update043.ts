@@ -1,7 +1,7 @@
 export const update043 = `
 alpha.edition|{version} · 安居与营建|{version} · Homes & Construction
 v042.wageSource|按实际工作计薪，360 游戏分钟为完整日薪。正营业结余前 20 金币的 35% 和超出部分的 70% 用于工资预算，按应得工资分配，不超出国库余额。|A full day pays for 360 minutes of work. Up to 35% of the first 20 gold of operating surplus and 70% of the rest funds proportional wages, limited by available cash.
-projects.banks|木桥须直线跨水，两端都要拖到可修路的陆地。|Drag straight across the water and include buildable land on both banks.
+projects.banks|木桥须直跨河流，最多 16 格，两端都要拖到可修路的陆地。|Drag straight across a river (up to 16 tiles) and include buildable land on both banks.
 projects.bridge|木桥 · {length} 格|Timber bridge · {length} tiles
 projects.public|政府出资|Public funds
 projects.owner|私人住宅 · {name}|Private home · {name}

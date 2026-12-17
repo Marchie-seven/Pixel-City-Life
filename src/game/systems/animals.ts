@@ -5,7 +5,7 @@ import { footprint } from '../footprint'
 import { seasonOf } from './calendar'
 import { zoned } from './zones'
 import { storageSpace, updateBag, money } from './economy'
-import { suppliers, tagStock } from './supply'
+import { tagStock } from './supply'
 import { industryDay } from './production'
 import { empty } from './payroll'
 
@@ -15,7 +15,7 @@ export interface Animal extends Point {
   id:number; species:Species; age:number; hunger:number; health:number; cooldown:number
   pen?:string; activity:'roam'|'rest'|'graze'; from?:Point; moved?:number
 }
-interface Pen {kind:PenKind; feed:number; cared:number; spent:number; consumed:number; short:boolean; lastCost:number; lastUsed:number}
+interface Pen {ordered?:number;kind:PenKind; feed:number; cared:number; spent:number; consumed:number; short:boolean; lastCost:number; lastUsed:number}
 export interface Ecology {animals:Animal[]; pens:Record<string,Pen>; serial:number; lastDay:number}
 export const phase=(a:Animal)=>a.age<ages[a.species]?'young':a.age>=ages[a.species]*9?'old':'adult'
 const wild=['deer','rabbit','boar'] as const
@@ -126,7 +126,7 @@ export function animalDay(s:GameState,w:World){
   for(const [uid,herd] of unattended)feedHerd(e.pens[uid],herd,winter)
   for(const a of e.animals){
     const k=a.pen??a.species
-    a.age++;a.cooldown=Math.max(0,a.cooldown-1)
+    if(!a.pen||a.hunger<55)a.age++;a.cooldown=Math.max(0,a.cooldown-1)
     a.hunger=Math.min(100,a.hunger+(a.pen?(winter?34:24):winter?2:0))
     if(!a.pen&&!winter)a.hunger=Math.max(0,a.hunger-(season==='Autumn'?14:8))
     a.health=Math.max(0,Math.min(100,a.health+(a.hunger>75?-10:3)))
@@ -163,38 +163,58 @@ function feedHerd(p:Pen,herd:Animal[],winter:boolean){
   p.feed-=eaten;p.consumed+=eaten
   for(const a of herd)a.hunger=Math.max(0,a.hunger-Math.floor(40*eaten/need))
 }
+// Orders are independent of the worker's arrival. Debit tagged farm lots
+// before public stores and settle the matching invoice without the treasury.
+export function procure(s:GameState,uid:string,count:number){
+  const p=s.ecology?.pens[uid],buyer=s.units?.['site:'+uid]
+  if(!p||!buyer||!count||p.ordered===s.day)return
+  p.ordered=s.day
+  const season=seasonOf(s.day)
+  const target=season==='Autumn'?dailyFeed(count,true)*28+dailyFeed(count,false):dailyFeed(count,season==='Winter')*3
+  const grain=fodder.reduce((n,id)=>n+(s.bag[id]??0),0)
+  let left=Math.min(target-p.feed,buyer.balance-buyer.debt-6,grain-Math.ceil(s.population/3))
+  if(left<=0)return
+  const purchase=(item:string,n:number)=>{
+    updateBag(s,{[item]:-n},'usage',uid,0,true)
+    buyer.balance-=n;p.spent+=n;p.feed+=n;left-=n
+  }
+  for(const item of fodder){
+    const lots=s.logistics.provenance[item]
+    if(!lots)continue
+    for(const [seller,amount] of Object.entries(lots)){
+      const account=s.units?.['site:'+seller]
+      if(!account||seller===uid)continue
+      const n=Math.min(amount,left,s.bag[item]??0,1e9-account.balance)
+      if(n<=0)continue
+      lots[seller]-=n
+      if(!lots[seller])delete lots[seller]
+      purchase(item,n)
+      account.balance+=n
+      const row=industryDay(s,seller)
+      row.direct=(row.direct??0)+n
+      if(!left)return
+    }
+  }
+  for(const item of fodder){
+    const n=Math.min(left,s.bag[item]??0,1e9-s.gold)
+    if(n>0){purchase(item,n);money(s,n,true)}
+    if(!left)return
+  }
+}
+export function orderFeed(s:GameState){
+  if(!s.ecology)return
+  const counts=new Map<string,number>()
+  for(const a of s.ecology.animals)if(a.pen)counts.set(a.pen,(counts.get(a.pen)??0)+1)
+  for(const [id,n] of counts)procure(s,id,n)
+}
+
 export function tend(s:GameState,b:Building){
   const e=s.ecology!,p=e.pens[b.uid],unit=s.units?.['site:'+b.uid]
   if(!p||!unit||p.cared===s.day)return
   const herd=e.animals.filter(a=>a.pen===b.uid)
   if(!herd.length)return
   const r=ranches[p.kind],season=seasonOf(s.day)
-  const need=dailyFeed(herd.length,season==='Winter')
-  const order=Math.max(0,need*(season==='Autumn'?12:3)-p.feed)
-  // One common store. Reserve today's household rations before ordering feed.
-  const grain=fodder.reduce((n,id)=>n+(s.bag[id]??0),0)
-  const qty=Math.min(order,Math.max(0,unit.balance-5),Math.max(0,grain-Math.ceil(s.population/3)))
-  if(qty){
-    let left=qty
-    for(const item of fodder){
-      if(!left)break
-      const count=Math.min(left,s.bag[item]??0)
-      left-=count
-      if(!count)continue
-      const sellers=suppliers(s,item,count)
-      updateBag(s,{[item]:-count},'usage',b.uid,0,true)
-      for(const seller of sellers){
-        unit.balance--
-        const supplier=seller&&s.units?.['site:'+seller]
-        if(supplier&&seller){
-          supplier.balance++
-          const record=industryDay(s,seller)
-          record.direct=(record.direct??0)+1
-        }else money(s,1,true)
-      }
-    }
-    p.spent+=qty;p.feed+=qty
-  }
+  procure(s,b.uid,herd.length)
   p.cared=s.day
   feedHerd(p,herd,season==='Winter')
   if(p.short)return

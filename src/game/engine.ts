@@ -1,4 +1,8 @@
-import { animalDay,moveAnimals,pasture,syncAnimals } from './systems/animals'
+import {registerZoneWorld} from './systems/zones'
+import {landing,openFisheries} from './systems/fishing'
+import {fishery,marine} from '../data/fishing'
+import {openFields} from './systems/fieldClimate'
+import { orderFeed,animalDay,moveAnimals,pasture,syncAnimals } from './systems/animals'
 import { isPen } from '../data/husbandry'
 import { zoned as pastureZone } from './systems/zones'
 import { scheduleShifts } from './systems/payroll'
@@ -96,7 +100,9 @@ export class Valley {
   constructor(state: GameState) {
     this.state = state
     this.world = worldFor(state.seed, state.worldVersion, state.worldType)
+    registerZoneWorld(state,this.world)
     syncAnimals(state,this.world)
+    openFisheries(state)
     this.navigation = new Navigation(this.world, state)
     this.transport = new Transport(state, this.world)
     state.population = state.content.npcs.length
@@ -112,6 +118,7 @@ export class Valley {
       rehouse(this.state)
       this.state.governance.roadLinks = this.transport.connections().filter(entry => entry.route).length
       syncAnimals(this.state,this.world)
+      openFisheries(this.state)
       this.navigationKey = topology
       this.navigation.invalidate()
       const roads = this.state.buildings.filter(b => findBuilding(this.state, b.kind)?.art === 'road')
@@ -193,9 +200,11 @@ export class Valley {
     for (const building of state.buildings) {
       if (state.production.industries[building.uid]) industryDay(state, building.uid).expenses = (findBuilding(state, building.kind)?.upkeep ?? 0) * building.level
     }
+    orderFeed(state)
     const finance = settle(state)
     animalDay(state,this.world)
     state.day++
+    if(openFields(state.day)&&!openFields(state.day-1))this.residents.farms.thaw()
     state.marketStock = {}
     state.minute = rest ? DAY_START : 0
     if (rest) this.transport.step()
@@ -233,6 +242,10 @@ export class Valley {
     const staged = !debugEnabled(state, 'instantBuild')
     const blocksTravel = !def.walkable
     const { width, height } = footprint(def, orientation)
+    if(fishery(kind)){
+      const bank=landing(state,this.world,{x,y,kind})
+      if(!bank||!this.navigation.canReach(state.player,bank.point))return result(false,msg('fish.bank'))
+    }
     if(isPen(kind)){
       const area=pasture(state,this.world,x,y,width,height)
       if(!area.road||area.grass.length<4)return result(false,msg('life.site'))
@@ -247,7 +260,7 @@ export class Valley {
       const occupied = buildingAt(state, px, py)
       const pave = kind === 'stone-road' && tile !== 'bridge' && (occupied?.kind === 'road' && !occupied.construction || tile === 'road' && !occupied)
       if (!pave && (tile === 'road' || tile === 'bridge')) return result(false, msg('district.existingRoad', where))
-      if (!pave && !['grass', 'forest', 'soil'].includes(tile) && !(def.art === 'road' && tile === 'sand')) return result(false, msg('district.ground', where))
+      if (!pave && !['grass', 'forest', 'soil'].includes(tile) && !((def.art === 'road'||marine(kind)) && tile === 'sand')) return result(false, msg('district.ground', where))
       if (occupied && !pave) return result(false, msg('district.building', where))
       if (state.plots[key(px, py)]) return result(false, msg('district.field', where))
       const prop = propAt(this.world, state, px, py)

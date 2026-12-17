@@ -1,3 +1,4 @@
+import {landing} from './fishing'
 import {seasonOf,dayOfSeason,yearOf} from './calendar'
 import { openFields } from './fieldClimate'
 import { hiringPlan,rate,payer } from './payroll'
@@ -32,10 +33,11 @@ function model(valley: Valley) {
   const needs = (item: string, amount: number) => (state.bag[item] ?? 0) < amount
   const orders=state.buildings.filter(b=>b.construction)
   const restart=yearOf(state.day)>1&&seasonOf(state.day)==='Spring'&&dayOfSeason(state.day)<=7
-    &&!employed.get('farmer')&&state.content.crops.some(c=>c.seasons.includes('Spring')&&(state.bag[c.seed]??0)>0)
+    &&state.content.crops.some(c=>c.seasons.includes('Spring')&&(state.bag[c.seed]??0)>0)
   const urgency: Record<Profession, number> = {
+    fisher: needs('food',state.population)?24:15,
     herder: 12,
-    farmer: !openFields(state.day) ? 0 : restart ? 29 : needs('food', state.population) ? 15 : 6,
+    farmer: !openFields(state.day) ? 0 : needs('food', state.population) ? 15 : 6,
     logger: needs('wood', 32) ? 21 : 10,
     miner: needs('stone', 28) || needs('ore', 8) ? 23 : 12,
     builder: 8 + Math.min(22,orders.filter(b=>b.kind!=='road').length*6), 'road-worker': 7 + Math.min(22,orders.filter(b=>b.kind==='road').length*3),
@@ -59,11 +61,13 @@ function model(valley: Valley) {
     }
     if (!blocker && role === 'farmer' && !valley.residents.farms.hasFields()) blocker = 'district'
     if(role==='herder'&&!herds.has(site.uid))blocker='district'
+    const shore=role==='fisher'?landing(state,valley.world,site):undefined
+    if(role==='fisher'&&!shore?.stock)blocker='district'
     const materials = Object.entries(def.input)
     const supply = materials.every(([item, amount]) => !needs(item, amount))
-    const demand = site.construction ? 31 : urgency[role] + (role === 'artisan' && !supply ? -6 : 0)
+    const demand = site.construction ? 31 : role==='farmer'&&restart&&!occupied.get(group(site.uid,role))?40:urgency[role] + (role === 'artisan' && !supply ? -6 : 0)
     const dormant = role==='farmer'&&!openFields(state.day)
-    const job = { site, role, group: group(site.uid, role), point: entrance(site, def), slots: dormant?0:workSlots(state, site, role), demand, blocker }
+    const job = { site, role, group: group(site.uid, role), point: shore?.point??entrance(site, def), slots: dormant?0:role==='fisher'?Math.min(workSlots(state,site,role),Math.ceil((shore?.stock??0)/16)):workSlots(state, site, role), demand, blocker }
     jobs.push(job)
     visited.set(position(site.uid, role), job)
   }
@@ -178,7 +182,7 @@ export function assignCareers(valley: Valley) {
     for (const job of jobs) {
       if (!fieldSeason && job.role === 'farmer') continue
       if (job === old || job.blocker || !available(job, occupied)) continue
-      if (old && !old.blocker && old.role !== job.role && (employed.get(old.role) ?? 0) <= 1 && old.demand >= 12) continue
+      if (job.demand<40 && old && !old.blocker && old.role !== job.role && (employed.get(old.role) ?? 0) <= 1 && old.demand >= 12) continue
       if(budget.available(job.site,job.role)<rate(person,job.role)) continue
       const value = score(job)
       if (value <= bestScore || !valley.navigation.canReach(person, job.point, 3)) continue

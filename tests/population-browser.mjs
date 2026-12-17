@@ -54,7 +54,7 @@ async function inspect(point, player) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.4.5-alpha.3')
+  await expect(page.locator('.version')).toHaveText('v0.4.5-alpha.4')
   await btn('Skip prologue').click()
   await btn('Pause time').click()
   await expect.poll(async () => (await saved()).state.speed).toBe(0)
@@ -161,7 +161,7 @@ try {
   await expect(dialog).toContainText('moved into town')
   await close()
   await page.reload()
-  await expect(page.locator('.version')).toHaveText('v0.4.5-alpha.3')
+  await expect(page.locator('.version')).toHaveText('v0.4.5-alpha.4')
   await btn('Town Hall').click()
   await btn('Residents & jobs', dialog).click()
   await dialog.locator('.resident-choice button').filter({ hasText: newcomer.name }).click()

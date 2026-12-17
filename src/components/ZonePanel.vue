@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {fishZone} from '../game/systems/fishing'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Expand, Hand, MousePointer2, Minus, Pencil, Plus, RotateCcw, Shrink } from 'lucide-vue-next'
 import { initialViewport, mapCell, panMap, zoomMap, type MapViewport } from '../game/mapViewport'
@@ -214,7 +215,9 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
           <option value="">—</option><option v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zoneName(zone) }}</option>
         </select>
       </label>
+      <p v-if="kind==='fishing'">{{t('fish.zoneHint')}}</p>
       <template v-if="selected">
+        <p v-if="selected.kind==='fishing'">{{t('fish.zone',fishZone(valley.state,valley.world,selected))}}</p>
         <label class="district-field">{{ t('v041.zoneUse') }}<select v-model="editKind"><option v-for="entry in zoneKinds" :key="entry" :value="entry">{{ t('district.kind.' + entry) }}</option></select></label>
         <label class="district-field">{{ t('district.name') }}<input v-model="name" maxlength="42" :placeholder="zoneName(selected)" @keydown.enter.prevent="rename" /></label>
         <div class="button-row">

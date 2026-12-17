@@ -1,3 +1,4 @@
+import {withFishing} from '../data/fishing'
 import { ages } from '../game/systems/animals'
 import { isPen, ranches } from '../data/husbandry'
 import { withHusbandry } from '../data/husbandry'
@@ -58,6 +59,8 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(state.units===undefined || object(state.units) && Object.entries(state.units).every(([k,u])=>
     /^(public|legacy|escrow|site:.+)$/.test(k) && object(u) && ['balance','income','wages','startup','history','days','average','debt','transfer'].every(f=>whole(u[f],0,Number.MAX_SAFE_INTEGER))), 'unit accounts')
   invariant(whole(state.day, 1, 1000000) && whole(state.minute, 0, 1439) && [0, 1, 2, 4].includes(Number(state.speed)) && typeof state.speed === 'number' && ['Clear', 'Cloudy', 'Rain', 'Snow'].includes(String(state.weather)), 'calendar')
+  invariant(state.fisheries===undefined||object(state.fisheries)&&Object.entries(state.fisheries).every(([id,v])=>
+    /^(sea|lake|river)-(?:[0-9]|1[0-5])-(?:[0-9]|1[0-5])$/.test(id)&&object(v)&&whole(v.day,1)&&whole(v.remaining,0,80)),'state')
   const ecology=state.ecology
   if(ecology!==undefined){
     invariant(object(ecology)&&Array.isArray(ecology.animals)&&object(ecology.pens)
@@ -86,7 +89,7 @@ export function decodeSave(input: unknown): SavedGame {
   const previousContent = state.research === undefined ? withLivingContent(validated.data) : validated.data
   const legacyContent = version < 4 ? withRegionalContent(previousContent) : version < 5 ? withMinerals(previousContent) : previousContent
   const phaseTwo = version < 9 ? withPhaseTwo(legacyContent) : legacyContent
-  const content = withHusbandry(version < 10 ? withRoadworks(phaseTwo) : phaseTwo)
+  const content = withFishing(withHusbandry(version < 10 ? withRoadworks(phaseTwo) : phaseTwo))
   const npcIds = new Set(content.npcs.map(npc => npc.id))
   const itemIds = new Set(content.items.map(item => item.id))
   const cropIds = new Set(content.crops.map(crop => crop.id))

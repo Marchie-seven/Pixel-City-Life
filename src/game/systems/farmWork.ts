@@ -88,6 +88,12 @@ export class FarmWork {
   issue(id: string) { return this.issues.get(id) }
   operation(id: string) { return this.targets.get(id)?.task }
   setIssue(id: string, issue: FarmIssue) { this.issues.set(id, issue) }
+  thaw(){
+    this.winterRetry.clear()
+    this.issues.clear()
+    this.targets.clear()
+    this.reservations.clear()
+  }
   release(id: string) {
     this.winterRetry.delete(id)
     this.issues.delete(id)

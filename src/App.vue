@@ -795,7 +795,7 @@ onUnmounted(() => {
 
       <div v-else-if="page.name === 'build'">
         <div class="build-toolbar"><span><Grid2X2 :size="16" /> {{ t('build.select') }}</span><button class="button" @click="managing = true; blueprint = ''; close()"><Hammer :size="16" /> {{ t('build.manage') }}</button></div>
-        <div class="button-row plan-entry"><button class="button" @click="planMode('till')">{{ t('alpha.mode.till') }}</button><button class="button" @click="planMode('plant')">{{ t('alpha.mode.plant') }}</button><button class="button" @click="show('bulk')">{{ t('alpha.bulk') }}</button><button class="button" @click="show('zones')">{{ t('panel.zones') }}</button></div>
+        <div class="button-row plan-entry"><button class="button" @click="planMode('road','timber-deck')">{{t('fish.bridge')}}</button><button class="button" @click="planMode('till')">{{ t('alpha.mode.till') }}</button><button class="button" @click="planMode('plant')">{{ t('alpha.mode.plant') }}</button><button class="button" @click="show('bulk')">{{ t('alpha.bulk') }}</button><button class="button" @click="show('zones')">{{ t('panel.zones') }}</button></div>
         <p v-if="commissioned">{{ t('worksite.help') }}</p>
         <details v-if="orders.length" class="worksite-card">
           <summary>{{ t('projects.queue', { count: orders.length }) }}</summary>

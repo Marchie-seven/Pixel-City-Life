@@ -1,3 +1,5 @@
+import {fishery} from '../../data/fishing'
+import {fishCatch,landing} from './fishing'
 import { tagStock, hasRations } from './supply'
 import { livingRate, type Living } from './consumption'
 import { tend } from './animals'
@@ -26,16 +28,17 @@ import { addResearch } from './research'
 import { debugEnabled, stock } from './debugRules'
 import { buildCostCheck, byCount, findBuilding, money, removeResources, storage, updateBag } from './economy'
 
-export const professions = ['farmer', 'logger', 'miner', 'builder', 'road-worker', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher', 'herder'] as const
+export const professions = ['farmer', 'logger', 'miner', 'builder', 'road-worker', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher', 'herder', 'fisher'] as const
 export type Profession = typeof professions[number]
 export const activities = ['sleep', 'wake', 'commute', 'work', 'meal', 'rest', 'shop', 'social', 'free', 'return', 'deliver', 'waiting', 'waiting-zone', 'waiting-input'] as const
 type Activity = typeof activities[number]
 const workplaces: Record<Profession, string[]> = {
-  herder: ['farm'], farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'], 'road-worker': [],
+  fisher: ['farm'], herder: ['farm'], farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'], 'road-worker': [],
   hauler: ['warehouse', 'market'], merchant: ['market'], artisan: ['workshop'], teacher: ['school'], researcher: ['school'],
 }
 export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
 export interface Resident extends Point {
+  cast?:Point
   life?: Living; shopping?:number
   paidShift?:number
   account?: PersonalAccount
@@ -78,6 +81,7 @@ export function jobSites(state: GameState, profession: Profession) {
     const def = findBuilding(state, building.kind)
     const exclusive: Partial<Record<string, Profession>> = { 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger', roadworks: 'road-worker' }
     if (profession === 'builder' && building.construction && def && def.art !== 'road') return true
+    if(fishery(building.kind)||profession==='fisher')return fishery(building.kind)&&profession==='fisher'&&!building.construction
     if(isPen(building.kind)||profession==='herder')return isPen(building.kind)&&profession==='herder'&&!building.construction
     if (!def || exclusive[building.kind] && exclusive[building.kind] !== profession) return false
     if (profession === 'road-worker') return building.kind === 'roadworks' && !building.construction || def.art === 'road' && !!building.construction
@@ -86,7 +90,7 @@ export function jobSites(state: GameState, profession: Profession) {
 }
 export function workSlots(state: GameState, building: Building, role?: Profession) {
   const def = findBuilding(state, building.kind)
-  if(isPen(building.kind)&&!constructionRole(role))return def?.jobs??0
+  if((isPen(building.kind)||fishery(building.kind))&&!constructionRole(role))return def?.jobs??0
   return def ? constructionRole(role) && !['builders-guild', 'roadworks'].includes(building.kind) ? scaffoldSlots(def) : def.jobs * building.level : 0
 }
 export function vacancies(state: GameState, building: Building, except?: string, role?: Profession) {
@@ -433,16 +437,17 @@ export class ResidentLife {
       }
       return
     }
-    const eligible = (b: Building) => b.condition > 0 && !managedIndustries.has(b.kind) && ['warehouse', 'market'].includes(findBuilding(state, b.kind)?.art ?? '')
+    const eligible = (b: Building) => !b.construction && b.condition > 0 && !managedIndustries.has(b.kind) && ['warehouse', 'market'].includes(findBuilding(state, b.kind)?.art ?? '')
     const savedDepot = this.deliveries.get(id)
-    const depot = state.buildings.find(b => b.uid === savedDepot && eligible(b) && this.nav.canReach(actor, this.sitePoint(b), 3))
+    const depot = state.buildings.find(b => b.uid === savedDepot && eligible(b) && this.nav.canReach(actor, this.sitePoint(b), person.cargo.fish?1:3))
       ?? state.buildings.filter(eligible)
-        .sort((a, b) => Math.abs(a.x - actor.x) + Math.abs(a.y - actor.y) - Math.abs(b.x - actor.x) - Math.abs(b.y - actor.y))
-        .find(b => this.nav.canReach(actor, this.sitePoint(b), 3))
+        .sort((a, b) => (person.cargo.fish?Number(b.kind==='fish-store')-Number(a.kind==='fish-store'):0)||Math.abs(a.x - actor.x) + Math.abs(a.y - actor.y) - Math.abs(b.x - actor.x) - Math.abs(b.y - actor.y))
+        .find(b => this.nav.canReach(actor, this.sitePoint(b), person.cargo.fish?1:3))
     this.deliveries.set(id, depot?.uid ?? '')
     person.activity = 'deliver'
-    const target = depot ? this.sitePoint(depot) : fallback
-    const arrived = this.go(actor, target, 3)
+    const fishSite=person.cargo.fish&&person.workplace?this.buildings.get(person.workplace):undefined
+    const target = depot ? this.sitePoint(depot) : fishSite?this.sitePoint(fishSite):fallback
+    const arrived = this.go(actor, target, person.cargo.fish?1:3)
     const room = storage(state) - byCount(state.bag)
     if (arrived && room <= 0) {
       if (person.profession === 'farmer') this.farms.setIssue(id, 'storage')
@@ -616,6 +621,12 @@ export class ResidentLife {
       point = bank
       approach = 0
     }
+    const shore=profession==='fisher'?landing(state,world,site):undefined
+    if(profession==='fisher'){
+      if(!shore||!shore.stock){this.idle(person,actor,shore?'waiting-input':'waiting-zone');return}
+      person.cast=shore.water
+      point=shore.point;approach=0
+    }
     const order = site.construction
     if (order?.prepaid && !order.delivered && constructionRole(profession) && this.consignments.get(person)!==order) {
       const depot = state.buildings.find(b=>!b.construction && b.condition>0 &&
@@ -649,7 +660,7 @@ export class ResidentLife {
       const ids = new Map([...this.nearby(location.x - 14, location.y - 14, location.x + 14, location.y + 14)].map(npc => [state.residents[npc.id], npc.id]))
       const workers = ids.keys()
       handoff = this.reserve(id, workers, actor, p => 'cargo:' + ids.get(p), 0,
-        p => p !== person && p.profession !== 'hauler' && !rawWorksite(this.buildings.get(p.workplace ?? '')?.kind ?? '') && byCount(p.cargo) > 0 && inWorkDistrict(state, site, undefined, p) && Math.hypot(p.x - location.x, p.y - location.y) <= 14)
+        p => p !== person && p.profession !== 'hauler' && !p.cargo.fish && !rawWorksite(this.buildings.get(p.workplace ?? '')?.kind ?? '') && byCount(p.cargo) > 0 && inWorkDistrict(state, site, undefined, p) && Math.hypot(p.x - location.x, p.y - location.y) <= 14)
       if (handoff) { point = handoff; approach = 0 }
     } else if (profession === 'farmer') {
       const next = this.farms.target(id, actor, site)
@@ -727,6 +738,15 @@ export class ResidentLife {
     labor.points += contribution
     if (labor.points < required) return
     labor.points -= required
+    if(profession==='fisher'&&shore){
+      const n=fishCatch(state,world,site,shore.water)
+      if(n){
+        person.cargo.fish=(person.cargo.fish??0)+n
+        this.recordProduction(person,site,'fish',n)
+        this.revision++
+      }
+      return
+    }
     if(profession==='herder'){tend(state,site);this.revision++;return}
     if (profession === 'farmer') {
       const before = { ...person.cargo }

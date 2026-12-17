@@ -59,6 +59,7 @@ export class ValleyScene extends Phaser.Scene {
   private routeLayer!: Phaser.GameObjects.Graphics
   private zoning!: Phaser.GameObjects.Graphics
   private drawnZones?: Zone[]
+  private fishingLayer!: Phaser.GameObjects.Graphics
   private cartLayer!: Phaser.GameObjects.Graphics
   private drawnPlan?: { points: Point[]; valid: boolean; invalid: Point[] }
   private drag?: { origin: Point; last: Point; cells: Point[]; mode: PlanMode }
@@ -99,6 +100,7 @@ export class ValleyScene extends Phaser.Scene {
     if (developerBuild) this.debugLayer = this.add.graphics().setDepth(10999)
     this.routeLayer = this.add.graphics().setDepth(10)
     this.zoning = this.add.graphics().setDepth(-26)
+    this.fishingLayer=this.add.graphics().setDepth(10995)
     this.cartLayer = this.add.graphics().setDepth(10996)
     this.input.mouse?.disableContextMenu()
     this.input.on('pointermove', this.movePointer, this)
@@ -369,6 +371,7 @@ export class ValleyScene extends Phaser.Scene {
     for(const [id,sprite] of this.wildlife)if(!sprite.visible){sprite.destroy();this.wildlife.delete(id)}
   }
   private drawActors(time: number) {
+    const gear=this.fishingLayer.clear()
     const { actors } = this.hooks.valley
     const known = new Set<string>()
     const view = this.cameras.main.worldView
@@ -385,6 +388,21 @@ export class ValleyScene extends Phaser.Scene {
       const x = Math.round(actor.x * TILE_SIZE), y = Math.round(actor.y * TILE_SIZE)
       if (image.x !== x || image.y !== y) image.setPosition(x, y)
       if (image.depth !== image.y) image.setDepth(image.y)
+      const p=this.hooks.valley.state.residents[npc.id]
+      if(p?.profession==='fisher'&&p.activity==='work'&&p.cast){
+        const fx=p.cast.x*16+8,fy=p.cast.y*16+8
+        const swing=Math.round(2*Math.sin(time/340+npc.id.length))
+        const tipX=Math.round(x+(fx-x)*.72),tipY=y-15+swing
+        gear.lineStyle(2,0x734722).lineBetween(x,y-6,tipX,tipY)
+        gear.lineStyle(1,0xffebbc).lineBetween(tipX,tipY,fx,fy+swing)
+        gear.fillStyle(0xe7613a).fillRect(fx-1,fy+swing-2,3,3)
+        gear.lineStyle(1,0xaeebf1).strokeEllipse(fx,fy+swing+1,9+swing,3)
+      }
+      if(p?.cargo.fish){
+        gear.fillStyle(0x854e2c).fillRect(x-9,y-9,9,7)
+        gear.fillStyle(0xffcf7b).fillRect(x-9,y-7,9,1)
+        gear.fillStyle(0xaaf4fa).fillRect(x-8,y-11,6,3).fillRect(x-3,y-12,2,5)
+      }
     }
     for (const [id, image] of this.actors) if (!known.has(id)) { image.destroy(); this.actors.delete(id) }
   }

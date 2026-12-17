@@ -14,6 +14,9 @@ export function settleConsumption(state:GameState, available:number, sellers:(st
   if(c.consumptionDay===state.day) return
   c.consumptionDay=state.day
   c.spending=c.shortages=c.subsidized=c.cold=c.hungry=c.heating=0
+  c.meals=Math.min(state.population,available*3)
+  c.rations=Math.ceil(c.meals/3)
+  c.mealCosts=0
   const people=Object.entries(state.residents)
   const committed=state.buildings.reduce((n,b)=>n+(b.construction?.prepaid?0:b.construction?.materials.wood??0),0)
   const wood=Math.max(0,(state.bag[fuel.item]??0)-committed)
@@ -32,6 +35,7 @@ export function settleConsumption(state:GameState, available:number, sellers:(st
     function buy(kind:'food'|'goods',price:number,seller?:string){
       if(a.savings<price || state.gold+c.spending+price>1e9){ c.subsidized++;return }
       post(a,state.day,kind,-price)
+      if(kind==='food')c.mealCosts+=price
       spent+=price
       c.spending+=price
       receipts.set(seller,(receipts.get(seller)??0)+price)

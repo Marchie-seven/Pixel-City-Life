@@ -11,10 +11,10 @@ await page.addInitScript(() => localStorage.setItem('pcl-locale', 'en-US'))
 
 try {
   await page.goto(base)
-  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.4.5-alpha.3')
+  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.4.5-alpha.4')
   for (const population of [100, 500, 1000]) {
     const result = await page.evaluate(async ({population, winter}) => {
-      const { createState, Valley } = await import('/src/game/engine.ts')
+      const { Valley } = await import('/src/game/engine.ts')
       const { addResidents } = await import('/src/game/systems/population.ts')
       const { assignCareers } = await import('/src/game/systems/employment.ts')
       const { MINUTE_MS } = await import('/src/game/systems/clock.ts')
@@ -24,8 +24,13 @@ try {
         const sorted = [...times].sort((a, b) => a - b)
         return [sorted[Math.floor(times.length * .5)], sorted[Math.floor(times.length * .95)], sorted.at(-1)].map(n => +n.toFixed(2))
       }
-      const { GENERATOR_VERSION } = await import('/src/game/generation.ts')
-      const state = createState(undefined, undefined, undefined, GENERATOR_VERSION)
+      const {scenario}=await import('/src/game/systems/scenarios.ts')
+      const state=scenario('fisheries')
+      const setup=new Valley(state)
+      setup.setSpeed(1)
+      const pier=state.buildings.find(b=>b.kind==='fish-pier')
+      for(let i=0;i<1440&&pier.construction;i++)setup.tick(5*MINUTE_MS)
+      if(pier.construction)throw Error('unfinished pier')
       state.stage = 4
       state.day = winter ? 90 : 6
       if (winter) state.weather = 'Snow'
@@ -40,7 +45,7 @@ try {
       const jobs = []
       for (let y = 31; y < 106; y += 5) for (let x = 12; x < 112; x += 5) {
         const index = jobs.length
-        if (index >= Math.ceil(population / 10) || Math.abs(x - 60) < 15 && Math.abs(y - 62) < 12 || !Array.from({ length: 12 }, (_, i) => getTile(preview.world, x + i % 4, y + Math.floor(i / 4))).every(tile => ['grass', 'forest', 'sand'].includes(tile))) continue
+        if (Math.abs(x-pier.x)<5 && Math.abs(y-pier.y)<5 || index >= Math.ceil(population / 10) || Math.abs(x - 60) < 15 && Math.abs(y - 62) < 12 || !Array.from({ length: 12 }, (_, i) => getTile(preview.world, x + i % 4, y + Math.floor(i / 4))).every(tile => ['grass', 'forest', 'sand'].includes(tile))) continue
         const [role, kind] = index%10===0?['herder',['coop','fold','pigsty','cowshed'][index/10%4]]:[['merchant', 'market'], ['teacher', 'school'], ['farmer', 'farm'], ['artisan', 'workshop']][index % 4]
         const site = { uid: 'stress-' + index, x, y, kind, level: 3, condition: 100 }
         state.buildings.push(site)
@@ -55,6 +60,7 @@ try {
       for(const {site,role} of jobs)if(role==='herder'){
         state.zones.push({id:state.zoneSerial++,kind:'livestock',name:'',bounds:[{x:site.x-1,y:site.y-1,width:5,height:4}]})
       }
+      jobs.unshift({role:'fisher',site:pier})
       const people = Object.values(state.residents)
       let assigned = 0
       for (const { site, role } of jobs) {

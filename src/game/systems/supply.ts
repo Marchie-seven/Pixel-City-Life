@@ -1,10 +1,10 @@
 import type { GameState, Resources } from '../../types/game'
-import { stock, unlimitedItem } from './debugRules'
+import { stock } from './debugRules'
 import { industryDay } from './production'
 import { money } from './economy'
 
-export const foods = ['food','wheat','turnip','carrot','bean','tomato','kale','pumpkin','bread','egg','milk','chicken-meat','beef','mutton','pork']
-const fresh=new Set(['milk','egg','chicken-meat','beef','mutton','pork'])
+export const foods = ['food','fish','wheat','turnip','carrot','bean','tomato','kale','pumpkin','bread','egg','milk','chicken-meat','beef','mutton','pork']
+const fresh=new Set(['fish','milk','egg','chicken-meat','beef','mutton','pork'])
 export function hasRations(s:GameState){
   const need=Math.max(1,Math.ceil(s.population/3))
   let n=0
@@ -35,20 +35,20 @@ export function suppliers(s:GameState,id:string,count:number){
 }
 export function rationPlan(s:GameState,required:number){
   const meals:(string|undefined)[]=[], taken:Resources={}
-  const available=foods.reduce((total,id)=>total+stock(s,id),0)
+  const available=foods.reduce((total,id)=>total+(s.bag[id]??0),0)
   // Split demand across stocked foods instead of draining one crop first.
-  const choices=foods.filter(id=>stock(s,id)>0)
+  const choices=foods.filter(id=>(s.bag[id]??0)>0)
   if(choices.length)choices.push(...choices.splice(0,s.day%choices.length))
   // Fresh milk, eggs and meat rotate ahead of dry goods.
   choices.sort((a,b)=>Number(fresh.has(b))-Number(fresh.has(a)))
   let left=required
   while(left&&choices.length){
     const id=choices.shift()!
-    const qty=stock(s,id)-(taken[id]??0)
+    const qty=(s.bag[id]??0)-(taken[id]??0)
     const used=Math.min(Math.ceil(left/(fresh.has(id)?Math.min(2,choices.length+1):choices.length+1)),qty)
     left-=used
-    if(unlimitedItem(s,id))meals.length+=used
-    else {
+    if(!used)continue
+    {
       const offset=taken[id]??0
       taken[id]=offset+used
       meals.push(...suppliers(s,id,offset+used).slice(offset))
@@ -58,17 +58,16 @@ export function rationPlan(s:GameState,required:number){
   return {available,meals,taken}
 }
 
-// Household receipts pass through the existing clearing account. Payroll has
+// Direct sales settle into the supplier account. Payroll has
 // already closed, so remit only the new sales; never pay the previous day twice.
 export function retail(s:GameState,seller:string|undefined,amount:number){
-  money(s,amount,true)
   const unit=seller && s.units?.['site:'+seller]
-  if(!seller || !unit || unit.balance+amount>1e9)return
+  if(!seller || !unit || unit.balance+amount>1e9){money(s,amount,true);return}
   industryDay(s,seller).income+=amount
   unit.income+=amount
   unit.balance+=amount
   unit.transfer+=amount
   unit.average+=Math.round(amount/3)
   s.counters.retainedToday=(s.counters.retainedToday??0)+amount
-  money(s,-amount,true)
+
 }

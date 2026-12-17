@@ -1,3 +1,4 @@
+import {openFields} from './fieldClimate'
 import type { Building, GameState, Resources } from '../../types/game'
 import type { Profession, Resident } from './residents'
 import { professionTerms, WAGE_MINUTES } from './career'
@@ -37,7 +38,7 @@ export function hiringPlan(s:GameState,except=new Set<string>()){
       return Math.max(0,(u.balance-4)*3-committed)
     }
     const initial=!u?.days && s.gold>=500 ? (manual?startupLimit(def?.price??0):!committed && !forecast?Math.min(50,startupLimit(def?.price??0)):0) : 0
-    const income=u?.days?Math.floor(u.average*.85):forecast
+    const income=role==='farmer'&&openFields(s.day)?Math.max(forecast,Math.floor((u?.average??0)*.85)):u?.days?Math.floor(u.average*.85):forecast
     return Math.max(0,income+Math.floor((u?.balance??0)/2)+initial-committed)
   }
   return {reserve,available}
@@ -130,7 +131,7 @@ export function distribute(s:GameState,people:Resident[],net:number){
         const price=s.content.buildings.find(d=>d.id===sites.get(uid)?.kind)?.price??0
         u.startup=Math.min(startupLimit(price),Math.max(0,current-Math.floor(revenue*.85)))
       }
-      const limit=sites.has(uid)?Math.max(0,2*current-u.balance):0
+      const limit=sites.get(uid)?.kind==='farm'&&(current||prior||u.days)?Math.max(0,60-u.balance):sites.has(uid)?Math.max(0,2*current-u.balance):0
       const share=Math.min(s.gold-u.startup,Math.floor(revenue*.85),prior+current+limit)
       u.transfer=share+u.startup
       money(s,-u.transfer,true)

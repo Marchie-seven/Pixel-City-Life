@@ -51,6 +51,19 @@ life.done|已照料|Tended
 life.wait|等待照料|Awaiting care
 life.closed|农庄冬休，库存照常供应。|Winter fallow. Stored food remains on sale.
 life.open|农庄生产季|Growing season
+life.fish|鲜鱼库存|Fresh fish
+life.caught|捕捞量|Daily catch
+life.meals|已用餐人数|Residents fed
+life.rations|居民食用份数|Rations eaten
+life.mealCosts|食品实付|Household food payments
+district.kind.fishing|渔业区|Fishing waters
+fish.zoneHint|只框选连续水面，留出桥位，在岸上建小屋或码头。|Select open water only. Keep crossings clear and build on shore.
+fish.zone|鱼群 {count}/{limit} · 沿岸设施 {sites} · 渔民 {workers}|Fish {count}/{limit} · Sites {sites} · Fishers {workers}
+fish.bank|请选择渔业区旁的陆地，留出可步行到达的岸边工作位。码头须紧贴水面。|Keep a reachable fishing spot on land by zoned water. Piers must touch water.
+fish.crossing|木桥仅限直跨河流，最多 16 格，请从陆地拖至对岸。|Drag straight from bank to bank across a river, up to 16 tiles.
+fish.bridge|拖建河流木桥|Plan timber bridge
+living.role.fisher|渔民|Fisher
+living.work.fisher|前往渔业区岸边捕鱼，将鲜鱼送回仓库。|Fish from shore and deliver the catch to storage.
 life.site|请在畜牧区临路建造，周围至少留四格可用草地。|Build by a road inside a pasture with four open grass tiles.
 district.kind.publicHousing|政府住宅区|Public housing
 living.budget|工资预算不足或单位仍有欠薪，暂缓招聘。|Hiring suspended due to arrears or a limited payroll budget.
@@ -77,7 +90,7 @@ finance.capacity|基础工资可负担岗|Affordable base-rate jobs
 finance.extra|可新增岗|Affordable openings
 finance.shift|预算排班 · 当日最多 {minutes} 分钟|Budgeted shift · up to {minutes} minutes today
 finance.skip|跳过任职动画|Skip appointment film
-alpha.edition|{version} · 四季生活与畜牧|{version} · Seasons & Livestock
+alpha.edition|{version} · 渔业与河桥|{version} · Fisheries & Bridges
 v042.wageSource|每 360 分钟实际劳动计一个日薪，每级培训加薪 10%。公共岗位由国库支付，经营岗位以本单位收入的 85% 为限，私人施工从预付款计薪。未付工资结转。|360 work minutes earn a day’s base pay plus 10% per training level. Public jobs draw on the treasury, businesses use up to 85% of site receipts and private crews draw on prepaid fees. Arrears carry over.
 house.shortages|{count} 名居民缺少口粮或燃料，满意度下降。|{count} residents lacked food or fuel and lost satisfaction.
 house.client|委托人 · {name}|Client · {name}
@@ -118,6 +131,7 @@ lab.economy500|家庭经济压力测试|Household benchmark
 lab.economy1000|家庭经济压力测试|Household benchmark
 living.rankGoal.stage|聚落等级|Settlement stage
 dev.tab.quick|快速测试|Quick tests
+lab.fisheries|渔业区与码头施工|Fishing waters and pier project
 lab.start|初始村庄|Starting village
 lab.village|成熟村庄|Established village
 lab.town|繁荣小镇|Thriving town

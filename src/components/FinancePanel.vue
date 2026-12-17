@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fishery } from '../data/fishing'
 import { isPen } from '../data/husbandry'
 import LifeStats from './LifeStats.vue'
 import { computed } from 'vue'
@@ -42,9 +43,11 @@ const report=computed(()=>{
     if(!jobs.length&&!debt&&!u?.history&&!u?.balance&&!u?.income&&!u?.wages)continue
     const wages=u?.wages??0, receipts=u?.income??0
     const cost=(last?.production?.industries[key.slice(5)]?.expenses??0)+wages
-    funds+=u?.balance??0;income+=receipts;expenses+=cost
+    // Internal feed payments remain visible on both unit statements.
+    const internal=last?.production?.industries[key.slice(5)]?.direct??0
+    funds+=u?.balance??0;income+=receipts-internal;expenses+=cost-internal
     const name=b?(b.name||contentT(s.content,'buildings',b.kind,'name'))+' ('+b.x+', '+b.y+')':key.slice(5)
-    const slots=(def?.jobs??0)*(b&&isPen(b.kind)?1:b?.level??0)
+    const slots=(def?.jobs??0)*(b&&(isPen(b.kind)||fishery(b.kind))?1:b?.level??0)
     const cheapest=Math.min(...jobs.map(j=>professionTerms[j.role].wage))
     const capacity=b&&jobs.length&&!b.construction&&b.condition>0&&!debt?Math.min(slots,Math.floor(((u?.days?u.average:(def?.revenue??0)*b.level)*.85+(u?.balance??0)/2)/cheapest)):0
     const extra=b&&jobs.length?Math.min(Math.max(0,slots-hired),Math.max(...jobs.map(j=>Math.floor(budget.available(b,j.role)/professionTerms[j.role].wage)))):0

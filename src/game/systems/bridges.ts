@@ -1,8 +1,9 @@
+import {waterKind} from './fishing'
 import type { Building, Point } from '../../types/game'
 import type { Valley } from '../engine'
 import { buildingAt, getTile, inBounds, key } from '../world'
 
-export const timberDeck = { price: 80, materials: { wood: 4, stone: 2 }, minutes: 90 }
+export const timberDeck = { maxLength:16, price: 80, materials: { wood: 4, stone: 2 }, minutes: 90 }
 type Span = NonNullable<Building['bridge']>
 export function banks(origin: Point, span: Span) {
   const { x, y } = origin
@@ -22,7 +23,7 @@ export function crossings(valley: Valley, path: Point[]) {
     while (i < path.length && wet(path[i])) i++
     const before = path[start - 1], after = path[i], run = path.slice(start, i)
     const length = run.length
-    if (!before || !after || run.some(p => !inBounds(p.x, p.y)) || ![before, after].every(p => inBounds(p.x, p.y) && getTile(world, p.x, p.y) !== 'water')) {
+    if (!before || !after || length>timberDeck.maxLength || run.some(p => !inBounds(p.x, p.y)||waterKind(world,p.x,p.y)!=='river') || ![before, after].every(p => inBounds(p.x, p.y) && !['water','bridge'].includes(getTile(world,p.x,p.y))&&!buildingAt(state,p.x,p.y)?.bridge)) {
       invalid.push(...run); continue
     }
     const axis = before.x === after.x ? 'y' : 'x'

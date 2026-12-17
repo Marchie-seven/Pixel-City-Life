@@ -23,7 +23,7 @@ export const scenarioSeed = 'Foxglove-044'
 const starter = { people:10, stage:0, rank:1, studies:0, laws:0, chapters:0, trade:0 }
 const growth = {people:100,stage:1,rank:1,studies:4,laws:2,chapters:4,trade:20}
 export const scenarios = {
-  jobs: starter, payday: starter, poor: starter, buyer: starter, commission: starter,
+  fisheries:starter, jobs: starter, payday: starter, poor: starter, buyer: starter, commission: starter,
   shortage:{...starter,people:12},
   stageGate:{people:titles[3].population,stage:titles[3].stage-1,rank:2,studies:6,laws:2,chapters:5,trade:titles[3].trade},
   economy100:growth,
@@ -98,6 +98,21 @@ export function scenario(id:Scenario, seed=scenarioSeed) {
   s.speed=0
   const v=new Valley(s)
   if(id==='start') return s
+  if(id==='fisheries'){
+    s.tutorial.status='skipped'
+    s.autoManage=true
+    const cx=Math.floor(s.player.x),cy=Math.floor(s.player.y)
+    for(let r=1;r<54;r++)for(let x=cx-r;x<=cx+r;x++)for(let y=cy-r;y<=cy+r;y++){
+      if(Math.max(Math.abs(x-cx),Math.abs(y-cy))!==r||x<1||y<1||x>=MAP_SIZE-1||y>=MAP_SIZE-1||getTile(v.world,x,y)!=='water')continue
+      const z=editZone(s,'fishing',{x,y,width:1,height:1})
+      if(!z)continue
+      for(let i=x-3;i<=x+2;i++)for(let j=y-3;j<=y+2;j++){
+        if(v.build('fish-pier',i,j).ok)return s
+      }
+      s.zones=s.zones.filter(zone=>zone.id!==z.id)
+    }
+    throw Error('No accessible shore')
+  }
   if(!cfg.stage){
     s.tutorial.status='skipped'
     s.autoManage=true

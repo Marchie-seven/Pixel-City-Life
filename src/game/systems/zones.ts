@@ -1,13 +1,23 @@
+import {getTile,buildingAt,type World} from '../world'
+const terrain=new WeakMap<GameState,World>()
+export function registerZoneWorld(s:GameState,w:World){terrain.set(s,w)}
+function fishable(s:GameState,pieces:Bounds[]){
+  const w=terrain.get(s)
+  if(!w)return false
+  for(const r of pieces)for(let y=r.y;y<r.y+r.height;y++)for(let x=r.x;x<r.x+r.width;x++)
+    if(getTile(w,x,y)!=='water'||buildingAt(s,x,y))return false
+  return true
+}
 import type { Building, GameState, Point } from '../../types/game'
 import { footprint } from '../footprint'
 
-export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'commerce', 'housing','publicHousing','livestock'] as const
+export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'commerce', 'housing','publicHousing','livestock','fishing'] as const
 export type ZoneKind = typeof zoneKinds[number]
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface Zone { id: number; kind: ZoneKind; name: string; bounds: Bounds[] }
 export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; shape: Bounds[]; anchor: Point; mineral?: string; mineralTypes?: string[] }
 export const zoneColors: Record<ZoneKind, string> = {
-  agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba', publicHousing:'#70adff', livestock:'#ed87da',
+  agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba', publicHousing:'#70adff', livestock:'#ed87da', fishing:'#46edff',
 }
 const SIZE = 128
 export const MAX_ZONES = 128
@@ -57,6 +67,7 @@ export function zoneConflict(state: GameState, kind: ZoneKind, bounds: Bounds[],
 
 export function updateZone(state: GameState, id: number, kind: ZoneKind, name: string) {
   const zone = state.zones.find(entry => entry.id === id)
+  if(zone&&kind==='fishing'&&zone.kind!==kind&&!fishable(state,zone.bounds))return false
   if (!zone || (zone.kind !== kind && zoneConflict(state, kind, zone.bounds, id))) return false
   state.zones = state.zones.map(entry => entry === zone ? { ...zone, kind, name: name.trim().slice(0, 42) } : entry)
   return true
@@ -74,6 +85,7 @@ export function editZone(state: GameState, kind: ZoneKind, rect: Bounds, id?: nu
   const bounds = erase && selected ? selected.bounds.flatMap(piece => subtract(piece, area)) : union(selected?.bounds ?? [], [area])
   if (!bounds || bounds.length > MAX_PARTS) return undefined
   const added = selected?.bounds.reduce((parts, current) => parts.flatMap(piece => subtract(piece, current)), [area]) ?? [area]
+  if(!erase&&(selected?.kind??kind)==='fishing'&&!fishable(state,added))return undefined
   if (!erase && zoneConflict(state, selected?.kind ?? kind, added, id)) return undefined
   const zone = { id: selected?.id ?? state.zoneSerial++, kind: selected?.kind ?? kind, name: selected?.name ?? '', bounds }
   state.zones = bounds.length ? [...state.zones.filter(item => item.id !== zone.id), zone] : state.zones.filter(item => item.id !== zone.id)
@@ -89,11 +101,11 @@ export function mergeZones(state: GameState, a: number, b: number) {
   for (const building of state.buildings) if (building.workZone === second.id) building.workZone = first.id
   return true
 }
-const coverage = new WeakMap<Zone[], Uint8Array>()
+const coverage = new WeakMap<Zone[], Uint16Array>()
 function coverageFor(zones: Zone[]) {
   let grid = coverage.get(zones)
   if (grid) return grid
-  grid = new Uint8Array(SIZE * SIZE)
+  grid = new Uint16Array(SIZE * SIZE)
   for (const zone of zones) {
     const mask = 1 << zoneKinds.indexOf(zone.kind)
     for (const r of zone.bounds) for (let y = r.y; y < r.y + r.height; y++)
@@ -105,7 +117,7 @@ function coverageFor(zones: Zone[]) {
 export function zoned(state: GameState, x: number, y: number, kind?: ZoneKind) {
   x = Math.floor(x); y = Math.floor(y)
   if (!inside({ x: 0, y: 0, width: SIZE, height: SIZE }, x, y)) return false
-  const mask = kind ? 1 << zoneKinds.indexOf(kind) : 255
+  const mask = kind ? 1 << zoneKinds.indexOf(kind) : 65535
   return Boolean(coverageFor(state.zones)[y * SIZE + x] & mask)
 }
 export function zoneNearby(state: GameState, kind: ZoneKind, around: Bounds) {

@@ -13,7 +13,7 @@ const report=computed(()=>{
   const pens=Object.values(s.ecology?.pens??{})
   const herd=s.ecology?.animals.filter(a=>a.pen).length??0
   const made=sum(p?.produced),used=sum(p?.consumed)
-  return {stock:sum(s.bag),made,used,net:made-used,wood:s.bag.wood??0,heat:c.heating??0,
+  return {stock:sum(s.bag),fish:s.bag.fish??0,caught:p?.produced.fish??0,made,rations:c.rations??0,meals:c.meals??0,mealCosts:c.mealCosts??0,used,net:made-used,wood:s.bag.wood??0,heat:c.heating??0,
     feed:pens.reduce((n,b)=>n+b.feed,0),fed:pens.reduce((n,b)=>n+b.lastUsed,0),spent:c.spending??0,
     wild:(s.ecology?.animals.length??0)-herd,herd,products:sum(p?.produced,livestock),
     hungry:c.hungry??0,cold:c.cold??0,short:pens.filter(b=>b.short).length}

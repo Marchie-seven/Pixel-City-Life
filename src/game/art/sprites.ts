@@ -1,3 +1,5 @@
+import {marine} from '../../data/fishing'
+import {shoreHouse} from './fishing'
 import { isPen,ranches } from '../../data/husbandry'
 import { faunaSprite } from './fauna'
 import { mineralColors, type Mineral } from '../../data/minerals'
@@ -130,6 +132,7 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
   const node = canvas(w, h)
   const g = node.getContext('2d')!
   const left = 5, right = w - 5, center = Math.floor(w / 2), ground = h - 3
+  if(marine(kind)){shoreHouse(g,kind,center,ground,level);return node}
   if (kind === 'stone-road') {
     rect(g, '#625b50', 4, 4, 17, 17)
     for (let row = 0; row < 4; row++) for (let column = 0; column < 4; column++) {

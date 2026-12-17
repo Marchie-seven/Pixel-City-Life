@@ -1,3 +1,4 @@
+import {fishery} from '../../data/fishing'
 import { isPen } from '../../data/husbandry'
 import { rationPlan, tagStock } from './supply'
 import { openFields } from './fieldClimate'
@@ -47,7 +48,7 @@ export function cityStats(state: GameState) {
     const def = findBuilding(state, building.kind)
     if (!def || building.construction && !building.construction.upgradeTo) continue
     housing += def.housing * building.level
-    jobs += def.jobs * (isPen(building.kind)?1:building.level)
+    jobs += def.jobs * (isPen(building.kind)||fishery(building.kind)?1:building.level)
     amenities += def.amenity * building.level * building.condition / 100
     if (def.art !== 'road') operating++
     upkeep += def.upkeep * building.level
@@ -59,7 +60,7 @@ export function cityStats(state: GameState) {
 }
 export function storage(state: GameState) {
   if (debugRules(state)) return Number.POSITIVE_INFINITY
-  return 280 + state.buildings.filter(b => !b.construction && findBuilding(state, b.kind)?.art === 'warehouse').reduce((sum, b) => sum + b.level * 220, 0)
+  return 280 + state.buildings.filter(b => !b.construction && findBuilding(state, b.kind)?.art === 'warehouse').reduce((sum, b) => sum + b.level * (b.kind==='fish-store'?100:220), 0)
 }
 export function storageSpace(state: GameState, used = byCount(state.bag)) {
   return Math.max(0, storage(state) - used)
@@ -163,7 +164,7 @@ export function forecastTown(state: GameState) {
   // Keep part of the store available for the next collection round.
   // Otherwise the nightly farm refill takes every slot freed by dinner.
   const activePens=new Set(state.ecology?.animals.flatMap(a=>a.pen?[a.pen]:[]))
-  const collectionRoom=Math.min(Math.floor(capacity/10),activePens.size*6)
+  const collectionRoom=Math.min(Math.floor(capacity/10),activePens.size*6+state.buildings.filter(b=>fishery(b.kind)&&!b.construction).length*5)
   let sales = 0
   let idle = 0
   const operations: { staffed?:boolean; source: string; input: Resources; output: Resources; income: number; expenses: number }[] = []
@@ -173,7 +174,7 @@ export function forecastTown(state: GameState) {
     if (!def || building.condition <= 0) continue
     if (managedIndustries.has(building.kind)) continue
     // The farmstead's field provisions and receipts pause together. Stored goods remain usable.
-    if (isPen(building.kind) || building.kind === 'farm' && !openFields(state.day)) {
+    if (fishery(building.kind)||isPen(building.kind) || building.kind === 'farm' && !openFields(state.day)) {
       operations.push({ staffed: true, source: building.uid, input: {}, output: {}, income: 0, expenses: def.upkeep * building.level })
       continue
     }
@@ -246,6 +247,16 @@ export function settle(state: GameState) {
   settleWages(state, forecast.income - forecast.stats.upkeep)
   if (!forecast.paid) for (const building of state.buildings) if (!building.construction) building.condition = Math.max(35, building.condition - 4)
   settleConsumption(state, forecast.availableFood,forecast.diet.meals)
+  // The city pays common maintenance above. Recover each waterfront
+  // operator's share only once, after wages and customer receipts.
+  for(const b of state.buildings){
+    if(!fishery(b.kind)||b.construction)continue
+    const unit=state.units?.['site:'+b.uid]
+    if(!unit)continue
+    const reimbursement=Math.min(unit.balance,industryDay(state,b.uid).expenses,1e9-state.gold)
+    unit.balance-=reimbursement
+    money(state,reimbursement,true)
+  }
   state.satisfaction = forecast.satisfaction
   if (forecast.arrivals) forecast.arrivals = addResidents(state, forecast.arrivals)
   else if (state.satisfaction < 35 && state.population > 2) removeResidents(state, 1)

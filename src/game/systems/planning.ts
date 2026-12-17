@@ -54,6 +54,8 @@ function add(target: Resources, source: Resources, multiplier = 1) {
 }
 export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], kind = 'road', commissioned = false) {
   const { state, world } = valley
+  const bridgeOnly=mode==='road'&&kind==='timber-deck'
+  if(bridgeOnly)kind='road'
   const cells = [...new Map(selection.map(point => [key(point.x, point.y), point])).values()]
   const materials: Resources = {}
   const def = mode === 'road' ? findBuilding(state, kind) : undefined
@@ -61,8 +63,9 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
   const crop = mode === 'plant' ? state.content.crops.find(entry => entry.id === state.selectedCrop) : undefined
   const bridges = crossings(valley, def?.art === 'road' && def.width === 1 && def.height === 1 ? cells : [])
   const invalid: Point[] = [...bridges.invalid]
+  if(bridgeOnly&&!bridges.spans.size)invalid.push(...cells)
   const skipped = new Set<string>()
-  let failure: Outcome | undefined = invalid.length ? { ok: false, text: msg('projects.banks') } : undefined
+  let failure: Outcome | undefined = invalid.length ? { ok: false, text: msg(bridgeOnly?'fish.crossing':'projects.banks') } : undefined
   for (const point of cells) {
     const { x, y } = point
     if (mode === 'road') {
@@ -107,6 +110,7 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
 export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind = 'road', commissioned = false) {
   const quote = quotePlan(valley, mode, points, kind, commissioned)
   if (!quote.outcome.ok) return quote.outcome
+  if(kind==='timber-deck')kind='road'
   const state = valley.state
   money(state, -quote.cost)
   if (!quote.staged) removeResources(state, quote.materials)

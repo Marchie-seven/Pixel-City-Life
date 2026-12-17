@@ -1,9 +1,11 @@
+import {fishery} from '../../data/fishing'
 import { isPen } from '../../data/husbandry'
 import type { Building, GameState, Point } from '../../types/game'
 import { entrance } from '../footprint'
 import { zoneNearby, zoned, type ZoneKind } from './zones'
 
 export function districtType(state: GameState, site: Building): ZoneKind | undefined {
+  if(fishery(site.kind))return 'fishing'
   if(isPen(site.kind))return 'livestock'
   if (site.kind === 'ore-quarry') return 'mining'
   if (site.kind === 'timber-yard') return 'forestry'
