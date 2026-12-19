@@ -10,6 +10,13 @@ import { privateQuote, purchase, reserve, listingPrice } from './residentEconomy
 
 import { temperament } from './career'
 
+// A former builder can bid on a new commission after leaving an idle guild.
+// Only the normal hiring and construction routines can staff or finish it.
+function constructionPool(state:Valley['state']){
+  const roster=Object.values(state.residents)
+  const staff=roster.filter(p=>p.profession==='builder')
+  return staff.length?staff:roster.filter(p=>!p.manualJob&&p.previousJobs?.some(job=>job.role==='builder'))
+}
 const trainingMinutes = [240, 600, 1200]
 const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
 
@@ -29,7 +36,7 @@ export function autonomousDay(valley: Valley) {
   if(state.zones.some(z=>z.kind==='publicHousing') && housingSummary(state).free===0 &&
       !state.buildings.some(b=>b.construction&&findBuilding(state,b.kind)?.housing)){
     const def=findBuilding(state,'cottage')
-    const crews=Object.values(state.residents).filter(p=>p.profession==='builder')
+    const crews=constructionPool(state)
     if(def && crews.length && state.gold>=def.price+600 && privateQuote(state,def.price,def.materials).stocked){
       const lot=housingLot(valley,crews[0],def,crews,undefined,'publicHousing')
       if(lot) valley.build(def.id,lot.x,lot.y,0,true)
@@ -62,7 +69,7 @@ function privateHousing(valley: Valley) {
     .map(def => ({ def, quote: privateQuote(state, def.price, def.materials) }))
     .filter(p => p.quote.stocked).sort((a, b) => b.def.housing - a.def.housing)
   const tried = new Set<string>()
-  const crews=Object.values(state.residents).filter(p=>p.profession==='builder')
+  const crews=constructionPool(state)
   const canCommission=pending<3 && (crews.length>0 || roster.some(([,p])=>!p.manualJob && !p.profession))
   for (const [id, person] of candidates) {
     const home = owned.get(id), current = byId.get(state.homes[id])

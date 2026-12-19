@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { fishery } from '../data/fishing'
-import { isPen } from '../data/husbandry'
+import {employmentReport} from '../game/systems/employment'
 import LifeStats from './LifeStats.vue'
-import { computed } from 'vue'
+import {computed} from 'vue'
+import {requests,decide} from '../game/systems/recovery'
+const emit=defineEmits<{changed:[]}>()
+function review(id:string,n:number,approve:boolean){
+  decide(props.state,id,n,approve)
+  emit('changed')
+}
 import type { GameState } from '../types/game'
 import { contentT,gold,t } from '../i18n'
-import { hiringPlan,payer,total } from '../game/systems/payroll'
+import { payer,total } from '../game/systems/payroll'
 import { professions,jobSites } from '../game/systems/residents'
-import { professionTerms } from '../game/systems/career'
-const props=defineProps<{state:GameState}>()
+import type {Valley} from '../game/engine'
+const props=defineProps<{state:GameState;valley:Valley;tick:number}>()
 const report=computed(()=>{
   const s=props.state,last=s.ledger.at(-1),units=s.units??{}
-  const budget=hiringPlan(s)
+  void props.tick
+  const hiring=employmentReport(props.valley).sites
   const employees=new Map<string,number>()
   const debts=new Map<string,number>()
   const roles=new Map<string,number>()
@@ -40,18 +46,16 @@ const report=computed(()=>{
     owed+=debt
     if(!key.startsWith('site:')){ if(key!=='escrow')publicDebt+=debt;continue }
     const jobs=options.filter(o=>b&&o.sites.has(b.uid)&&payer(o.role,b.uid)===key)
-    if(!jobs.length&&!debt&&!u?.history&&!u?.balance&&!u?.income&&!u?.wages)continue
+    if(!u?.loan&&!jobs.length&&!debt&&!u?.history&&!u?.balance&&!u?.income&&!u?.wages)continue
     const wages=u?.wages??0, receipts=u?.income??0
     const cost=(last?.production?.industries[key.slice(5)]?.expenses??0)+wages
     // Internal feed payments remain visible on both unit statements.
     const internal=last?.production?.industries[key.slice(5)]?.direct??0
     funds+=u?.balance??0;income+=receipts-internal;expenses+=cost-internal
     const name=b?(b.name||contentT(s.content,'buildings',b.kind,'name'))+' ('+b.x+', '+b.y+')':key.slice(5)
-    const slots=(def?.jobs??0)*(b&&(isPen(b.kind)||fishery(b.kind))?1:b?.level??0)
-    const cheapest=Math.min(...jobs.map(j=>professionTerms[j.role].wage))
-    const capacity=b&&jobs.length&&!b.construction&&b.condition>0&&!debt?Math.min(slots,Math.floor(((u?.days?u.average:(def?.revenue??0)*b.level)*.85+(u?.balance??0)/2)/cheapest)):0
-    const extra=b&&jobs.length?Math.min(Math.max(0,slots-hired),Math.max(...jobs.map(j=>Math.floor(budget.available(b,j.role)/professionTerms[j.role].wage)))):0
-    lines.push({key,name,debt,stats:{funds:u?.balance??0,income:receipts,cost,net:receipts-cost,wages,debt,history:Math.max(u?.history??0,debt),startup:u?.startup??0,transfer:u?.transfer??0,hired,capacity,extra}})
+    const position=b&&hiring.get(b.uid)
+    const capacity=position?.capacity??0,extra=position?.extra??0
+    lines.push({key,name,debt,stats:{loan:u?.loan?.remaining??0,funds:u?.balance??0,capital:u?.capital??0,maintenance:u?.maintenance??0,purchases:last?.production?.industries[key.slice(5)]?.purchases??0,needed:position?.needed??0,income:receipts,cost,net:receipts-cost,wages,debt,history:Math.max(u?.history??0,debt),startup:u?.startup??0,transfer:u?.transfer??0,hired,capacity,extra}})
   }
   lines.sort((a,b)=>b.debt-a.debt)
   const breakdown=[...roles].map(([key,amount])=>{
@@ -59,14 +63,14 @@ const report=computed(()=>{
     return {key,amount,name:lines.find(l=>l.key===id)?.name??t(id==='public'?'finance.public':'finance.legacy'),role:role==='legacy'?t('finance.legacy'):t('living.role.'+role)}
   })
   const treasury={cash:s.gold,income:last?.income??0,cost:last?.expenses??0,net:(last?.income??0)-(last?.expenses??0),publicDebt}
-  return {treasury,city:{funds,income,cost:expenses,net:income-expenses,debt:owed,history,hired:employed,idle:s.population-employed},lines,breakdown}
+  return {requests:requests(s),treasury,city:{loan:Object.values(units).reduce((n,u)=>n+(u.loan?.remaining??0),0),funds,income,cost:expenses,net:income-expenses,debt:owed,history,hired:employed,idle:s.population-employed},lines,breakdown}
 })
-const format=(key:string,value:number)=>['idle','hired','capacity','extra'].includes(key)?value:(value<0?'−':'')+gold(Math.abs(value))
+const format=(key:string,value:number)=>['idle','hired','capacity','extra','needed'].includes(key)?value:(value<0?'−':'')+gold(Math.abs(value))
 </script>
 <template>
   <section class="worksite-card finance">
     <h3>{{t('finance.title')}}</h3>
-    <LifeStats :state="state" />
+    <LifeStats :tick="tick" :state="state" />
     <p>{{t('finance.rules')}}</p>
     <template v-for="(items,key) in {public:report.treasury,city:report.city}" :key="key">
       <strong>{{t('finance.'+key)}}</strong>
@@ -74,8 +78,31 @@ const format=(key:string,value:number)=>['idle','hired','capacity','extra'].incl
     </template>
     <p v-for="line in report.breakdown" :key="line.key">{{line.name}} · {{line.role}} · {{gold(line.amount)}}</p>
     <details v-for="line in report.lines" :key="line.key">
-      <summary>{{line.name}} · {{t('finance.debt')}} {{gold(line.debt)}}</summary>
-      <LifeStats :state="state" :site="line.key.slice(5)" />
+      <summary>{{line.name}} <strong v-if="report.requests.get(line.key.slice(5))?.amount && !['declined','today','ceiling'].includes(report.requests.get(line.key.slice(5))?.blocked??'')"> · {{t('ops.request',{n:report.requests.get(line.key.slice(5))!.amount})}}</strong> · {{t('finance.debt')}} {{gold(line.debt)}}</summary>
+      <template v-for="id in [line.key.slice(5)]" :key="id">
+        <p v-if="state.units?.[line.key]?.loan">{{t('ops.contract',{day:state.units[line.key].loan!.issued,n:state.units[line.key].loan!.principal,left:state.units[line.key].loan!.remaining})}}</p>
+        <details v-if="state.units?.[line.key]?.loan?.payments.length"><summary>{{t('ops.payments')}}</summary>
+          <p v-for="p in state.units[line.key].loan!.payments" :key="p.day">{{t('ops.repaid',{day:p.day,n:p.amount})}}</p>
+        </details>
+        <template v-for="r in [report.requests.get(id)]" :key="id">
+          <div v-if="r" class="worksite-card">
+            <p>{{t('ops.estimate', {...r})}}</p>
+            <p v-if="r.debt">{{t('ops.arrears')}}</p>
+            <p v-if="r.balance<r.wages+r.debt">{{t('ops.payShort')}}</p>
+            <p v-if="r.missing">{{t('ops.noInput')}}</p>
+            <template v-if="r.gap">
+              <p v-if="r.amount<r.gap && r.amount && r.blocked!=='ceiling'">{{t('ops.partial',{n:r.amount,left:r.gap-r.amount})}}</p>
+              <p>{{t('ops.limit',{n:r.limit})}}</p>
+              <p v-if="r.blocked">{{t('ops.'+r.blocked)}}</p>
+              <div v-if="r.blocked!=='today'&&r.blocked!=='declined'" class="button-row">
+                <button class="button primary" :disabled="!!r.blocked" @click="review(id,r.amount,true)">{{t('ops.approve')}}</button>
+                <button class="button" @click="review(id,r.amount,false)">{{t('ops.reject')}}</button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </template>
+      <LifeStats :tick="tick" :state="state" :site="line.key.slice(5)" />
       <dl class="migration-facts"><div v-for="(v,k) in line.stats" :key="k"><dt>{{t('finance.'+k)}}</dt><dd>{{format(k,v)}}</dd></div></dl>
     </details>
   </section>

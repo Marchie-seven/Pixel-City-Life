@@ -25,7 +25,7 @@ try {
   await button('Pause time').click()
   await button('Hide tutorial').click()
   await expect.poll(async () => (await current()).speed).toBe(0)
-  await expect(page.locator('.version')).toHaveText('v0.4.5-alpha.4')
+  await expect(page.locator('.version')).toHaveText('v0.4.5')
   const state = await current()
   const path = await page.evaluate(async state => {
     const { Valley } = await import('/src/game/engine.ts')

@@ -17,7 +17,7 @@ export const professionTerms = {
   researcher: { wage: 39, strain: 3, skill: 6 },
 } satisfies Record<Profession, { wage: number; strain: number; skill: number }>
 
-export const careerReasons = ['wage', 'stability', 'skills', 'nearby', 'demand', 'manual', 'existing', 'paused', 'full', 'district', 'unreachable', 'review'] as const
+export const careerReasons = ['idle', 'wage', 'stability', 'skills', 'nearby', 'demand', 'manual', 'existing', 'paused', 'full', 'district', 'unreachable', 'budget','season','unavailable','qualification','road','inactive','review'] as const
 export type CareerReason = typeof careerReasons[number]
 export interface CareerHistory { reviewed: number; changed: number; reason: CareerReason }
 

@@ -73,6 +73,14 @@ watch(selected, () => {
   role.value = site ? (findBuilding(state.value, site.kind)?.art === 'road' ? 'road-worker' : 'builder') : resident.value?.profession ?? ''
   siteId.value = props.initialSite ?? resident.value?.workplace ?? ''
 }, { immediate: true })
+const restriction=computed(()=>{
+  void props.tick
+  const site=sites.value.find(b=>b.uid===siteId.value)
+  const ids=selection.value.length?selection.value:[selected.value]
+  if(!role.value||!site||ids.every(id=>state.value.residents[id]?.workplace===site.uid&&state.value.residents[id]?.profession===role.value))return
+  const check=props.valley.residents.inspect(site,role.value,ids)
+  return check.reason??(check.standby?'standby':undefined)
+})
 function assign() { emit('action', props.valley.residents.assignBatch(selection.value.length ? selection.value : [selected.value], role.value || null, siteId.value || null)) }
 </script>
 <template>
@@ -130,6 +138,10 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
           <p v-if="resident.paidShift!==undefined">{{ t('finance.shift',{minutes:resident.paidShift}) }}</p>
           <p v-if="resident.profession">{{ t('v042.dailyRate', { wage: gold(dailyRate(resident)) }) }}</p>
           <p>{{ t('v042.reason.' + choiceReason) }}</p>
+          <p>{{t('ops.idle',{days:resident.idleDays??0})}} · {{t('ops.'+(resident.manualJob?'locked':!state.autoManage?'off':!resident.profession||(resident.idleDays??0)>=10?'seeking':resident.idleDays?'short':'regular'))}}</p>
+          <details v-if="resident.previousJobs?.length"><summary>{{t('ops.history')}}</summary>
+            <p v-for="(job,i) in resident.previousJobs" :key="i">{{t('ops.until',{day:job.day})}} · {{t('living.role.'+job.role)}}</p>
+          </details>
         </section>
         <label class="checkline"><input type="checkbox" :checked="resident.manualJob" @change="resident.manualJob = !resident.manualJob; emit('action', { ok: true, text: '' })" /> {{ t('phase.manual') }}</label>
         <label>{{ t('living.profession') }}<select v-model="role" @change="siteId = ''">
@@ -143,6 +155,7 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
           </option>
         </select></label>
         <button v-if="siteId" class="button" @click="emit('worksite', siteId)">{{ t('phase.viewWorksite') }}</button>
+        <p v-if="restriction">{{t('v042.reason.'+restriction)}}</p>
         <p v-if="role">{{ t(role === 'builder' && sites.some(site => site.uid === siteId && site.construction) ? 'worksite.builder' : 'living.work.' + role) }}</p>
         <p>{{ t('alpha.training', { level: resident.training ?? 0 }) }} · {{ t('alpha.selected', { count: selection.length || 1 }) }}</p>
         <p v-if="resident.produced">{{ t('alpha.totalOutput') }} · <span v-for="(amount, id) of resident.produced" :key="id">{{ n(amount) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>

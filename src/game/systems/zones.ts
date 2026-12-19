@@ -5,8 +5,8 @@ function fishable(s:GameState,pieces:Bounds[]){
   const w=terrain.get(s)
   if(!w)return false
   for(const r of pieces)for(let y=r.y;y<r.y+r.height;y++)for(let x=r.x;x<r.x+r.width;x++)
-    if(getTile(w,x,y)!=='water'||buildingAt(s,x,y))return false
-  return true
+    if(getTile(w,x,y)==='water'&&!buildingAt(s,x,y))return true
+  return false
 }
 import type { Building, GameState, Point } from '../../types/game'
 import { footprint } from '../footprint'
@@ -85,7 +85,7 @@ export function editZone(state: GameState, kind: ZoneKind, rect: Bounds, id?: nu
   const bounds = erase && selected ? selected.bounds.flatMap(piece => subtract(piece, area)) : union(selected?.bounds ?? [], [area])
   if (!bounds || bounds.length > MAX_PARTS) return undefined
   const added = selected?.bounds.reduce((parts, current) => parts.flatMap(piece => subtract(piece, current)), [area]) ?? [area]
-  if(!erase&&(selected?.kind??kind)==='fishing'&&!fishable(state,added))return undefined
+  if(bounds.length&&(selected?.kind??kind)==='fishing'&&!fishable(state,bounds))return undefined
   if (!erase && zoneConflict(state, selected?.kind ?? kind, added, id)) return undefined
   const zone = { id: selected?.id ?? state.zoneSerial++, kind: selected?.kind ?? kind, name: selected?.name ?? '', bounds }
   state.zones = bounds.length ? [...state.zones.filter(item => item.id !== zone.id), zone] : state.zones.filter(item => item.id !== zone.id)

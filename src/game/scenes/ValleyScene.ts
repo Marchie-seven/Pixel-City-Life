@@ -1,3 +1,8 @@
+import {skiff,jetty} from '../art/fishing'
+import {landing} from '../systems/fishing'
+import {marine} from '../../data/fishing'
+import {isPen} from '../../data/husbandry'
+import {COLOR_STEPS} from '../systems/calendar'
 import { faunaSprite } from '../art/fauna'
 import { phase,stepFraction } from '../systems/animals'
 import Phaser from 'phaser'
@@ -8,7 +13,7 @@ import { drawCarts } from './CartLayer'
 import { zoneEdges } from '../art/districtMap'
 import { zoneColors, type Zone } from '../systems/zones'
 import { footprint, type Orientation } from '../footprint'
-import { traceRoad, rectangle, PLAN_LIMIT, TILL_LIMIT, type PlanMode } from '../systems/planning'
+import { straightSpan, traceRoad, rectangle, PLAN_LIMIT, TILL_LIMIT, type PlanMode } from '../systems/planning'
 import { drawQuestMarks } from './questMarks'
 import { debugRules, developerBuild } from '../systems/debugRules'
 import { drawDebugOverlay } from './debugOverlay'
@@ -25,7 +30,7 @@ import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
 import { getTile, key, MAP_SIZE, noise, propAt, treeProp, TILE_SIZE, type Prop } from '../world'
 
-export interface Mode { tool: Tool; building: string; commissioned?: boolean; orientation: Orientation; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; planning?: PlanMode; quality: Quality }
+export interface Mode { tool: Tool; building: string; commissioned?: boolean; orientation: Orientation; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; planning?: PlanMode; bridgeOnly?: boolean; quality: Quality }
 export interface SceneHooks {
   valley: Valley
   mode: () => Mode
@@ -196,7 +201,7 @@ export class ValleyScene extends Phaser.Scene {
     this.lastPointer = { x: Math.floor(point.x / TILE_SIZE), y: Math.floor(point.y / TILE_SIZE) }
     const drag = this.drag
     if (!drag || this.hooks.mode().planning !== drag.mode || !pointer.isDown || (drag.last.x === this.lastPointer.x && drag.last.y === this.lastPointer.y)) return
-    if (drag.mode === 'road') drag.cells = traceRoad(drag.cells, this.lastPointer)
+    if (drag.mode === 'road') drag.cells = this.hooks.mode().bridgeOnly ? straightSpan(drag.origin,this.lastPointer) : traceRoad(drag.cells, this.lastPointer)
     else drag.cells = rectangle(drag.origin, this.lastPointer, drag.mode === 'till' ? TILL_LIMIT : PLAN_LIMIT)
     drag.last = this.lastPointer
     this.hooks.plan(drag.cells)
@@ -272,22 +277,43 @@ export class ValleyScene extends Phaser.Scene {
     this.canopies = []
     this.lampPoints = []
     const buildings = new Set<string>()
+    const moorings=new Set<string>()
     for (const b of state.buildings) {
       const def = findBuilding(state, b.kind)
       if (!def) continue
       const { width, height } = footprint(def, b.orientation)
       if (b.x + width < fromX || b.y + height < fromY || b.x > toX || b.y > toY) continue
-      const texture = this.texture('building-' + def.id + '-' + def.art + '-' + width + '-' + height + '-' + b.level + '-' + (b.orientation ?? 0), () => buildingSprite(def.art, width, height, b.level, def.id, b.orientation))
+      const snow=marine(b.kind)||isPen(b.kind)?Math.round(Math.max(0,1-Math.abs(phase/COLOR_STEPS-3))*4)/4:0
+      if(b.kind==='fish-pier'&&!b.construction){
+        const cast=landing(state,world,b)?.water
+        const free=(p:Point)=>getTile(world,p.x,p.y)==='water'&&!buildingAt(state,p.x,p.y)&&!moorings.has(key(p.x,p.y))
+        const sides=[[0,1],[-1,0],[1,0],[0,-1]]
+        for(const [dx,dy] of sides){
+          const x=b.x+(dx<0?-1:dx>0?2:0),y=b.y+(dy<0?-1:dy>0?2:1)
+          if(!free({x,y})||!free({x:x+dx,y:y+dy}))continue
+          const point={x:x+dx,y:y+dy}
+          if(cast&&point.x===cast.x&&point.y===cast.y)continue
+          moorings.add(key(x,y));moorings.add(key(point.x,point.y))
+          place('quay-'+b.uid,this.texture('wooden-jetty',jetty),x*16+8,y*16+8,-43,.5).setAngle(Math.atan2(dy,dx)*180/Math.PI)
+          const image=place('skiff-'+b.uid,this.texture('moored-skiff',skiff),point.x*16+8,point.y*16+15,-42,1)
+          this.swaying.push({image,phase:b.x,strength:3})
+          break
+        }
+      }
+      const texture = this.texture('building-' + snow + '-' + def.id + '-' + def.art + '-' + width + '-' + height + '-' + b.level + '-' + (b.orientation ?? 0), () => buildingSprite(def.art, width, height, b.level, def.id, b.orientation,snow))
       const y = (b.y + height) * TILE_SIZE
       const isPath = def.art === 'road'
-      if (isPath && !b.construction && b.kind === 'stone-road' && (b.x + b.y) % 4 === 0) {
+      const verge=isPath?roadMask(world,state,b.x,b.y):0
+      const postX=(b.x+((verge&10)===10?.5:.1))*TILE_SIZE
+      const postY=y-((verge&10)===10?14:7)
+      if (isPath && (verge===10||verge===5) && !b.construction && b.kind === 'stone-road' && (b.x + b.y) % 4 === 0) {
         const lamp = this.texture('road-post', () => {
           const image = document.createElement('canvas'); image.width = 9; image.height = 15
           const g = image.getContext('2d')!; g.fillStyle = '#4e5144'; g.fillRect(3, 3, 2, 12); g.fillRect(1, 0, 7, 6)
           g.fillStyle = '#dfbb76'; g.fillRect(2, 1, 5, 4); return image
         })
-        place('lamp-' + b.uid, lamp, (b.x + .18) * TILE_SIZE, y - 7, y - 6, 1)
-        this.lampPoints.push({ x: (b.x + .18) * TILE_SIZE, y: y - 19 })
+        place('lamp-' + b.uid, lamp, postX, postY, postY+1, 1)
+        this.lampPoints.push({ x: postX, y: postY-12 })
       }
       const sprite = b.construction ? this.texture('scaffold-' + width + ':' + height, () => this.scaffold(width, height)) : texture
       if (isPath && b.construction && !b.bridge) place('roadwork-' + b.uid, sprite, (b.x + .5) * TILE_SIZE, y - 1, -43, 1)
@@ -372,6 +398,7 @@ export class ValleyScene extends Phaser.Scene {
   }
   private drawActors(time: number) {
     const gear=this.fishingLayer.clear()
+    let crowded=false
     const { actors } = this.hooks.valley
     const known = new Set<string>()
     const view = this.cameras.main.worldView
@@ -387,6 +414,7 @@ export class ValleyScene extends Phaser.Scene {
       if (image.texture.key !== texture) image.setTexture(texture)
       const x = Math.round(actor.x * TILE_SIZE), y = Math.round(actor.y * TILE_SIZE)
       if (image.x !== x || image.y !== y) image.setPosition(x, y)
+      if(Math.abs(x-this.player.x)<12&&Math.abs(y-this.player.y)<18)crowded=true
       if (image.depth !== image.y) image.setDepth(image.y)
       const p=this.hooks.valley.state.residents[npc.id]
       if(p?.profession==='fisher'&&p.activity==='work'&&p.cast){
@@ -403,6 +431,13 @@ export class ValleyScene extends Phaser.Scene {
         gear.fillStyle(0xffcf7b).fillRect(x-9,y-7,9,1)
         gear.fillStyle(0xaaf4fa).fillRect(x-8,y-11,6,3).fillRect(x-3,y-12,2,5)
       }
+    }
+    if(crowded){
+      const {x,y}=this.player
+      this.player.setDepth(10994)
+      gear.lineStyle(2,0x483032,.9).strokeEllipse(x,y+2,16,5)
+      gear.lineStyle(1,0xffeb9b).strokeEllipse(x,y+2,16,5)
+      gear.fillStyle(0xffdf71).fillTriangle(x-4,y-24,x+4,y-24,x,y-20)
     }
     for (const [id, image] of this.actors) if (!known.has(id)) { image.destroy(); this.actors.delete(id) }
   }

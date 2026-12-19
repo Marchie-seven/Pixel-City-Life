@@ -8,8 +8,8 @@ import type { GameState } from '../types/game'
 import { cityStats, stages } from '../game/systems/economy'
 import type { AdviceAction } from '../game/systems/advisor'
 import TownCouncil from './TownCouncil.vue'
-const props = defineProps<{ state: GameState; tick: number; ledger: boolean }>()
-const emit = defineEmits<{ navigate: [action: AdviceAction | 'research' | 'policies' | 'journal'] }>()
+const props = defineProps<{ valley: import('../game/engine').Valley; state: GameState; tick: number; ledger: boolean }>()
+const emit = defineEmits<{ changed:[]; navigate: [action: AdviceAction | 'research' | 'policies' | 'journal'] }>()
 const stats = computed(() => { void props.tick; return cityStats(props.state) })
 const range = ref<'cash' | 'resources'>('cash')
 const resource = ref('food')
@@ -40,7 +40,7 @@ const today = computed(() => { void props.tick; return [props.state.dayIncome, p
     </article></div>
   </div>
   <div v-else>
-    <FinancePanel :state="state" />
+    <FinancePanel @changed="emit('changed')" :valley="valley" :tick="tick" :state="state" />
     <div class="stat-grid">
       <div><Coins :size="18" /><small>{{ t('ledger.treasury') }}</small><strong>{{ gold(state.gold) }}</strong></div>
       <div><ArrowUpRight :size="18" /><small>{{ t('ledger.todayIncome') }}</small><strong>{{ gold(today[0]) }}</strong></div>

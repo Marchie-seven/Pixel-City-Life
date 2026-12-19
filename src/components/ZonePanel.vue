@@ -138,7 +138,11 @@ function select(id?: number) {
 function apply(action: 'new' | 'add' | 'erase') {
   if (!draft.value) return
   const zone = editZone(props.valley.state, kind.value, draft.value, action === 'new' ? undefined : selectedId.value, action === 'erase')
-  if (!zone) { emit('failure', { ok: false, text: msg('v041.zoneInvalid') }); return }
+  if (!zone) {
+    const fishing=(action==='new'?kind.value:selected.value?.kind)==='fishing'
+    emit('failure',{ok:false,text:msg(fishing?'fish.invalid':'v041.zoneInvalid')})
+    return
+  }
   select(zone.bounds.length ? zone.id : undefined)
   cancel()
   change()

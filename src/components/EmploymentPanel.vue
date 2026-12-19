@@ -7,9 +7,9 @@ import { homeValue, listingPrice } from '../game/systems/residentEconomy'
 import { housingSummary, homeCapacity } from '../game/systems/housing'
 import { gold, n, t, contentT } from '../i18n'
 
-const props = defineProps<{ valley: Valley }>()
+const props = defineProps<{ valley: Valley; tick:number }>()
 const emit = defineEmits<{ residents: [] }>()
-const report = computed(() => employmentReport(props.valley))
+const report = computed(() => { void props.tick; return employmentReport(props.valley) })
 const finances=computed(()=>{
   const s=props.valley.state, c=s.counters
   const capacity=housingSummary(s).total
@@ -44,12 +44,15 @@ const finances=computed(()=>{
       <dl class="migration-facts"><div v-for="(value,key) in finances.stats" :key="key"><dt>{{t('house.'+key)}}</dt><dd>{{value}}</dd></div></dl>
       <p v-for="{b,price} in finances.offers" :key="b.uid">{{t('house.offer')}} · {{contentT(valley.state.content,'buildings',b.kind,'name')}} ({{b.x}}, {{b.y}}) · {{gold(price)}}</p>
     </details>
-    <div class="industry-table"><table>
+    <p>{{t('v042.slotHelp')}}</p>
+    <div class="industry-table" style="overflow-x:auto"><table>
       <thead><tr>
         <th scope="col">{{ t('living.profession') }}</th>
         <th scope="col">{{ t('v042.wageColumn') }}</th>
         <th scope="col">{{ t('v042.workers') }}</th>
         <th scope="col">{{ t('v042.capacity') }}</th>
+        <th scope="col">{{t('finance.needed')}}</th>
+        <th scope="col">{{t('finance.capacity')}}</th>
         <th scope="col">{{ t('v042.vacancies') }}</th>
       </tr></thead>
       <tbody><tr v-for="row in report.byRole" :key="row.role">
@@ -57,9 +60,16 @@ const finances=computed(()=>{
         <td>{{ gold(professionTerms[row.role].wage) }}</td>
         <td>{{ n(row.workers) }}</td>
         <td>{{ n(row.capacity) }}</td>
+        <td>{{n(row.needed)}}</td>
+        <td>{{n(row.affordable)}}</td>
         <td>{{ n(row.vacancies) }}</td>
       </tr></tbody>
     </table></div>
+    <details class="worksite-card"><summary>{{t('v042.restrictions')}}</summary>
+      <template v-for="row in report.byRole" :key="row.role">
+        <p v-for="[key,count] of row.limited" :key="key">{{t('living.role.'+row.role)}} × {{count}} · {{t(key==='full'?'v042.lowDemand':'v042.reason.'+key)}}</p>
+      </template>
+    </details>
     <p>{{ t('v042.sharedJobs') }}</p>
     <section v-if="report.reasons.length" class="worksite-card">
       <h3>{{ t('v042.unemployment') }}</h3>

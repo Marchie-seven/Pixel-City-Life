@@ -477,10 +477,10 @@ function reportView(next: Interaction | undefined, fps: number, markers: QuestMa
 }
 const hooks = computed<SceneHooks>(() => ({
   valley: valley.value, use: useTile, cancel: cancelBuild, plan: points => { planPoints.value = points },
-  selection: () => ({ points: planPoints.value, valid: !!draft.value?.outcome.ok, invalid: draft.value?.invalid ?? [] }), zoom, view: reportView, translate, language: () => locale.value,
+  selection: () => ({ points: draft.value && (draft.value.lane||draft.value.width>1) ? [...draft.value.effective,...draft.value.invalid] : planPoints.value, valid: !!draft.value?.outcome.ok, invalid: draft.value?.invalid ?? [] }), zoom, view: reportView, translate, language: () => locale.value,
   input: () => ({ x: Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft')),
     y: Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup')) }),
-  mode: () => ({ tool: tool.value, building: blueprint.value, commissioned: commissioned.value, orientation: orientation.value, manage: managing.value, zoom: settings.value.zoom, planning: planning.value, suspended: intro.value || !!panel.value || game.switchingTest, livePanel: !intro.value && !game.switchingTest && (panel.value === 'research' || panel.value === 'residents' || panel.value === 'industry' || panel.value === 'manage' && !!building.value?.construction || panel.value === 'developer' && game.testing), quality: settings.value.quality }),
+  mode: () => ({ tool: tool.value, building: blueprint.value, commissioned: commissioned.value, orientation: orientation.value, manage: managing.value, zoom: settings.value.zoom, planning: planning.value, bridgeOnly: planKind.value==='timber-deck', suspended: intro.value || !!panel.value || game.switchingTest, livePanel: !intro.value && !game.switchingTest && (panel.value === 'research' || panel.value === 'residents' || panel.value === 'industry' || panel.value === 'manage' && !!building.value?.construction || panel.value === 'developer' && game.testing), quality: settings.value.quality }),
 }))
 watch(settings, next => audio.cinematic(intro.value, next), { deep: true, immediate: true })
 watch(intro, playing => { audio.cinematic(playing, settings.value); if (playing) keys.clear() })
@@ -568,8 +568,17 @@ onUnmounted(() => {
               <button :title="t('hud.fullscreen')" :aria-label="t('hud.fullscreen')" @click="fullscreen"><Expand :size="16" /></button>
               <button :title="t(settings.rail ? 'hud.railHide' : 'hud.railShow')" :aria-label="t(settings.rail ? 'hud.railHide' : 'hud.railShow')" :aria-expanded="settings.rail" @click="game.updateSetting('rail', !settings.rail)"><component :is="settings.rail ? PanelRightClose : PanelRightOpen" :size="16" /></button>
             </div>
-            <div v-if="planning" class="plan-toolbar">
-              <div><strong>{{ t('alpha.mode.' + planning) }}</strong><small>{{ t('alpha.dragHint') }} · {{ t('district.cancelBuild') }}</small></div>
+            <div v-if="planning" class="plan-toolbar" :class="{ 'dirt-toolbar': planning==='road' && ['road','dirt-2','dirt-3'].includes(planKind) }">
+              <div class="road-width" v-if="planning==='road' && ['road','dirt-2','dirt-3'].includes(planKind)">
+                <strong>{{t('ops.width')}}</strong>
+                <div class="road-width-options">
+                <button v-for="(kind,i) in ['road','dirt-2','dirt-3']" :key="kind" class="button" :class="{primary:planKind===kind}" :aria-pressed="planKind===kind" @click="planKind=kind">{{t('ops.tiles',{n:i+1})}}</button>
+                </div>
+                <small>{{t('ops.widthHint')}}</small>
+              </div>
+              <div class="plan-actions">
+              <div v-if="planKind.startsWith('wide-')"><button class="button" @click="planKind=planKind==='wide-right'?'wide-left':'wide-right'">{{t('ops.widen')}} · {{t(planKind==='wide-right'?'ops.right':'ops.left')}}</button><small>{{t('ops.side')}}</small></div>
+              <div v-else><strong>{{ t('alpha.mode.' + planning) }}</strong><small>{{ t('alpha.dragHint') }} · {{ t('district.cancelBuild') }}</small></div>
               <div v-if="draft"><strong>{{ t('alpha.planQuote', { count: draft.effective.length, cost: gold(draft.cost), energy: draft.energy }) }}</strong>
                 <small v-if="draft.bridgeLength">{{ t('projects.bridge', { length: draft.bridgeLength }) }}</small>
                 <small v-if="draft.staged">{{ t('v041.roadCommission') }}</small>
@@ -579,6 +588,7 @@ onUnmounted(() => {
                 <small v-if="Object.keys(draft.materials).length">{{ materialLabels(state, draft.materials).map(translate).join(' · ') }}</small>
                 <small v-if="!draft.outcome.ok">{{ translate(draft.outcome.text) }}</small></div>
               <button class="button primary" :disabled="!draft?.outcome.ok" @click="commitPlan">{{ t('alpha.applyPlan') }}</button>
+              </div>
               <button class="icon-button" :aria-label="t('hud.exitBuild')" @click="cancelBuild"><X :size="16" /></button>
             </div>
             <div v-else-if="blueprint || managing" class="map-mode" :data-orientation="blueprint ? orientation : undefined">
@@ -715,13 +725,13 @@ onUnmounted(() => {
           <button class="button" @click="show('policies')"><BookOpen :size="16" />{{ t('alpha.policies') }}</button>
         </div>
         <div v-if="page.name === 'city'" class="worksite-card"><label class="checkline"><input type="checkbox" :checked="state.autoManage" @change="state.autoManage = !state.autoManage; game.dirty()" /> {{ t('phase.automatic') }}</label><p>{{ t('phase.automaticHelp') }}</p></div>
-        <CityPanel :state="state" :tick="valley.revision" :ledger="page.name === 'ledger'" @navigate="action => action === 'help' ? openGuide('building') : show(action)" />
+        <CityPanel @changed="valley.refresh(); game.dirty(); game.refresh()" :valley="valley" :state="state" :tick="valley.revision" :ledger="page.name === 'ledger'" @navigate="action => action === 'help' ? openGuide('building') : show(action)" />
       </template>
       <div v-else-if="page.name === 'residents'">
         <button class="button" @click="show('zones')">{{ t('panel.zones') }}</button>
         <ResidentPanel :key="page.id" :initial-site="page.site" :valley="valley" :tick="miniTick" @action="result => report(result, true)" @locate="show('map')" @worksite="site => show('map', false, false, site)" />
       </div>
-      <EmploymentPanel v-else-if="page.name === 'employment'" :valley="valley" @residents="show('residents')" />
+      <EmploymentPanel v-else-if="page.name === 'employment'" :tick="valley.revision" :valley="valley" @residents="show('residents')" />
       <ResearchPanel v-else-if="page.name === 'research'" :state="state" :tick="miniTick" @action="result => report(result, true)" @build="show('build')" />
       <RegionPanel v-else-if="page.name === 'region'" :state="state" :tick="miniTick" @action="result => report(result, true)" />
       <IndustryPanel v-else-if="page.name === 'industry'" :valley="valley" :tick="miniTick" />
@@ -795,7 +805,7 @@ onUnmounted(() => {
 
       <div v-else-if="page.name === 'build'">
         <div class="build-toolbar"><span><Grid2X2 :size="16" /> {{ t('build.select') }}</span><button class="button" @click="managing = true; blueprint = ''; close()"><Hammer :size="16" /> {{ t('build.manage') }}</button></div>
-        <div class="button-row plan-entry"><button class="button" @click="planMode('road','timber-deck')">{{t('fish.bridge')}}</button><button class="button" @click="planMode('till')">{{ t('alpha.mode.till') }}</button><button class="button" @click="planMode('plant')">{{ t('alpha.mode.plant') }}</button><button class="button" @click="show('bulk')">{{ t('alpha.bulk') }}</button><button class="button" @click="show('zones')">{{ t('panel.zones') }}</button></div>
+        <div class="button-row plan-entry"><button class="button" @click="planMode('road','wide-right')">{{t('ops.widen')}}</button><button class="button" @click="planMode('road','timber-deck')">{{t('fish.bridge')}}</button><button class="button" @click="planMode('till')">{{ t('alpha.mode.till') }}</button><button class="button" @click="planMode('plant')">{{ t('alpha.mode.plant') }}</button><button class="button" @click="show('bulk')">{{ t('alpha.bulk') }}</button><button class="button" @click="show('zones')">{{ t('panel.zones') }}</button></div>
         <p v-if="commissioned">{{ t('worksite.help') }}</p>
         <details v-if="orders.length" class="worksite-card">
           <summary>{{ t('projects.queue', { count: orders.length }) }}</summary>
@@ -831,6 +841,7 @@ onUnmounted(() => {
           <button class="button primary" @click="show('residents', false, false, building.uid)">{{ t(buildingDef.art === 'road' ? 'v041.assignRoad' : 'worksite.assign') }}</button>
         </div>
         <div class="choice-list">
+          <button v-if="!constructionStatus && buildingDef.jobs && !buildingDef.housing && ['farm','warehouse','workshop','market'].includes(buildingDef.art) && !['builders-guild','roadworks'].includes(building.kind)" class="button" @click="building.suspended=!building.suspended; valley.refresh(); game.dirty(); game.refresh()">{{t(building.suspended?'ops.resume':'ops.pause')}}</button>
           <button v-if="!buildingAction && !constructionStatus && !building.owner" class="button" :disabled="building.level >= 3 || buildingDef.art === 'road'" :title="upgradeCost ? translate(buildCostCheck(state, upgradeCost.price, upgradeCost.materials).text) || t('method.upgrade') : t('feedback.upgradeLimit')" @click="buildingAction = 'upgrade'">{{ t('build.upgrade', { price: gold(upgradeCost?.price ?? 0) }) }} <small>{{ upgradeCost ? formatMaterials(upgradeCost.materials) : '' }}</small></button>
           <div v-if="buildingAction === 'upgrade' && upgradeCost" class="notice">
             <strong>{{ t('dev.upgradePreview', { level: building.level + 1, price: gold(upgradeCost.price) }) }}</strong><p>{{ formatMaterials(upgradeCost.materials) }}</p>

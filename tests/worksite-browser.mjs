@@ -30,7 +30,7 @@ async function save(close = true) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(process.env.PCL_URL ?? 'http://127.0.0.1:5173/')
-  await expect(page.locator('.version')).toHaveText('v0.4.5-alpha.4')
+  await expect(page.locator('.version')).toHaveText('v0.4.5')
   await button('Skip prologue').click()
   await button('Pause time').click()
   await expect.poll(async () => (await archive())?.state.speed).toBe(0)

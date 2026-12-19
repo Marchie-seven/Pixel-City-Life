@@ -1,9 +1,10 @@
-import {fishery} from '../../data/fishing'
+import {capacity,operation,recipeOrder} from './operations'
+import {offer,candidate,assess} from './staffing'
 import {fishCatch,landing} from './fishing'
 import { tagStock, hasRations } from './supply'
 import { livingRate, type Living } from './consumption'
-import { tend } from './animals'
-import { isPen } from '../../data/husbandry'
+import { needsCare,tend } from './animals'
+
 import { hiringPlan,rate,payer } from './payroll'
 import { WAGE_MINUTES } from './career'
 import { managedIndustries } from '../../data/regional-content'
@@ -38,8 +39,13 @@ const workplaces: Record<Profession, string[]> = {
 }
 export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
 export interface Resident extends Point {
+  seasonalFarm?:string
+  goodsSource?:string
+  catchSource?:string
   cast?:Point
   life?: Living; shopping?:number
+  idleDays?:number
+  previousJobs?:{day:number;role:Profession}[]
   paidShift?:number
   account?: PersonalAccount
   career?: CareerHistory
@@ -81,8 +87,9 @@ export function jobSites(state: GameState, profession: Profession) {
     const def = findBuilding(state, building.kind)
     const exclusive: Partial<Record<string, Profession>> = { 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger', roadworks: 'road-worker' }
     if (profession === 'builder' && building.construction && def && def.art !== 'road') return true
-    if(fishery(building.kind)||profession==='fisher')return fishery(building.kind)&&profession==='fisher'&&!building.construction
-    if(isPen(building.kind)||profession==='herder')return isPen(building.kind)&&profession==='herder'&&!building.construction
+    const config=operation(def)
+    if(config&&profession!=='builder')return !building.construction&&profession===config.role
+    if(profession==='fisher'||profession==='herder')return false
     if (!def || exclusive[building.kind] && exclusive[building.kind] !== profession) return false
     if (profession === 'road-worker') return building.kind === 'roadworks' && !building.construction || def.art === 'road' && !!building.construction
     return (profession === 'builder' ? def.art !== 'road' : !building.construction && def.jobs > 0 && workplaces[profession].includes(def.art))
@@ -90,7 +97,7 @@ export function jobSites(state: GameState, profession: Profession) {
 }
 export function workSlots(state: GameState, building: Building, role?: Profession) {
   const def = findBuilding(state, building.kind)
-  if((isPen(building.kind)||fishery(building.kind))&&!constructionRole(role))return def?.jobs??0
+  if(def&&!constructionRole(role))return capacity(def,building.level)
   return def ? constructionRole(role) && !['builders-guild', 'roadworks'].includes(building.kind) ? scaffoldSlots(def) : def.jobs * building.level : 0
 }
 export function vacancies(state: GameState, building: Building, except?: string, role?: Profession) {
@@ -121,7 +128,7 @@ export class ResidentLife {
   private consignments = new WeakMap<Resident, object>()
   private deliveries = new Map<string, string>()
   revision = 0
-  constructor(private state: GameState, private world: World, private nav: Navigation) {
+  constructor(readonly state: GameState, readonly world: World, readonly nav: Navigation) {
     this.farms = new FarmWork(state, world, nav)
     for (const prop of world.props.values()) {
       const item = prop.kind === 'rock' ? 'stone' : treeProp(prop.kind) ? 'wood' : undefined
@@ -212,6 +219,23 @@ export class ResidentLife {
     const building = uid && this.homesById.get(uid)
     if (building) return this.sitePoint(building)
   }
+  inspect(site:Building,role:Profession,ids:string[]){
+    const s=this.state,selected=new Set(ids)
+    const job=offer(s,this,site,role,workSlots(s,site,role))
+    const occupied=Object.entries(s.residents).filter(([id,p])=>!selected.has(id)&&p.workplace===site.uid&&p.profession&&constructionRole(p.profession)===constructionRole(role)).length
+    const budget=hiringPlan(s,selected)
+    const result=assess(job,occupied,budget,true)
+    let cash=result.cash
+    let reason=result.reason
+    for(const id of ids){
+      const p=s.residents[id]
+      if(!p)continue
+      reason??=candidate(this,job,p,cash)
+      cash-=rate(p,role)
+    }
+    if(ids.length>(result.standby?job.capacity:job.slots)-occupied)reason??='full'
+    return {...result,reason}
+  }
   assign(id: string, profession: Profession | null, uid: string | null) {
     const person = Object.hasOwn(this.state.residents, id) && this.state.residents[id]
     if (!person || !this.actors[id]) return outcome(false, 'residentMissing')
@@ -219,9 +243,12 @@ export class ResidentLife {
     if (profession) {
       const site = jobSites(this.state, profession).find(entry => entry.uid === uid)
       if (!site || site.condition <= 0 && !site.construction) return outcome(false, 'workplaceInvalid')
-      if ((person.profession!==profession||person.workplace!==uid) && hiringPlan(this.state,new Set([id])).available(site,profession,true)<rate(person,profession)) return outcome(false,'budget')
-      if (!vacancies(this.state, site, id, profession)) return outcome(false, 'workplaceFull')
+      if(person.profession!==profession||person.workplace!==uid){
+        const {reason}=this.inspect(site,profession,[id])
+        if(reason)return {ok:false,text:msg(reason==='budget'?'living.budget':'v042.reason.'+reason)}
+      }
     }
+    delete person.seasonalFarm
     person.manualJob = true
     person.career = { reviewed: this.state.day, changed: this.state.day, reason: 'manual' }
     if (person.profession === profession && person.workplace === (profession ? uid : null)) return outcome(true, profession ? 'assigned' : 'unassigned')
@@ -239,13 +266,12 @@ export class ResidentLife {
     if (profession) {
       const site = jobSites(this.state, profession).find(building => building.uid === uid && (building.condition > 0 || building.construction))
       if (!site) return outcome(false, 'workplaceInvalid')
-      const required=selected.reduce((sum,id)=>sum+rate(this.state.residents[id],profession),0)
-      if(hiringPlan(this.state,new Set(selected)).available(site,profession,true)<required) return outcome(false,'budget')
-      const existing = selected.filter(id => this.state.residents[id].workplace === uid && !!this.state.residents[id].profession && constructionRole(profession) === constructionRole(this.state.residents[id].profession)).length
-      if (vacancies(this.state, site, undefined, profession) + existing < selected.length) return outcome(false, 'workplaceFull')
+      const {reason}=this.inspect(site,profession,selected)
+      if(reason)return {ok:false,text:msg(reason==='budget'?'living.budget':'v042.reason.'+reason)}
     }
     for (const id of selected) {
       const resident = this.state.residents[id]
+      delete resident.seasonalFarm
       resident.manualJob = true
       resident.career = { reviewed: this.state.day, changed: this.state.day, reason: 'manual' }
       if (resident.profession === profession && resident.workplace === (profession ? uid : null)) continue
@@ -270,6 +296,11 @@ export class ResidentLife {
     this.targets.delete(id)
   }
   private resetAssignment(id: string) {
+    const p=this.state.residents[id]
+    if(p.profession){
+      p.previousJobs=[...(p.previousJobs??[]),{day:this.state.day,role:p.profession}].slice(-6)
+    }
+    p.idleDays=0
     this.release(id)
     this.deliveries.delete(id)
     this.guildCrews.delete(id)
@@ -398,7 +429,7 @@ export class ResidentLife {
   }
   private go(actor: Walker, point: Point, approach = 0) {
     const id = Math.floor(point.x) + ',' + Math.floor(point.y) + '/' + approach
-    if (actor.goal !== id || actor.topology !== this.nav.roadVersion && actor.step < actor.path.length) {
+    if (actor.goal !== id || actor.topology !== this.nav.roadVersion && (!actor.path.length || actor.step < actor.path.length)) {
       const cached = this.nav.cachedRoute(actor, point, approach)
       if (!cached && this.routeBudget <= 0) { this.stay(actor); return false }
       if (!cached) this.routeBudget--
@@ -422,7 +453,7 @@ export class ResidentLife {
   }
   private deliver(id: string, person: Resident, actor: Walker, fallback: Point, force: boolean) {
     const state = this.state
-    const worksite = state.buildings.find(b => b.uid === person.workplace && rawWorksite(b.kind))
+    const worksite = !person.goodsSource && !person.cargo.fish && state.buildings.find(b => b.uid === person.workplace && rawWorksite(b.kind))
     if (worksite) {
       this.deliveries.set(id, worksite.uid)
       person.activity = 'deliver'
@@ -445,10 +476,13 @@ export class ResidentLife {
         .find(b => this.nav.canReach(actor, this.sitePoint(b), person.cargo.fish?1:3))
     this.deliveries.set(id, depot?.uid ?? '')
     person.activity = 'deliver'
-    const fishSite=person.cargo.fish&&person.workplace?this.buildings.get(person.workplace):undefined
-    const target = depot ? this.sitePoint(depot) : fishSite?this.sitePoint(fishSite):fallback
+    const sourceSite=person.catchSource??person.workplace
+    const fishSite=person.cargo.fish&&sourceSite?this.buildings.get(sourceSite):undefined
+    const target = depot ? this.sitePoint(depot) : fishSite&&this.nav.canReach(actor,this.sitePoint(fishSite),1)?this.sitePoint(fishSite):fallback
     const arrived = this.go(actor, target, person.cargo.fish?1:3)
-    const room = storage(state) - byCount(state.bag)
+    // Leave collection space for perishable batches when bulk harvests arrive.
+    const reserve=!person.cargo.fish?Math.min(Math.floor(storage(state)/10),Object.keys(state.ecology?.pens??{}).length*6):0
+    const room = storage(state) - byCount(state.bag) - reserve
     if (arrived && room <= 0) {
       if (person.profession === 'farmer') this.farms.setIssue(id, 'storage')
     } else if (!force && arrived) {
@@ -460,7 +494,17 @@ export class ResidentLife {
         if (moved === amount) delete person.cargo[item]
         else person.cargo[item] -= moved
       }
-      if (byCount(cargo)) { updateBag(state, cargo, 'transfer'); if(person.workplace)tagStock(state,person.workplace,cargo); this.revision++ }
+      if (byCount(cargo)) {
+        updateBag(state,cargo,'transfer')
+        const {fish,...other}=cargo
+        const supplier=person.catchSource??person.workplace
+        if(fish&&supplier)tagStock(state,supplier,{fish})
+        const origin=person.goodsSource??person.workplace
+        if(origin)tagStock(state,origin,other)
+        if(!byCount(person.cargo))delete person.goodsSource
+        if(!person.cargo.fish)delete person.catchSource
+        this.revision++
+      }
       if (!byCount(person.cargo)) this.deliveries.delete(id)
     }
   }
@@ -613,6 +657,7 @@ export class ResidentLife {
   private work(id: string, person: Resident, actor: Walker, site: Building, force: boolean, elapsed: number) {
     const { state, world } = this, profession = person.profession!
     const def = findBuilding(state, site.kind)!
+    if(site.suspended&&!site.construction)return this.idle(person,actor,'waiting')
     const location = this.sitePoint(site)
     let point = location, resource: Point | undefined, handoff: Resident | undefined, approach = 3
     if (site.bridge && constructionRole(profession)) {
@@ -621,7 +666,7 @@ export class ResidentLife {
       point = bank
       approach = 0
     }
-    const shore=profession==='fisher'?landing(state,world,site):undefined
+    const shore=profession==='fisher'?landing(state,world,site,p=>this.nav.canReach(actor,p)):undefined
     if(profession==='fisher'){
       if(!shore||!shore.stock){this.idle(person,actor,shore?'waiting-input':'waiting-zone');return}
       person.cast=shore.water
@@ -660,7 +705,7 @@ export class ResidentLife {
       const ids = new Map([...this.nearby(location.x - 14, location.y - 14, location.x + 14, location.y + 14)].map(npc => [state.residents[npc.id], npc.id]))
       const workers = ids.keys()
       handoff = this.reserve(id, workers, actor, p => 'cargo:' + ids.get(p), 0,
-        p => p !== person && p.profession !== 'hauler' && !p.cargo.fish && !rawWorksite(this.buildings.get(p.workplace ?? '')?.kind ?? '') && byCount(p.cargo) > 0 && inWorkDistrict(state, site, undefined, p) && Math.hypot(p.x - location.x, p.y - location.y) <= 14)
+        p => p !== person && p.profession !== 'hauler' && !p.goodsSource && !p.cargo.fish && !rawWorksite(this.buildings.get(p.workplace ?? '')?.kind ?? '') && byCount(p.cargo) > 0 && inWorkDistrict(state, site, undefined, p) && Math.hypot(p.x - location.x, p.y - location.y) <= 14)
       if (handoff) { point = handoff; approach = 0 }
     } else if (profession === 'farmer') {
       const next = this.farms.target(id, actor, site)
@@ -677,8 +722,7 @@ export class ResidentLife {
       return
     }
     if(profession==='herder'){
-      const pen=state.ecology?.pens[site.uid]
-      if(!pen||pen.cared===state.day||!state.ecology!.animals.some(a=>a.pen===site.uid)){
+      if(!needsCare(state,site,id)){
         this.idle(person,actor,'waiting');return
       }
     }
@@ -709,7 +753,7 @@ export class ResidentLife {
     const recipe = site.recipe === 'tools' && site.kind === 'workshop' ? { input: { lumber: 1, brick: 2 }, output: { 'tool-kit': 1 } } : def
     const missing = constructionRole(profession) ? site.construction ? Object.keys(constructionMissing(state, site.construction)).length : stock(state, 'wood') < 1
       : profession === 'artisan' && Object.entries(recipe.input).some(([item, quantity]) => stock(state, item) < quantity)
-    if (missing) {
+    if (missing || profession==='artisan'&&def.operation==='recipe'&&!recipeOrder(state,site,def)) {
       person.activity = 'waiting-input'
       if (byCount(person.cargo)) this.deliver(id, person, actor, location, force)
       return
@@ -734,20 +778,21 @@ export class ResidentLife {
       return
     }
     labor.stretch += elapsed
-    const required = WORK_RULES[profession].minutes * 100
+    const required = (def.operation==='recipe'?def.batchMinutes??WORK_RULES[profession].minutes:WORK_RULES[profession].minutes)*100
     labor.points += contribution
     if (labor.points < required) return
     labor.points -= required
     if(profession==='fisher'&&shore){
       const n=fishCatch(state,world,site,shore.water)
       if(n){
+        person.catchSource=site.uid
         person.cargo.fish=(person.cargo.fish??0)+n
         this.recordProduction(person,site,'fish',n)
         this.revision++
       }
       return
     }
-    if(profession==='herder'){tend(state,site);this.revision++;return}
+    if(profession==='herder'){tend(state,site,id);this.revision++;return}
     if (profession === 'farmer') {
       const before = { ...person.cargo }
       const worked = this.farms.perform(id, person, point)
@@ -769,13 +814,16 @@ export class ResidentLife {
       this.recordProduction(person, site, item, amount)
       actor.tool = item === 'wood' ? 'axe' : 'pick'
     } else if (handoff) {
-      person.cargo = { ...handoff.cargo }; handoff.cargo = {}; this.release(id)
+      person.cargo = { ...handoff.cargo }; person.goodsSource=handoff.workplace??undefined; handoff.cargo = {}; this.release(id)
       this.revision++
     } else if (profession === 'builder') {
       updateBag(state, { wood: -1 }); site.condition = Math.min(100, site.condition + 6)
       this.revision++
     } else if (profession === 'artisan') {
-      removeResources(state, recipe.input, site.uid)
+      if(def.operation==='recipe'){
+        if(!recipeOrder(state,site,def,true))return
+        person.goodsSource=site.uid
+      }else removeResources(state, recipe.input, site.uid)
       industryDay(state, site.uid).attempts++; industryDay(state, site.uid).batches++
       for (const [item, amount] of Object.entries(recipe.output)) {
         person.cargo[item] = (person.cargo[item] ?? 0) + amount

@@ -1,3 +1,4 @@
+import {validLoan} from '../game/systems/loans'
 import {withFishing} from '../data/fishing'
 import { ages } from '../game/systems/animals'
 import { isPen, ranches } from '../data/husbandry'
@@ -57,7 +58,7 @@ export function decodeSave(input: unknown): SavedGame {
   invariant(typeof state.seed === 'string' && state.seed.trim().length && state.seed.length <= 80, 'seed')
   invariant(position(state.player, true) && object(state.player) && finite(state.player.energy, 0, 100) && ['up', 'down', 'left', 'right'].includes(String(state.player.direction)), 'player')
   invariant(state.units===undefined || object(state.units) && Object.entries(state.units).every(([k,u])=>
-    /^(public|legacy|escrow|site:.+)$/.test(k) && object(u) && ['balance','income','wages','startup','history','days','average','debt','transfer'].every(f=>whole(u[f],0,Number.MAX_SAFE_INTEGER))), 'unit accounts')
+    /^(public|legacy|escrow|site:.+)$/.test(k) && object(u) && validLoan(u.loan) && (u.rejectedDay===undefined||whole(u.rejectedDay,1,1e9)) && ['capital','pendingCapital','maintenance'].every(f=>u[f]===undefined||whole(u[f],0,1e9)) && ['balance','income','wages','startup','history','days','average','debt','transfer'].every(f=>whole(u[f],0,Number.MAX_SAFE_INTEGER))), 'unit accounts')
   invariant(whole(state.day, 1, 1000000) && whole(state.minute, 0, 1439) && [0, 1, 2, 4].includes(Number(state.speed)) && typeof state.speed === 'number' && ['Clear', 'Cloudy', 'Rain', 'Snow'].includes(String(state.weather)), 'calendar')
   invariant(state.fisheries===undefined||object(state.fisheries)&&Object.entries(state.fisheries).every(([id,v])=>
     /^(sea|lake|river)-(?:[0-9]|1[0-5])-(?:[0-9]|1[0-5])$/.test(id)&&object(v)&&whole(v.day,1)&&whole(v.remaining,0,80)),'state')
@@ -106,6 +107,8 @@ export function decodeSave(input: unknown): SavedGame {
   for (const building of state.buildings) {
     invariant(object(building) && position(building) && typeof building.uid === 'string' && !buildingIds.has(building.uid) && typeof building.kind === 'string' && whole(building.level, 1, 3) && whole(building.condition, 0, 100) && (building.original === undefined || typeof building.original === 'boolean'), 'building')
     const def = buildingDefs.get(building.kind)
+    invariant((building.suspended===undefined||typeof building.suspended==='boolean')&&
+      (building.widened===undefined||building.widened===true&&def?.art==='road'&&!building.bridge),'operation flags')
     invariant(def && (building.orientation === undefined || whole(building.orientation, 0, 3)), 'footprint')
     invariant((building.name === undefined || typeof building.name === 'string' && building.name.trim().length > 0 && building.name.length <= 42)
       && (building.workZone === undefined || whole(building.workZone, 1)) && (building.recipe === undefined || building.recipe === 'tools' && building.kind === 'workshop'), 'building')
@@ -192,6 +195,8 @@ export function decodeSave(input: unknown): SavedGame {
       && [person.account.lastSettlement,person.account.moved].every(n=>n===undefined||whole(n))
       && (person.account.history===undefined || Array.isArray(person.account.history) && person.account.history.length<=12 && person.account.history.every(row=>object(row)&&whole(row.day)&&whole(row.amount,-1e9)&&['food','goods','purchase','commission','refund','wage'].includes(String(row.kind)))) && whole(person.account.lifetimeWages)
       && (person.account.wageUnits === undefined || whole(person.account.wageUnits, 0, WAGE_MINUTES * 65)))
+    && (person.idleDays===undefined||whole(person.idleDays,0,1000000))
+    && (person.previousJobs===undefined||Array.isArray(person.previousJobs)&&person.previousJobs.length<=6&&person.previousJobs.every(j=>object(j)&&whole(j.day,1,1000000)&&professions.includes(j.role as typeof professions[number])))
     && (person.career === undefined || object(person.career) && whole(person.career.reviewed, 0, 1000000)
       && whole(person.career.changed, 0, 1000000) && careerReasons.includes(person.career.reason as CareerReason))
     && (person.manualJob === undefined || typeof person.manualJob === 'boolean') && (person.workExperience === undefined || whole(person.workExperience, 0, 100000))

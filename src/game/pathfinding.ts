@@ -37,7 +37,8 @@ class Frontier {
 export class Navigation {
   private cache = new Map<string, Point[]>()
   private traversal = new Uint8Array(MAP_SIZE ** 2)
-  private costs = new Uint16Array(MAP_SIZE ** 2)
+  private wide?:Set<number>
+  private costs = new Float32Array(MAP_SIZE ** 2)
   private parents = new Int16Array(MAP_SIZE ** 2)
   private visited = new Uint32Array(MAP_SIZE ** 2)
   private search = 0
@@ -53,6 +54,7 @@ export class Navigation {
   invalidate() {
     this.topology++
     this.cache.clear()
+    this.wide=undefined
     this.traversal.fill(0)
     if (this.componentCount) this.components.fill(0)
     this.componentCount = 0
@@ -102,6 +104,9 @@ export class Navigation {
     const cached = this.cache.get(id)
     if (cached !== undefined) return cached
     const { costs, parents, visited, world, state } = this
+    // Mark the commissioned side only. At a junction a lane preference is
+    // always cheaper to ignore than a long detour or a crossing through grass.
+    this.wide??=new Set(state.buildings.filter(b=>b.widened&&!b.construction&&b.condition>0).map(b=>b.y*MAP_SIZE+b.x))
     const run = ++this.search
     const frontier = new Frontier()
     const distance = (x: number, y: number) => Math.abs(x - ex) + Math.abs(y - ey)
@@ -127,7 +132,12 @@ export class Navigation {
         const travel = this.travel(nx, ny)
         if (travel === 3) continue
         const next = ny * MAP_SIZE + nx
-        const score = cost + travel
+        let score = cost + travel
+        if(travel===1&&this.wide.size){
+          const rx=nx-dy,ry=ny+dx,right=ry*MAP_SIZE+rx
+          if((this.wide.has(next)||this.wide.has(right))&&inBounds(rx,ry)&&this.travel(rx,ry)===1)
+            score+=.5
+        }
         if (visited[next] === run && costs[next] <= score) continue
         visited[next] = run
         costs[next] = score

@@ -19,5 +19,25 @@ export function roadSprite(kind: NonNullable<ReturnType<typeof roadType>>, mask:
       : kind === 'bridge' ? (alongY ? y : x) % 4 === 0 : (x * 11 + y * 7) % 23 === 0
     rect(g, palette[shoulder ? 0 : seam ? 2 : 1], x, y, 1, 1)
   }
+  if(kind==='dirt'){
+    // Broken wheel ruts stop at junctions and taper into the verge.
+    for(let i=1;i<15;i++){
+      if(i%7===2)continue
+      for(const n of [5,10]){
+        if((mask&10)===10&&!(mask&5))rect(g,i%3?'#cda977':'#dabd88',i,n,1,1)
+        if((mask&5)===5&&!(mask&10))rect(g,i%3?'#cda977':'#dabd88',n,i,1,1)
+      }
+    }
+    for(const [x,y] of [[4,8],[11,5],[8,12]])if(inRoad(x,y)){
+      rect(g,'#b6996c',x,y,2,1);rect(g,'#ecd29e',x,y-1,1,1)
+    }
+  }
+  if(kind==='bridge'&&(mask===5||mask===10)){
+    for(const edge of [3,12]){
+      const plank=(i:number,n:number,color:string)=>rect(g,color,alongY?edge:i,alongY?i:edge,alongY?1:n,alongY?n:1)
+      plank(0,16,'#714731')
+      for(const i of [1,9]){plank(i,3,'#d29752');plank(i,1,'#ffe0a0')}
+    }
+  }
   return tile
 }

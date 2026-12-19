@@ -4,10 +4,10 @@ import { MAP_SIZE, getTile, isBlocked, key, noise, roadType, type World } from '
 import { footprint } from '../footprint'
 import { seasonOf } from './calendar'
 import { zoned } from './zones'
-import { storageSpace, updateBag, money } from './economy'
+import { storageSpace, updateBag } from './economy'
 import { tagStock } from './supply'
 import { industryDay } from './production'
-import { empty } from './payroll'
+import {purchase,careSize,operating} from './operations'
 
 export const ages={deer:28,rabbit:9,boar:20,chicken:10,cow:26,sheep:19,pig:12}
 export type Species=keyof typeof ages
@@ -15,7 +15,7 @@ export interface Animal extends Point {
   id:number; species:Species; age:number; hunger:number; health:number; cooldown:number
   pen?:string; activity:'roam'|'rest'|'graze'; from?:Point; moved?:number
 }
-interface Pen {ordered?:number;kind:PenKind; feed:number; cared:number; spent:number; consumed:number; short:boolean; lastCost:number; lastUsed:number}
+interface Pen {crew?:string[];ordered?:number;kind:PenKind; feed:number; cared:number; spent:number; consumed:number; short:boolean; lastCost:number; lastUsed:number}
 export interface Ecology {animals:Animal[]; pens:Record<string,Pen>; serial:number; lastDay:number}
 export const phase=(a:Animal)=>a.age<ages[a.species]?'young':a.age>=ages[a.species]*9?'old':'adult'
 const wild=['deer','rabbit','boar'] as const
@@ -64,10 +64,6 @@ export function syncAnimals(s:GameState,w:World){
     const r=ranches[b.kind]
     e.pens[b.uid]={kind:b.kind,feed:0,cared:0,spent:0,consumed:0,short:false,lastCost:0,lastUsed:0}
     for(let i=0;i<4;i++)spawn(e,r.species,grass[i%grass.length],b.uid)
-    const unit=(s.units??={})['site:'+b.uid]??=empty()
-    const initial=Math.min(60,Math.floor(s.gold/10))
-    money(s,-initial,true)
-    unit.balance+=initial
   }
   for(const id of Object.keys(e.pens))if(!active.has(id)){
     delete e.pens[id]
@@ -155,7 +151,11 @@ export function animalDay(s:GameState,w:World){
 }
 
 export const fodder=['wheat','turnip','carrot','pumpkin','bean','food']
-const dailyFeed=(n:number,winter:boolean)=>Math.ceil(n/(winter?6:10))
+export const dailyFeed=(n:number,winter:boolean)=>Math.ceil(n/(winter?6:10))
+export function feedTarget(count:number,day:number){
+  const season=seasonOf(day)
+  return season==='Autumn'?dailyFeed(count,true)*28+dailyFeed(count,false):dailyFeed(count,season==='Winter')*3
+}
 function feedHerd(p:Pen,herd:Animal[],winter:boolean){
   const need=dailyFeed(herd.length,winter)
   p.short=p.feed<need
@@ -169,14 +169,14 @@ export function procure(s:GameState,uid:string,count:number){
   const p=s.ecology?.pens[uid],buyer=s.units?.['site:'+uid]
   if(!p||!buyer||!count||p.ordered===s.day)return
   p.ordered=s.day
-  const season=seasonOf(s.day)
-  const target=season==='Autumn'?dailyFeed(count,true)*28+dailyFeed(count,false):dailyFeed(count,season==='Winter')*3
+  const target=feedTarget(count,s.day)
   const grain=fodder.reduce((n,id)=>n+(s.bag[id]??0),0)
   let left=Math.min(target-p.feed,buyer.balance-buyer.debt-6,grain-Math.ceil(s.population/3))
   if(left<=0)return
-  const purchase=(item:string,n:number)=>{
-    updateBag(s,{[item]:-n},'usage',uid,0,true)
-    buyer.balance-=n;p.spent+=n;p.feed+=n;left-=n
+  const order=(item:string,n:number,seller?:string)=>{
+    if(n>0&&purchase(s,uid,item,n,seller)){
+      p.spent+=n;p.feed+=n;left-=n
+    }
   }
   for(const item of fodder){
     const lots=s.logistics.provenance[item]
@@ -186,18 +186,15 @@ export function procure(s:GameState,uid:string,count:number){
       if(!account||seller===uid)continue
       const n=Math.min(amount,left,s.bag[item]??0,1e9-account.balance)
       if(n<=0)continue
-      lots[seller]-=n
-      if(!lots[seller])delete lots[seller]
-      purchase(item,n)
-      account.balance+=n
-      const row=industryDay(s,seller)
-      row.direct=(row.direct??0)+n
+      order(item,n,seller)
       if(!left)return
     }
   }
   for(const item of fodder){
-    const n=Math.min(left,s.bag[item]??0,1e9-s.gold)
-    if(n>0){purchase(item,n);money(s,n,true)}
+    // A capped or unavailable seller's lots must never be invoiced as public grain.
+    const tagged=Object.values(s.logistics.provenance[item]??{}).reduce((sum,v)=>sum+v,0)
+    const n=Math.min(left,(s.bag[item]??0)-tagged,1e9-s.gold)
+    order(item,n)
     if(!left)return
   }
 }
@@ -205,25 +202,37 @@ export function orderFeed(s:GameState){
   if(!s.ecology)return
   const counts=new Map<string,number>()
   for(const a of s.ecology.animals)if(a.pen)counts.set(a.pen,(counts.get(a.pen)??0)+1)
-  for(const [id,n] of counts)procure(s,id,n)
+  for(const b of s.buildings)if(operating(b)&&counts.has(b.uid))procure(s,b.uid,counts.get(b.uid)!)
 }
 
-export function tend(s:GameState,b:Building){
+export function needsCare(s:GameState,b:Building,id:string){
+  const pen=s.ecology?.pens[b.uid]
+  if(!pen||!operating(b))return false
+  const count=s.ecology!.animals.reduce((n,a)=>n+Number(a.pen===b.uid),0)
+  if(!count)return false
+  return pen.cared!==s.day||!!pen.crew&&!pen.short&&!pen.crew.includes(id)&&pen.crew.length*careSize<count
+}
+export function tend(s:GameState,b:Building,id?:string){
   const e=s.ecology!,p=e.pens[b.uid],unit=s.units?.['site:'+b.uid]
-  if(!p||!unit||p.cared===s.day)return
+  if(!p||!unit||!operating(b)||(id?!needsCare(s,b,id):p.cared===s.day))return
   const herd=e.animals.filter(a=>a.pen===b.uid)
   if(!herd.length)return
   const r=ranches[p.kind],season=seasonOf(s.day)
-  procure(s,b.uid,herd.length)
-  p.cared=s.day
-  feedHerd(p,herd,season==='Winter')
+  if(p.cared!==s.day){
+    procure(s,b.uid,herd.length)
+    p.cared=s.day
+    p.crew=id?[]:undefined
+    feedHerd(p,herd,season==='Winter')
+  }
   if(p.short)return
+  const offset=(p.crew?.length??0)*careSize
+  if(id)p.crew!.push(id)
   const adults=herd.filter(a=>phase(a)!=='young'&&a.health>=65&&a.hunger<50)
   let space=storageSpace(s)
   const products:Resources={}
   // Retain a breeding cohort. Sell the oldest animal first so replacement
   // adults do not all disappear while the founders age together.
-  if(adults.length>4&&space>0){
+  if(!offset&&adults.length>4&&space>0){
     adults.sort((a,b)=>a.age-b.age)
     const animal=adults.pop()!
     e.animals=e.animals.filter(a=>a!==animal)
@@ -231,7 +240,7 @@ export function tend(s:GameState,b:Building){
   }
   // Don't fill the town's shared store with unsold perishables.
   const onHand=s.logistics.provenance[r.product]?.[b.uid]??0
-  const output=Math.min(space,Math.max(0,herd.length*2-onHand),Math.floor(adults.filter(a=>phase(a)==='adult').length*(season==='Winter' ? .65 : 1)))
+  const output=Math.min(space,Math.max(0,herd.length*2-onHand),Math.floor(adults.slice(offset,id?offset+careSize:undefined).filter(a=>phase(a)==='adult').length*(season==='Winter' ? .65 : 1)))
   if(output&&r.product)products[r.product]=output
   const row=industryDay(s,b.uid)
   row.attempts++

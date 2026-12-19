@@ -1,5 +1,7 @@
+import {questBadges} from './systems/questGuide'
 import {registerZoneWorld} from './systems/zones'
-import {landing,openFisheries} from './systems/fishing'
+import {openUnits} from './systems/operations'
+import {landing} from './systems/fishing'
 import {fishery,marine} from '../data/fishing'
 import {openFields} from './systems/fieldClimate'
 import { orderFeed,animalDay,moveAnimals,pasture,syncAnimals } from './systems/animals'
@@ -102,7 +104,7 @@ export class Valley {
     this.world = worldFor(state.seed, state.worldVersion, state.worldType)
     registerZoneWorld(state,this.world)
     syncAnimals(state,this.world)
-    openFisheries(state)
+    openUnits(state)
     this.navigation = new Navigation(this.world, state)
     this.transport = new Transport(state, this.world)
     state.population = state.content.npcs.length
@@ -118,7 +120,7 @@ export class Valley {
       rehouse(this.state)
       this.state.governance.roadLinks = this.transport.connections().filter(entry => entry.route).length
       syncAnimals(this.state,this.world)
-      openFisheries(this.state)
+      openUnits(this.state)
       this.navigationKey = topology
       this.navigation.invalidate()
       const roads = this.state.buildings.filter(b => findBuilding(this.state, b.kind)?.art === 'road')
@@ -243,8 +245,8 @@ export class Valley {
     const blocksTravel = !def.walkable
     const { width, height } = footprint(def, orientation)
     if(fishery(kind)){
-      const bank=landing(state,this.world,{x,y,kind})
-      if(!bank||!this.navigation.canReach(state.player,bank.point))return result(false,msg('fish.bank'))
+      const bank=landing(state,this.world,{x,y,kind},p=>this.navigation.canReach(state.player,p))
+      if(!bank)return result(false,msg('fish.bank'))
     }
     if(isPen(kind)){
       const area=pasture(state,this.world,x,y,width,height)
@@ -344,6 +346,7 @@ export class Valley {
       building.condition = 100
       outcome = result(true, msg('feedback.repaired', { building: label('buildings', def.id, 'name') }))
     } else {
+      if (!building.construction?.upgradeTo && state.units?.['site:'+uid]?.loan?.remaining) return result(false,msg('ops.outstanding'))
       if (building.original && !building.construction?.upgradeTo) return result(false, msg('feedback.protected'))
       this.transport.refund(uid)
       const order = building.construction
@@ -451,7 +454,15 @@ export class Valley {
       const distance = Math.hypot(focus.x - x, focus.y - y)
       if (distance < 1.9 + margin('building', b.uid)) candidates.push({ distance, target: { type: 'building', id: b.uid, name: label('buildings', def.id, 'name'), x, y } })
     }
-    return candidates.sort((a, b) => a.distance - b.distance)[0]?.target
+    candidates.sort((a,b)=>a.distance-b.distance)
+    const first=candidates[0]?.target
+    if(first?.type!=='npc'||candidates.length<2)return first
+    const badges=questBadges(this.state)
+    const tracked=this.state.content.quests.find(q=>q.id===this.state.trackedQuest)?.giver
+    return candidates.find(c=>c.target.type==='npc'&&c.target.id===tracked)?.target
+      ?? candidates.find(c=>c.target.type==='npc'&&badges[c.target.id]==='submit')?.target
+      ?? candidates.find(c=>c.target.type==='npc'&&badges[c.target.id])?.target
+      ?? first
   }
   faceTile() {
     const player = this.state.player

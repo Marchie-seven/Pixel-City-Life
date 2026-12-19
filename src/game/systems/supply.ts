@@ -17,7 +17,7 @@ export function hasRations(s:GameState){
 export const fuel = { item:'wood', peoplePerUnit: 6 }
 export function tagStock(s:GameState, uid:string, goods:Resources) {
   for(const [id,n] of Object.entries(goods)){
-    if(!n || ![...foods,'wood','wool'].includes(id))continue
+    if(!n)continue
     const tags=s.logistics.provenance[id]??={}
     tags[uid]=(tags[uid]??0)+n
   }

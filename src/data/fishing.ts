@@ -13,11 +13,11 @@ export function withFishing(base:Content):Content{
   ]
   for(const [id,name,label,price,wood,stone,jobs] of defs){
     if(buildings.some(b=>b.id===id)||buildings.length>=240)continue
-    const def:BuildingDef={id,name,price,jobs,description:jobs?'Build on a bank next to zoned fishing waters. Keep a path to the shore.':'Adds 100 storage slots and receives catches.',
+    const def:BuildingDef={id,name,price,jobs,description:jobs?'Keep a walkable path to fishing waters. Pier 2 steps, cottage 5.':'Adds 100 storage slots and receives catches.',
       width:2,height:2,materials:{wood,stone},art:jobs?'farm':'warehouse',revenue:0,upkeep:jobs?4:2,stage:0,housing:0,amenity:0,input:{},output:{}}
     buildings.push(def)
     zh[labelKey('buildings',id,'name')]=label
-    zh[labelKey('buildings',id,'description')]=jobs?'在渔业区旁的岸上建造，留出可通行的岸边工作位。':'接收渔获，每级增加 100 格共享仓储。'
+    zh[labelKey('buildings',id,'description')]=jobs?'建在陆地，留出通往渔业区水边的岸地。码头最多走 2 格，小屋 5 格。':'接收渔获，每级增加 100 格共享仓储。'
   }
   if(!items.some(i=>i.id==='fish')&&items.length<240){
     items.push({id:'fish',name:'Fresh fish',description:'A fresh catch for local meals.',buy:15,sell:6,art:'food'})

@@ -125,14 +125,14 @@ const moss: Roof = ['#375b4e', '#487566', '#5f8a73', '#78a187']
 const slate: Roof = ['#465667', '#596f86', '#70869a', '#879bae']
 const gold: Roof = ['#6f563e', '#997747', '#b99556', '#ceaa6b']
 
-export function buildingSprite(art: BuildingArt, width: number, height: number, level = 1, kind = '', orientation = 0) {
+export function buildingSprite(art: BuildingArt, width: number, height: number, level = 1, kind = '', orientation = 0, snow=0) {
   const industry = art === 'workshop' || art === 'warehouse'
   const floors = (level - 1) * (art === 'cottage' || art === 'apartment' ? 12 : industry ? 7 : 0)
   const w = Math.max(18, width * 16 + 10), h = Math.max(19, height * 16 + 15 + floors)
   const node = canvas(w, h)
   const g = node.getContext('2d')!
   const left = 5, right = w - 5, center = Math.floor(w / 2), ground = h - 3
-  if(marine(kind)){shoreHouse(g,kind,center,ground,level);return node}
+  if(marine(kind)){shoreHouse(g,kind,center,ground,level,snow);return node}
   if (kind === 'stone-road') {
     rect(g, '#625b50', 4, 4, 17, 17)
     for (let row = 0; row < 4; row++) for (let column = 0; column < 4; column++) {
@@ -219,11 +219,31 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
     buildingDetails(g, art, left, right, center, ground, 11, level)
     if(isPen(kind)){
       const color={coop:'#b45036',fold:'#699280',cowshed:'#627291',pigsty:'#be7865'}[kind]
-      rect(g,'#553f34',center-13,11,26,21)
-      rect(g,'#ffe0a4',center-12,12,24,19)
-      for(let y=5;y<12;y++)rect(g,color,center-6-y,y,12+y*2,1)
-      rect(g,'#edb96e',center-10,5,20,1)
-      g.drawImage(faunaSprite(ranches[kind].species,0),center-10,11)
+      const base=ground-4,top=base-16-level
+      rect(g,'#4c3732',center-17,top,34,base-top)
+      for(let x=center-16;x<center+16;x+=3){
+        rect(g,'#ae6442',x,top+1,2,base-top-2)
+        rect(g,'#efb974',x,top+2,1,base-top-4)
+      }
+      for(const x of [center-15,center+9]){
+        rect(g,'#472f31',x,top+6,6,7);rect(g,'#ffdf87',x+1,top+7,4,4)
+        rect(g,'#704539',x+2,top+7,1,5)
+      }
+      rect(g,'#3f3434',center-8,top+3,16,base-top-3)
+      g.drawImage(faunaSprite(ranches[kind].species,0),center-10,base-19)
+      for(let i=0;i<9;i++){
+        rect(g,'#47333b',center-14-i,top-8+i,28+2*i,2)
+        rect(g,color,center-13-i,top-8+i,26+2*i,1)
+        if(i%3===1)rect(g,'#31192645',center-13-i,top-8+i,26+2*i,1)
+      }
+      rect(g,snow>.5?'#e9fcff':'#ffcf86',center-14,top-8,28,snow>.5?3:1)
+      rect(g,'#553831',center-5,top-6,10,6)
+      rect(g,'#fac36e',center-4,top-5,8,4)
+      for(let i=0;i<4;i++)rect(g,'#9c5533',center-3+2*i,top-5,1,4)
+      for(const x of [center-21,center+14]){
+        rect(g,'#6e422d',x,base-5,8,6);rect(g,'#d59b40',x,base-5,7,5)
+        rect(g,'#ffe49a',x,base-5,7,1);rect(g,'#975734',x+3,base-5,1,5)
+      }
     }
     gate(g, left, right, 13, ground, orientation)
     return node

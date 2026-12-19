@@ -9,6 +9,7 @@ export type Resources = Record<string, number>
 export type Tool = 'hand' | 'hoe' | 'seeds' | 'water' | 'sickle' | 'axe' | 'pick'
 export type BuildingArt = 'cottage' | 'apartment' | 'market' | 'farm' | 'warehouse' | 'workshop' | 'road' | 'park' | 'school' | 'clinic' | 'hall'
 export interface BuildingDef {
+  operation?: 'recipe'; minTraining?:number; requiresRoad?:boolean; batchMinutes?:number;
   id: string; name: string; description: string; art: BuildingArt; width: number; height: number;
   stage: number; price: number; materials: Resources; upkeep: number; revenue: number; housing: number;
   jobs: number; amenity: number; output: Resources; input: Resources; walkable?: boolean; technology?: import('../game/systems/research').Technology; prosperity?: number; office?: number
@@ -48,7 +49,7 @@ export interface Content {
   translations?: ContentTranslations
 }
 export interface Building extends Point {
-  name?: string; workZone?: number; recipe?: 'tools'; owner?: string; forSale?: boolean; bridge?: { axis: 'x' | 'y'; length: number };
+  widened?:boolean; suspended?:boolean; name?: string; workZone?: number; recipe?: 'tools'; owner?: string; forSale?: boolean; bridge?: { axis: 'x' | 'y'; length: number };
   construction?: import('../game/systems/construction').Construction
   orientation?: import('../game/footprint').Orientation
   uid: string; kind: string; level: number; condition: number; original?: boolean

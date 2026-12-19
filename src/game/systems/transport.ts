@@ -167,7 +167,7 @@ export class Transport {
       staff.push(person); workers.set(person.workplace, staff)
     }
     for (const building of state.buildings) {
-      if (!managedIndustries.has(building.kind) || !building.condition || busy.has(building.uid) || state.logistics.shipments.length >= MAX_TRIPS) continue
+      if (building.suspended || !managedIndustries.has(building.kind) || !building.condition || busy.has(building.uid) || state.logistics.shipments.length >= MAX_TRIPS) continue
       const def = findBuilding(state, building.kind)
       if (!def || !byCount(def.output)) continue
       const raw = rawWorksite(building.kind)

@@ -1,4 +1,41 @@
 export const update044 = `
+ops.outstanding|请先偿清经营贷款再拆除。|Repay the operating loan before demolition.
+finance.loan|未还经营贷款|Outstanding operating loans
+ops.request|申请 {n} 金币|Request {n}g
+ops.estimate|预计 {days} 天 · 欠薪 {debt} · 工资 {wages} · 原料净采购 {inputs} · 饲料净采购 {feed} · 维护 {upkeep} · 周转金 {reserve} · 已抵库存 {stored} 份 · 现金 {balance} · 缺口 {gap}|{days} days · arrears {debt} · payroll {wages} · net inputs {inputs} · net feed {feed} · upkeep {upkeep} · reserve {reserve} · stock used {stored} · cash {balance} · shortfall {gap}
+ops.arrears|欠薪清偿后才能继续招聘。|Settle back pay before hiring.
+ops.payShort|工资预算不足。|Insufficient payroll budget.
+ops.noInput|原料、种子或饲料不足，放贷不能补充实物。|Missing supplies, seeds or feed. Funding alone cannot replace stock.
+ops.partial|授信内申请 {n} 金币，尚差 {left} 金币，无法覆盖整个周期。|Request {n}g within credit. Another {left}g is needed for the full cycle.
+ops.ceiling|资金缺口超过本期剩余授信。|Shortfall exceeds remaining credit.
+ops.treasury|国库资金不足。|Insufficient treasury funds.
+ops.today|今日已放款或结清，次日重算。|Loan updated today. Review tomorrow.
+ops.declined|今日已拒绝，次日重算。|Declined today. Review tomorrow.
+ops.approve|批准贷款|Approve loan
+ops.reject|拒绝申请|Decline request
+ops.contract|第 {day} 天起累计借入 {n} 金币，待还 {left} 金币。|Total borrowed {n} since day {day}. Outstanding principal {left}.
+ops.limit|可贷 {n} 金币。次日起先付工资，保留周转金后每天最多偿还约四分之一营业收入。|Limit {n}. From tomorrow, repay up to about a quarter of receipts after wages and cash reserves.
+ops.payments|还款明细|Repayments
+ops.repaid|第 {day} 天偿还 {n} 金币|Day {day} · paid {n}
+ops.pause|暂停生产|Pause production
+ops.resume|恢复生产|Resume production
+ops.history|近期离岗记录|Recent previous roles
+ops.until|第 {day} 天离岗|Left on day {day}
+ops.idle|连续无工时 {days} 天|Days without work · {days}
+ops.locked|手动锁定|Manual lock
+ops.off|自主管理关闭|Autonomy off
+ops.regular|正常作息|Regular schedule
+ops.short|短期待工|Between shifts
+ops.seeking|正在求职|Seeking work
+v042.reason.idle|连续十天没有有效工作，转入有需求的岗位。|Moved to an opening after ten idle days.
+ops.width|土路宽度|Dirt road width
+ops.tiles|{n} 格|{n} wide
+ops.widthHint|两格向右铺，三格居中，木桥单格。|Two extends right, three is centered. Bridges stay narrow.
+ops.widen|道路加宽|Widen road
+ops.side|沿已通车道路拖动，点击切换左右侧。桥面保持原宽。|Drag along an open road. Switch sides here. Bridges stay narrow.
+ops.left|左侧|Left
+ops.right|右侧|Right
+ops.bad|请沿连续道路拖动至少两格，避开建筑、岩石及水面，或切换另一侧。|Follow an existing road for at least two tiles. Avoid buildings, rocks and water or switch sides.
 district.kind.housing|私人住宅区|Private housing
 district.kind.livestock|畜牧区|Pasture
 living.role.herder|饲养员|Herder
@@ -33,6 +70,10 @@ life.title|民生与畜牧 · 库存及最近日结|Supplies & livestock · stoc
 life.stock|食品库存|Food stocks
 life.made|食品产量|Food made
 life.used|食品消耗（含转饲料）|Food used incl. feed orders
+life.imports|食品购入|Food imports
+life.exports|食品外销|Food exports
+life.delta|昨日库存净变化|Last stock change
+life.other|运输及其他调整|Transit and other adjustments
 life.net|产耗差额|Production less usage
 life.wood|燃料库存（木材）|Fuel stock (wood)
 life.heat|取暖消耗|Heating use
@@ -57,9 +98,10 @@ life.meals|已用餐人数|Residents fed
 life.rations|居民食用份数|Rations eaten
 life.mealCosts|食品实付|Household food payments
 district.kind.fishing|渔业区|Fishing waters
-fish.zoneHint|只框选连续水面，留出桥位，在岸上建小屋或码头。|Select open water only. Keep crossings clear and build on shore.
+fish.invalid|渔业区须包含可捕鱼水面，不能与其他用途的区域重叠。|Include fishable water and avoid overlap with other zone types.
+fish.zoneHint|可框选水面和岸地，至少保留一格可捕鱼水面。|Include open water and optional shore land. Keep at least one fishable tile.
 fish.zone|鱼群 {count}/{limit} · 沿岸设施 {sites} · 渔民 {workers}|Fish {count}/{limit} · Sites {sites} · Fishers {workers}
-fish.bank|请选择渔业区旁的陆地，留出可步行到达的岸边工作位。码头须紧贴水面。|Keep a reachable fishing spot on land by zoned water. Piers must touch water.
+fish.bank|在陆地建造，留出能走到渔业区水边的岸地。码头最多走 2 格，小屋 5 格。|Build on land with a walkable bank beside fishing waters within 2 steps for piers or 5 for cottages.
 fish.crossing|木桥仅限直跨河流，最多 16 格，请从陆地拖至对岸。|Drag straight from bank to bank across a river, up to 16 tiles.
 fish.bridge|拖建河流木桥|Plan timber bridge
 living.role.fisher|渔民|Fisher
@@ -69,7 +111,7 @@ district.kind.publicHousing|政府住宅区|Public housing
 living.budget|工资预算不足或单位仍有欠薪，暂缓招聘。|Hiring suspended due to arrears or a limited payroll budget.
 finance.zoning|私人住宅区由居民委托建设，政府住宅区仅允许公共住宅。|Residents commission private homes. Public housing districts require public funding.
 finance.title|财政与经营明细|Public and business accounts
-finance.rules|收支取最近结算，余额及人数为当前值。国库代收营业款、代付维护费，划拨到单位的资金只在国库记一次支出。经营损益按营业额减维护和实发工资计算，两表不可相加。当前债务仅含欠薪。|Flows show the last settlement. Balances and staff are current. The treasury collects sales, covers upkeep and books transfers once. Operating results subtract upkeep and wages paid from sales. Do not add these views. Debt consists of unpaid wages.
+finance.rules|收支取最近结算，余额及人数为当前值。国库代收营业款、代付维护费，划拨到单位的资金只在国库记一次支出。经营损益按营业额减维护和实发工资计算，两表不可相加。欠薪和经营贷款分别列出，借还款不计入营业利润。|Flows show the last settlement. Balances and staff are current. The treasury collects sales, covers upkeep and books transfers once. Operating results subtract upkeep and wages paid from sales. Do not add these views. Wage debt and loans are separate. Principal transfers do not affect profit.
 finance.public|政府财政|Treasury
 finance.city|全城就业与经营单位|City employment and operations
 finance.legacy|旧账或原单位|Legacy or former employer
@@ -90,7 +132,7 @@ finance.capacity|基础工资可负担岗|Affordable base-rate jobs
 finance.extra|可新增岗|Affordable openings
 finance.shift|预算排班 · 当日最多 {minutes} 分钟|Budgeted shift · up to {minutes} minutes today
 finance.skip|跳过任职动画|Skip appointment film
-alpha.edition|{version} · 渔业与河桥|{version} · Fisheries & Bridges
+alpha.edition|{version} · 四季与产业经营|{version} · Seasons and Industry
 v042.wageSource|每 360 分钟实际劳动计一个日薪，每级培训加薪 10%。公共岗位由国库支付，经营岗位以本单位收入的 85% 为限，私人施工从预付款计薪。未付工资结转。|360 work minutes earn a day’s base pay plus 10% per training level. Public jobs draw on the treasury, businesses use up to 85% of site receipts and private crews draw on prepaid fees. Arrears carry over.
 house.shortages|{count} 名居民缺少口粮或燃料，满意度下降。|{count} residents lacked food or fuel and lost satisfaction.
 house.client|委托人 · {name}|Client · {name}

@@ -1,3 +1,5 @@
+import {fishery} from '../../data/fishing'
+import {isPen} from '../../data/husbandry'
 import {openFields} from './fieldClimate'
 import type { Building, GameState, Resources } from '../../types/game'
 import type { Profession, Resident } from './residents'
@@ -6,6 +8,9 @@ import { money } from './economy'
 import { newAccount, post, type PersonalAccount } from './residentEconomy'
 
 export interface Unit {
+  rejectedDay?:number
+  loan?:import('./loans').WorkingLoan
+  capital?:number; pendingCapital?:number; maintenance?:number;
   balance:number; income:number; wages:number; startup:number; history:number; days:number
   average:number; debt:number; transfer:number
 }
@@ -26,22 +31,27 @@ export function hiringPlan(s:GameState,except=new Set<string>()){
     if(!except.has(id)&&p.profession&&p.workplace) reserve(p,p.profession,p.workplace)
     for(const [k,v] of Object.entries(p.account?.arrears??{})) debt.set(k,(debt.get(k)??0)+v)
   }
-  const available=(b:Building,role:Profession,manual=false)=>{
+  const totalBudget=(b:Building,role:Profession)=>{
     const k=payer(role,b.uid), u=s.units?.[k]
     if(debt.get(k)) return 0
     const committed=used.get(k)??0
-    if(k==='public') return Math.max(0,Math.floor(s.gold/3)-committed)
+    if(k==='public') return Math.max(0,Math.floor(s.gold/3))
     const def=defs.get(b.kind)
     const forecast=Math.floor((def?.revenue??0)*b.level*b.condition*.0085)
+    if((role==='fisher'||role==='herder'||def?.operation==='recipe')&&!u)return 0
+    if((role==='fisher'||def?.operation==='recipe')&&u){
+      return Math.max(0,u.balance-(def?.upkeep??0)*b.level)
+    }
     if(role==='herder'&&u){
       // One daily care round, budgeted with a safety margin for illness and feed.
-      return Math.max(0,(u.balance-4)*3-committed)
+      return Math.max(0,(u.balance-4)*3)
     }
-    const initial=!u?.days && s.gold>=500 ? (manual?startupLimit(def?.price??0):!committed && !forecast?Math.min(50,startupLimit(def?.price??0)):0) : 0
-    const income=role==='farmer'&&openFields(s.day)?Math.max(forecast,Math.floor((u?.average??0)*.85)):u?.days?Math.floor(u.average*.85):forecast
-    return Math.max(0,income+Math.floor((u?.balance??0)/2)+initial-committed)
+    const initial=!u?.days && s.gold>=500 ? startupLimit(def?.price??0) : 0
+    const income=role==='farmer'&&!committed&&openFields(s.day)?Math.max(forecast,Math.floor((u?.average??0)*.85)):u?.days?Math.floor(u.average*.85):forecast
+    return Math.max(0,income+Math.floor((u?.balance??0)/2)+initial)
   }
-  return {reserve,available}
+  const available=(b:Building,role:Profession)=>Math.max(0,totalBudget(b,role)-(used.get(payer(role,b.uid))??0))
+  return {reserve,available,totalBudget}
 }
 
 type Claim={a:PersonalAccount; amount:number; role:string}
@@ -82,6 +92,8 @@ export function distribute(s:GameState,people:Resident[],net:number){
   for(const key of Object.keys(units)) pool(key)
   for(const p of people){
     const a=p.account??=newAccount()
+    if(a.workedMinutes>0)p.idleDays=0
+    else if(p.profession)p.idleDays=Math.min(1000000,(p.idleDays??0)+1)
     a.lastSettlement=s.day
     a.lastWage=0
     const old={...a.roleDebt}
@@ -105,7 +117,8 @@ export function distribute(s:GameState,people:Resident[],net:number){
     a.sources=a.shiftRoles=undefined
     a.workedMinutes=a.wageUnits=0
   }
-  const launch=new Set(people.filter(p=>p.manualJob).map(p=>p.workplace))
+  const launch=new Set(people.filter(p=>p.manualJob||p.career?.changed).map(p=>p.workplace))
+  const definitions=new Map(s.content.buildings.map(d=>[d.id,d]))
   const sites=new Map(s.buildings.map(b=>[b.uid,b]))
   for(const [id,b] of sites){
     const d=s.content.buildings.find(def=>def.id===b.kind)
@@ -127,15 +140,21 @@ export function distribute(s:GameState,people:Resident[],net:number){
     u.startup=u.transfer=u.wages=u.debt=0
     if(site){
       const current=claims.today.reduce((n,x)=>n+x.amount,0)
-      if(!u.days && !prior && current && sites.has(uid) && s.gold>=500 && (launch.has(uid)||!revenue)){
+      if(!u.days && !prior && current && sites.has(uid) && s.gold>=500 && u.capital===undefined && !u.loan && (launch.has(uid)||!revenue)){
         const price=s.content.buildings.find(d=>d.id===sites.get(uid)?.kind)?.price??0
         u.startup=Math.min(startupLimit(price),Math.max(0,current-Math.floor(revenue*.85)))
       }
       const limit=sites.get(uid)?.kind==='farm'&&(current||prior||u.days)?Math.max(0,60-u.balance):sites.has(uid)?Math.max(0,2*current-u.balance):0
-      const share=Math.min(s.gold-u.startup,Math.floor(revenue*.85),prior+current+limit)
+      const kind=sites.get(uid)?.kind??''
+      // Market exports for fisheries and pens were collected by the city at sale time.
+      // Pass the actual proceeds to their owner, even on days without a wage claim.
+      const due=fishery(kind)||isPen(kind)||definitions.get(kind)?.operation==='recipe'?revenue:Math.min(Math.floor(revenue*.85),prior+current+limit)
+      const share=Math.max(0,Math.min(s.gold-u.startup,due,1e9-u.balance-u.startup))
       u.transfer=share+u.startup
       money(s,-u.transfer,true)
       u.balance+=u.transfer
+      u.startup+=u.pendingCapital??0
+      delete u.pendingCapital
       c.startupToday+=u.startup
       c.retainedToday+=share
     }

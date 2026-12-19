@@ -1,11 +1,9 @@
 import type {Building,GameState,Point} from '../../types/game'
 import type {Zone} from './zones'
-import {getTile,isBlocked,buildingAt,type World} from '../world'
+import {inBounds,roadNeighbors,getTile,isBlocked,buildingAt,type World} from '../world'
 import {surfaceAt} from '../hydrology'
 import {seasonOf} from './calendar'
 import {fishery} from '../../data/fishing'
-import {empty} from './payroll'
-import {money} from './economy'
 
 export const fishingClimate={
   Spring:{growth:4,catch:3},Summer:{growth:3,catch:4},
@@ -56,24 +54,41 @@ export function fishZone(s:GameState,w:World,zone:Zone){
   const workers=Object.values(s.residents).filter(p=>p.profession==='fisher'&&p.workplace&&assigned.has(p.workplace)).length
   return {count,limit,workers,sites:sites.length}
 }
-export function landing(s:GameState,w:World,b:Pick<Building,'kind'|'x'|'y'|'workZone'>){
-  const inside=(x:number,y:number)=>x>=b.x&&x<b.x+2&&y>=b.y&&y<b.y+2
-  let touches=false
+// Search outwards along walkable shore, never across the proposed footprint.
+export function landing(s:GameState,w:World,b:Pick<Building,'kind'|'x'|'y'|'workZone'>,reachable?:(point:Point)=>boolean){
+  const zones=s.zones.filter(z=>z.kind==='fishing'&&(b.workZone===undefined||b.workZone===z.id))
+  if(!zones.length)return
+  const reach=b.kind==='fish-pier'?2:5
+  const seen=new Set<number>(),queue:{x:number;y:number;steps:number}[]=[]
+  function visit(x:number,y:number,steps:number){
+    if(!inBounds(x,y)||(x>=b.x&&x<b.x+2&&y>=b.y&&y<b.y+2))return
+    const id=y*256+x
+    if(seen.has(id))return
+    seen.add(id)
+    if(!isBlocked(w,s,x,y)&&getTile(w,x,y)!=='water')queue.push({x,y,steps})
+  }
+  for(let offset=0;offset<2;offset++){
+    visit(b.x+offset,b.y-1,1);visit(b.x+offset,b.y+2,1)
+    visit(b.x-1,b.y+offset,1);visit(b.x+2,b.y+offset,1)
+  }
   let best:{point:Point;water:Point;zone:number;stock:number}|undefined
-  for(let y=b.y-1;y<=b.y+2;y++)for(let x=b.x-1;x<=b.x+2;x++){
-    if(inside(x,y))continue
-    if(getTile(w,x,y)==='water'&&(inside(x,b.y)||inside(b.x,y)))touches=true
-    if(isBlocked(w,s,x,y)||getTile(w,x,y)==='water')continue
-    for(const [dx,dy] of [[0,-1],[1,0],[0,1],[-1,0]]){
+  for(const {x,y,steps} of queue){
+    for(const [dx,dy] of roadNeighbors){
       const i=x+dx,j=y+dy
-      if(getTile(w,i,j)!=='water'||buildingAt(s,i,j))continue
-      const z=s.zones.find(z=>z.kind==='fishing'&&(b.workZone===undefined||b.workZone===z.id)&&z.bounds.some(r=>i>=r.x&&i<r.x+r.width&&j>=r.y&&j<r.y+r.height))
+      if(getTile(w,i,j)!=='water'){
+        if(steps<reach)visit(i,j,steps+1)
+        continue
+      }
+      if(buildingAt(s,i,j))continue
+      const z=zones.find(z=>z.bounds.some(r=>i>=r.x&&i<r.x+r.width&&j>=r.y&&j<r.y+r.height))
       if(!z)continue
       const stock=available(s,pool(w,i,j))
-      if(!best||stock>best.stock)best={point:{x:x+.5,y:y+.5},water:{x:i,y:j},zone:z.id,stock}
+      if(best&&best.stock>=stock)continue
+      const point={x:x+.5,y:y+.5}
+      if(!reachable||reachable(point))best={point,water:{x:i,y:j},zone:z.id,stock}
     }
   }
-  if(b.kind!=='fish-pier'||touches)return best
+  return best
 }
 export function fishCatch(s:GameState,w:World,b:Building,target:Point){
   if(!waterKind(w,target.x,target.y)||buildingAt(s,target.x,target.y))return 0
@@ -83,12 +98,4 @@ export function fishCatch(s:GameState,w:World,b:Building,target:Point){
   const amount=Math.min(stock,Math.ceil(base*stock/k.cap))
   ;(s.fisheries??={})[k.id]={remaining:stock-amount,day:s.day}
   return amount
-}
-export function openFisheries(s:GameState){
-  for(const b of s.buildings){
-    if(!fishery(b.kind)||b.construction||s.units?.['site:'+b.uid])continue
-    const advance=Math.min(80,Math.floor(s.gold/8))
-    money(s,-advance,true)
-    ;(s.units??={})['site:'+b.uid]={...empty(),balance:advance}
-  }
 }

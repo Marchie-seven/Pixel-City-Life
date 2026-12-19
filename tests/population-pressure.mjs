@@ -11,7 +11,7 @@ await page.addInitScript(() => localStorage.setItem('pcl-locale', 'en-US'))
 
 try {
   await page.goto(base)
-  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.4.5-alpha.4')
+  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.4.5')
   for (const population of [100, 500, 1000]) {
     const result = await page.evaluate(async ({population, winter}) => {
       const { Valley } = await import('/src/game/engine.ts')
@@ -99,21 +99,46 @@ try {
     assert(result.worked > 0, JSON.stringify(result))
     await page.reload()
     await expect(page.locator('.world-canvas canvas')).toBeVisible()
-    const frameMs = await page.evaluate(() => new Promise(resolve => {
-      const times = []
-      let prior = performance.now()
-      const step = now => {
-        if (times.length) times.push(now - prior)
-        else times.push(0)
-        prior = now
-        if (times.length < 110) requestAnimationFrame(step)
-        else {
-          const sorted = times.slice(10).sort((a, b) => a - b)
-          resolve([sorted[50], sorted[95], sorted.at(-1)].map(n => +n.toFixed(2)))
-        }
+    const sample=async(mode)=>page.evaluate(async mode=>{
+      const {useSession}=await import('/src/stores/session.ts')
+      const session=useSession(),v=session.valley
+      v.setSpeed(1)
+      session.refresh()
+      const count=()=>Object.values(v.actors).filter(a=>a.walking).length
+      const working=()=>Object.values(v.state.residents).filter(p=>p.activity==='work').length
+      const initial=[v.state.minute,count(),working()]
+      // ValleyScene advances the live simulation once per rendered update.
+      // Browser animation callbacks alone can overstate the game's frame rate.
+      const tick=v.tick
+      const times=[]
+      const start=performance.now()
+      let prior=start
+      v.tick=function(delta){
+        const now=performance.now()
+        times.push(now-prior)
+        prior=now
+        return tick.call(this,delta)
       }
-      requestAnimationFrame(step)
-    }))
+      try {
+        await new Promise(resolve=>setTimeout(resolve,2500))
+        const fps=times.length*1000/(performance.now()-start)
+        if(!times.length)throw Error('Scene did not advance')
+        times.sort((a,b)=>a-b)
+        return {mode,initial,end:[v.state.minute,count(),working()],fps:+fps.toFixed(1),
+          ms:[times[Math.floor(times.length*.5)],times[Math.floor(times.length*.95)],times.at(-1)].map(n=>+n.toFixed(2))}
+      } finally { v.tick=tick }
+    },mode)
+    const frameMs=[]
+    if(population===1000)frameMs.push(await sample('idle'))
+    await page.evaluate(async()=>{
+      window.valleyUnderTest=(await import('/src/stores/session.ts')).useSession().valley
+      window.valleyUnderTest.setSpeed(4)
+    })
+    await page.waitForFunction(()=>window.valleyUnderTest.state.minute>=510)
+    frameMs.push(await sample('commute'))
+    await page.evaluate(()=>window.valleyUnderTest.setSpeed(4))
+    await page.waitForFunction(()=>window.valleyUnderTest.state.minute>=620,undefined,{timeout:60000})
+    frameMs.push(await sample('work'))
     await page.getByRole('button', { name: 'Town Hall', exact: true }).click()
     await page.getByRole('button', { name: 'Residents & jobs', exact: true }).click()
     await expect(page.locator('.resident-choice')).toHaveCount(30)

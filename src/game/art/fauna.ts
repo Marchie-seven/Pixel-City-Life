@@ -33,5 +33,12 @@ export function faunaSprite(k:Species,frame:number){
   }
   if(k==='chicken')rect(g,'#d34b30',13,head-2,4,2)
   if(k==='boar')rect(g,'#fff4d2',18,head+2,1,3)
+  if(k==='pig'){rect(g,ink,17,head+3,1,1);rect(g,ink,19,head+3,1,1);rect(g,'#b36665',12,head-2,2,3)}
+  if(k==='cow'||k==='deer'){
+    rect(g,ink,1,10,2,1);rect(g,ink,0,11+frame%2,1,3)
+    rect(g,'#f4c571',12,head+5,2,2)
+  }
+  if(k==='chicken'){rect(g,'#de9b60',9,13,3,1);rect(g,'#ffcf8c',8,12,4,1)}
+  if(k==='rabbit')oval(g,'#fff4db',4,12,4,3)
   return node
 }

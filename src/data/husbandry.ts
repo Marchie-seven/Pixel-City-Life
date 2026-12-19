@@ -13,9 +13,12 @@ export function withHusbandry(content:Content):Content {
   const buildings=[...content.buildings],items=[...content.items]
   const zh={...content.translations?.['zh-CN']}
   for(const [id,r] of Object.entries(ranches)){
-    if(buildings.some(b=>b.id===id)||buildings.length>=240)continue
+    const existing=buildings.find(b=>b.id===id)
+    const jobs=Math.ceil(r.capacity/4)
+    if(existing){if(existing.jobs===1)existing.jobs=jobs;continue}
+    if(buildings.length>=240)continue
     const building:BuildingDef={id,name:r.name,description:'Place in a livestock zone beside a road. Leave four pasture tiles. Includes four animals.',art:'farm',
-      width:3,height:2,price:r.price,materials:{wood:r.wood,stone:r.stone},jobs:1,revenue:0,upkeep:3,stage:0,housing:0,amenity:0,input:{},output:{}}
+      width:3,height:2,price:r.price,materials:{wood:r.wood,stone:r.stone},jobs,revenue:0,upkeep:3,stage:0,housing:0,amenity:0,input:{},output:{}}
     buildings.push(building)
     zh[labelKey('buildings',id,'name')]=r.zh
     zh[labelKey('buildings',id,'description')]='在畜牧区内临路建设，周围留四格草地。含四只种畜，容量 '+r.capacity+'。'

@@ -1,3 +1,4 @@
+import {decide,requests} from '../src/game/systems/recovery'
 import {expect,it} from 'vitest'
 import {createState,Valley} from '../src/game/engine'
 import {GENERATOR_VERSION} from '../src/game/generation'
@@ -8,7 +9,7 @@ import {orderFeed,animalDay,fodder,moveAnimals,phase,tend} from '../src/game/sys
 import {isBlocked} from '../src/game/world'
 import {settle,updateBag} from '../src/game/systems/economy'
 import {tagStock} from '../src/game/systems/supply'
-import {assignCareers} from '../src/game/systems/employment'
+import {assignCareers,employmentReport} from '../src/game/systems/employment'
 import {settleConsumption} from '../src/game/systems/consumption'
 const fresh=()=>new Valley(createState(undefined,undefined,undefined,GENERATOR_VERSION))
 function barn(kind='coop'){
@@ -136,6 +137,7 @@ it.each([['cowshed','milk'],['fold','wool'],['pigsty','pork']])('feeds and colle
 it('keeps actual accounts, seasonal hiring and animal stocks consistent over a working year',()=>{
   const {v,s,b}=barn()
   s.autoManage=true
+  const demand=new Set<number>()
   const records=[]
   let meals=0, wages=0, feed=0, sales=0, born=0
   const baselines=s.ecology!.serial
@@ -144,7 +146,12 @@ it('keeps actual accounts, seasonal hiring and animal stocks consistent over a w
     const balance=s.units![key].balance
     while(s.day===start)v.tick(5*MINUTE_MS)
     const unit=s.units![key],pen=s.ecology!.pens[b.uid]
-    expect(unit.balance).toBe(balance+unit.transfer-unit.wages-pen.lastCost)
+    const head=s.ecology!.animals.filter(a=>a.pen===b.uid).length
+    const jobs=employmentReport(v).sites.get(b.uid)!
+    expect(jobs.needed).toBe(Math.ceil(head/4))
+    demand.add(jobs.needed)
+    expect(new Set(pen.crew).size).toBe(pen.crew?.length??0)
+    expect(unit.balance).toBe(balance+unit.transfer-unit.wages-pen.lastCost-(unit.maintenance??0))
     expect(unit.balance).toBeGreaterThanOrEqual(0)
     expect(Object.values(s.bag).every(n=>n>=0)).toBe(true)
     expect(Object.values(s.residents).every(p=>p.account!.savings>=0)).toBe(true)
@@ -158,6 +165,7 @@ it('keeps actual accounts, seasonal hiring and animal stocks consistent over a w
   }
   console.log(JSON.stringify({records,meals,wages,feed,sales,born}))
   expect(records.at(-1)!.herd).toBeGreaterThanOrEqual(2)
+  expect(demand.has(1)&&demand.has(2)).toBe(true)
   expect(Math.min(meals,wages,feed,sales,born)).toBeGreaterThan(0)
 },60000)
 
@@ -165,17 +173,21 @@ it('moves an unlocked idle farmer to an vacant job in winter and fills a spring 
   const v=fresh(),s=v.state
   for(const id of Object.keys(s.residents))v.residents.assign(id,null,null)
   const person=s.residents.mira
-  v.residents.automaticAssign('mira','farmer','cooperative')
   person.manualJob=false
+  v.residents.automaticAssign('mira','farmer','cooperative')
+  expect(person.profession).toBe('farmer')
   s.autoManage=true;s.day=85
   assignCareers(v)
   expect(person.profession).toBeTruthy()
   expect(person.profession).not.toBe('farmer')
+  expect(person.seasonalFarm).toBe('cooperative')
   const spring=s.residents.nora
   spring.manualJob=false
   s.day=113
   assignCareers(v)
-  expect(Object.values(s.residents).some(p=>p.profession==='farmer')).toBe(true)
+  expect(person.profession).toBe('farmer')
+  expect(person.workplace).toBe('cooperative')
+  expect(person.seasonalFarm).toBeUndefined()
 })
 it('credits farm feed sales exactly once alongside payroll',()=>{
   const {s,b}=barn()
@@ -193,3 +205,48 @@ it('credits farm feed sales exactly once alongside payroll',()=>{
   settle(s)
   expect(supplier.balance).toBe(before+pen.spent+supplier.transfer-supplier.wages)
 })
+
+it('restarts a pigsty with a legacy 16g loan, delivers pork and repays from sales',()=>{
+  const {v,s,b}=barn('pigsty')
+  const u=s.units!['site:'+b.uid]
+  s.autoManage=true
+  u.balance=16
+  u.loan={issued:s.day,principal:16,remaining:16,lastDay:s.day,payments:[]}
+  v.setSpeed(1)
+  const roundTrip=()=>decodeSave(JSON.parse(JSON.stringify(encodeSave(s)))).state.units!['site:'+b.uid]
+  expect(roundTrip().loan).toEqual(u.loan)
+  while(s.day===u.loan.issued)v.tick(5*MINUTE_MS)
+  const r=requests(s).get(b.uid)!
+  expect(r.gap).toBeGreaterThan(0)
+  expect(decide(s,b.uid,r.gap,false)).toBe(true)
+  expect(decide(s,b.uid,r.gap,true)).toBe(false)
+  expect(roundTrip().rejectedDay).toBe(s.day)
+  const next=s.day+1
+  while(s.day<next)v.tick(5*MINUTE_MS)
+  const amount=requests(s).get(b.uid)!.gap
+  const treasury=s.gold
+  expect(decide(s,b.uid,amount,true)).toBe(true)
+  expect(s.gold).toBe(treasury-amount)
+  expect(decide(s,b.uid,amount,true)).toBe(false)
+  expect(u.loan.remaining).toBe(16+amount)
+  let feed=0,wages=0,sales=0,pork=0,additional=0
+  for(let day=0;day<35;day++){
+    const start=s.day
+    while(start===s.day)v.tick(5*MINUTE_MS)
+    if(!additional&&u.balance<50&&pork>0){
+      const next=requests(s).get(b.uid)
+      if(next?.amount&&!next.blocked&&decide(s,b.uid,next.amount,true))additional=next.amount
+    }
+    feed+=s.ecology!.pens[b.uid].lastCost
+    wages+=u.wages;sales+=u.income
+    pork+=s.ledger.at(-1)?.production?.industries[b.uid]?.produced.pork??0
+  }
+  console.log({amount,additional,feed,wages,sales,pork,loan:u.loan,balance:u.balance})
+  expect(roundTrip().loan).toEqual(u.loan)
+  expect(additional).toBeGreaterThan(0)
+  expect(u.balance).toBeGreaterThan(0)
+  expect(u.loan.remaining+u.loan.payments.reduce((n,p)=>n+p.amount,0)).toBe(16+amount+additional)
+  expect(u.loan.remaining).toBeLessThanOrEqual(260)
+  expect(Object.values(s.residents).some(p=>p.profession==='herder'&&p.workplace===b.uid)).toBe(true)
+  for(const n of [feed,wages,sales,pork,u.loan.payments.length])expect(n).toBeGreaterThan(0)
+},30000)
