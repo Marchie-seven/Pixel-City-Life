@@ -13,7 +13,7 @@ import { SEASONS, seasonOf, yearOf, dayOfSeason } from '../game/systems/calendar
 import { msg } from '../types/localization'
 import type { Outcome, Season, Weather } from '../types/game'
 const props = defineProps<{ tick: number; fps: number; frameMs: number; errors: string[] }>()
-const emit = defineEmits<{ action: [outcome: Outcome, dirty?: boolean]; map: []; residents: []; region: []; journal: []; events: []; resetError: []; intro: []; industry: []; policies: []; bulk: []; zones: [] }>()
+const emit = defineEmits<{ action: [outcome: Outcome, dirty?: boolean]; map: []; residents: []; region: []; journal: []; events: []; resetError: []; cityFilm: []; intro: []; industry: []; policies: []; bulk: []; zones: [] }>()
 const game = useSession()
 const tool = computed(() => new DeveloperTools(game.valley))
 const state = computed(() => game.state)
@@ -96,6 +96,7 @@ function changeRate(index: number) {
 <template>
   <div class="developer-panel">
     <div class="notice dev-status"><strong>{{ t(game.testing ? 'dev.active' : 'dev.inactive') }}</strong><p>{{ t('dev.isolationDescription') }}</p></div>
+    <button class="button" :disabled="game.switchingTest" @click="emit('cityFilm')">{{ t('dev.cityFilm') }}</button>
     <template v-if="!game.testing">
       <div class="button-row">
         <button class="button primary" :disabled="game.switchingTest" @click="confirmCopy ? enter(true) : confirmCopy = true">{{ t(confirmCopy ? 'dev.confirmCopy' : 'dev.copyNormal') }}</button>

@@ -15,7 +15,9 @@ export interface Unit {
   average:number; debt:number; transfer:number
 }
 export const empty=():Unit=>({balance:0,income:0,wages:0,startup:0,history:0,days:0,average:0,debt:0,transfer:0})
-export const payer=(role:Profession,uid:string)=>['builder','road-worker','teacher','researcher'].includes(role)?'public':'site:'+uid
+export const payer=(role:Profession,uid:string)=>['builder','road-worker','teacher','researcher','doctor'].includes(role)?'public':'site:'+uid
+// Shared hiring budget, separate claims for each school and infirmary.
+export const claimKey=(role:Profession,uid:string)=>uid && ['teacher','researcher','doctor'].includes(role)?'public:'+uid:payer(role,uid)
 export const rate=(p:Resident,role:Profession)=>Math.round(professionTerms[role].wage*(1+.1*(p.training??0)))
 export const total=(row?:Resources)=>Object.values(row??{}).reduce((a,b)=>a+b,0)
 const startupLimit=(price:number)=>Math.min(150,Math.floor(price*.17))
@@ -29,7 +31,7 @@ export function hiringPlan(s:GameState,except=new Set<string>()){
   }
   for(const [id,p] of Object.entries(s.residents)){
     if(!except.has(id)&&p.profession&&p.workplace) reserve(p,p.profession,p.workplace)
-    for(const [k,v] of Object.entries(p.account?.arrears??{})) debt.set(k,(debt.get(k)??0)+v)
+    for(const [k,v] of Object.entries(p.account?.arrears??{})) debt.set(k.startsWith('public:')?'public':k,(debt.get(k.startsWith('public:')?'public':k)??0)+v)
   }
   const totalBudget=(b:Building,role:Profession)=>{
     const k=payer(role,b.uid), u=s.units?.[k]
@@ -67,14 +69,16 @@ export function scheduleShifts(s:GameState){
   }
   for(const [key,staff] of groups){
     const u=s.units?.[key]
-    if(!u?.days)continue
+    const serviceDebt=key==='public'?Object.entries(s.units??{}).reduce((n,[id,unit])=>n+(id.startsWith('public:')?unit.debt:0),0):0
+    if(!u?.days && key!=='public')continue
+    const debt=(u?.debt??0)+serviceDebt
     const full=staff.reduce((n,p)=>n+rate(p,p.profession!),0)
-    const income=key==='public'?Math.floor(s.gold/3):Math.floor(.85*Math.min(u.income,u.average))+u.balance
-    if(!s.autoManage && !u.debt || income>=full+u.debt)continue
+    const income=key==='public'?Math.floor(s.gold/3):Math.floor(.85*Math.min(u!.income,u!.average))+u!.balance
+    if(!s.autoManage && !debt || income>=full+debt)continue
     // Units awaiting their first sale can fulfil a production cycle. Existing
     // debt suspends further unfunded work until inventory earns cash.
-    if(!income && !u.debt)continue
-    const minutes=Math.max(0,Math.floor((income-u.debt)*WAGE_MINUTES/full)-8)
+    if(!income && !debt)continue
+    const minutes=Math.max(0,Math.floor((income-debt)*WAGE_MINUTES/full)-8)
     for(const p of staff)p.paidShift=minutes
   }
 }
@@ -122,7 +126,8 @@ export function distribute(s:GameState,people:Resident[],net:number){
   const sites=new Map(s.buildings.map(b=>[b.uid,b]))
   for(const [id,b] of sites){
     const d=s.content.buildings.find(def=>def.id===b.kind)
-    if(!b.construction&&d?.jobs&&!['school','builders-guild','roadworks'].includes(b.kind)) pool('site:'+id)
+    if(!b.construction&&d?.jobs&&(d.art==='school'||b.kind.endsWith('town-infirmary')))pool('public:'+id)
+    else if(!b.construction&&d?.jobs&&!['school','builders-guild','roadworks'].includes(b.kind)) pool('site:'+id)
   }
   // Receipts have already entered the treasury. Transfer once to a separate
   // operating account and pay workers from that account, never from both.
@@ -188,7 +193,7 @@ export function distribute(s:GameState,people:Resident[],net:number){
     const a=p.account!
     post(a,s.day,'wage',a.lastWage)
     a.lifetimeWages=Math.min(1e9,a.lifetimeWages+a.lastWage)
-    const current=p.profession&&p.workplace?payer(p.profession,p.workplace):''
+    const current=p.profession&&p.workplace?claimKey(p.profession,p.workplace):''
     a.lateDays=a.arrears?.[current]?(a.lateDays??0)+1:0
     if(total(a.arrears)) p.satisfaction=Math.max(0,p.satisfaction-Math.min(12,2+a.lateDays))
   }

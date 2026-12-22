@@ -1,3 +1,4 @@
+import { prosperity } from './prosperity'
 import type { BuildingDef, Point } from '../../types/game'
 import type { Valley } from '../engine'
 import { entrance, footprint } from '../footprint'
@@ -64,7 +65,10 @@ function privateHousing(valley: Valley) {
     (person.account?.savings ?? 0) > 0 && !owned.get(id)?.construction)
     .sort(([a, x], [b, y]) => Number(!!state.homes[a]) - Number(!!state.homes[b]) || (y.account?.savings ?? 0) - (x.account?.savings ?? 0))
   // Price plans once, and scan the district only once per affordable plan per day.
-  const plans = state.content.buildings.filter(def => def.housing && def.stage <= state.stage
+  let score:number|undefined
+  const plans = state.content.buildings.filter(def => !def.id.startsWith('compact-town-') && def.housing && def.stage <= state.stage
+    && (def.office ?? 0) <= state.rank
+    && (!def.prosperity || (score ??= prosperity(state,valley.transport).score) >= def.prosperity)
     && (!def.technology || state.research.unlocked.includes(def.technology)))
     .map(def => ({ def, quote: privateQuote(state, def.price, def.materials) }))
     .filter(p => p.quote.stocked).sort((a, b) => b.def.housing - a.def.housing)
@@ -82,7 +86,7 @@ function privateHousing(valley: Valley) {
     const desire=temperament(id).wealth
     const crowded=current && (occupancy.get(current.uid)??0)>=homeCapacity(state,current)
     const stable=current && current.condition>=85 && !crowded && current.level>1
-    if (stable && (desire<55 || !account.lastWage)) continue
+    if (stable && state.stage<2 && (desire<55 || !account.lastWage)) continue
     if (current && !person.profession && !account.lastWage && budget<1000 && !current.forSale) continue
     if (home) {
       if (!canCommission || home.level >= 3 || home.condition < 50) continue
@@ -93,7 +97,7 @@ function privateHousing(valley: Valley) {
     for (const { house, price, full } of listings) {
       if (full && current !== house) continue
       if (job && distance(house,job)>commute+Math.floor(desire/4) && current && house.level<=current.level) continue
-      if (current && (house.level < current.level || house.condition < current.condition && house.level === current.level)) continue
+      if (current && state.stage<2 && (house.level < current.level || house.condition < current.condition && house.level === current.level)) continue
       if (price <= budget && valley.navigation.canReach(person, entrance(house, findBuilding(state, house.kind)!), 3)
         && purchase(state, id, house)) {
         rehouse(state)
@@ -101,7 +105,7 @@ function privateHousing(valley: Valley) {
         return
       }
     }
-    if (!canCommission || current && current.level > 1) continue
+    if (!canCommission || state.stage<2 && current && current.level > 1) continue
     for (const { def, quote } of plans) {
       if (budget < quote.total || tried.has(def.id)) continue
       tried.add(def.id)

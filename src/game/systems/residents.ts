@@ -5,7 +5,7 @@ import { tagStock, hasRations } from './supply'
 import { livingRate, type Living } from './consumption'
 import { needsCare,tend } from './animals'
 
-import { hiringPlan,rate,payer } from './payroll'
+import { hiringPlan,rate,claimKey } from './payroll'
 import { WAGE_MINUTES } from './career'
 import { managedIndustries } from '../../data/regional-content'
 import { industryDay, logFlow } from './production'
@@ -29,12 +29,12 @@ import { addResearch } from './research'
 import { debugEnabled, stock } from './debugRules'
 import { buildCostCheck, byCount, findBuilding, money, removeResources, storage, updateBag } from './economy'
 
-export const professions = ['farmer', 'logger', 'miner', 'builder', 'road-worker', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher', 'herder', 'fisher'] as const
+export const professions = ['farmer', 'logger', 'miner', 'builder', 'road-worker', 'hauler', 'merchant', 'artisan', 'teacher', 'researcher', 'herder', 'fisher', 'doctor'] as const
 export type Profession = typeof professions[number]
 export const activities = ['sleep', 'wake', 'commute', 'work', 'meal', 'rest', 'shop', 'social', 'free', 'return', 'deliver', 'waiting', 'waiting-zone', 'waiting-input'] as const
 type Activity = typeof activities[number]
 const workplaces: Record<Profession, string[]> = {
-  fisher: ['farm'], herder: ['farm'], farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'], 'road-worker': [],
+  doctor: ['clinic'], fisher: ['farm'], herder: ['farm'], farmer: ['farm'], logger: ['warehouse', 'workshop'], miner: ['warehouse', 'workshop'], builder: ['workshop'], 'road-worker': [],
   hauler: ['warehouse', 'market'], merchant: ['market'], artisan: ['workshop'], teacher: ['school'], researcher: ['school'],
 }
 export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
@@ -85,8 +85,9 @@ export const constructionRole = (role?: Profession | null) => role === 'builder'
 export function jobSites(state: GameState, profession: Profession) {
   return state.buildings.filter(building => {
     const def = findBuilding(state, building.kind)
-    const exclusive: Partial<Record<string, Profession>> = { 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger', roadworks: 'road-worker' }
+    const exclusive: Partial<Record<string, Profession>> = { 'town-depot': 'hauler', 'compact-town-depot':'hauler','compact-town-v2-town-depot':'hauler', 'builders-guild': 'builder', 'ore-quarry': 'miner', 'timber-yard': 'logger', roadworks: 'road-worker' }
     if (profession === 'builder' && building.construction && def && def.art !== 'road') return true
+    if(profession==='doctor')return !building.construction && building.kind.endsWith('town-infirmary') && !!def?.jobs
     const config=operation(def)
     if(config&&profession!=='builder')return !building.construction&&profession===config.role
     if(profession==='fisher'||profession==='herder')return false
@@ -166,6 +167,20 @@ export class ResidentLife {
     const addresses = new Set(Object.values(state.homes))
     this.homesById = new Map(state.buildings.filter(building => addresses.has(building.uid)).map(building => [building.uid, building]))
     const occupied = new Set(Object.values(this.actors).map(actor => key(Math.floor(actor.x), Math.floor(actor.y))))
+    // Spread the founding population over the built streets exactly once.
+    const foundingRoads:Point[]=[]
+    if(state.village && !Object.keys(state.residents).length){
+      const seen=new Set<string>()
+      for(const b of state.buildings){
+        if(findBuilding(state,b.kind)?.art!=='road')continue
+        for(const [x,y] of [[b.x,b.y],[b.x+1,b.y],[b.x,b.y-1],[b.x,b.y+1]]){
+          const id=key(x,y)
+          if(seen.has(id)||state.plots[id]||!canStand(world,state,x+.5,y+.5))continue
+          seen.add(id)
+          foundingRoads.push({x,y})
+        }
+      }
+    }
     for (const npc of this.roster) {
       const existing = this.actors[npc.id]
       if (existing) {
@@ -174,7 +189,7 @@ export class ResidentLife {
       }
       const stored = Object.hasOwn(state.residents, npc.id) ? state.residents[npc.id] : undefined
       const { x, y } = stored ? safePosition(world, state, stored)
-        : isNewcomer(npc.id) ? this.arrival(npc.id, occupied) : safePosition(world, state, this.authored(npc, this.routine(npc)))
+        : isNewcomer(npc.id) ? this.arrival(npc.id, occupied, foundingRoads) : safePosition(world, state, this.authored(npc, this.routine(npc)))
       const defaultSite = state.worldVersion >= 2 && (npc.id === 'mira' ? state.buildings.find(b => b.uid === 'cooperative') : npc.id === 'nora' ? state.buildings.find(b => b.uid === 'supply') : undefined)
       const newcomer = isNewcomer(npc.id), variation = newcomer ? hash(npc.id) : 0
       const person: Resident = stored ?? { x, y, direction: 'down', profession: defaultSite ? (npc.id === 'mira' ? 'farmer' : 'merchant') : null, workplace: defaultSite ? defaultSite.uid : null,
@@ -197,7 +212,13 @@ export class ResidentLife {
     }
     this.update(true)
   }
-  private arrival(id: string, occupied: Set<string>) {
+  private arrival(id: string, occupied: Set<string>, streets:Point[]) {
+    if(streets.length){
+      const index=hash(id)%streets.length
+      const road=streets[index]
+      streets[index]=streets[streets.length-1];streets.pop()
+      return {x:road.x+.35+hash(id+'x')%30/100,y:road.y+.35+hash(id+'y')%30/100}
+    }
     const { state, world } = this
     const center = safePosition(world, state, villagePoint(state.seed, state.worldVersion, START))
     const roads = [49, 71, 50, 72, 51, 70, 52, 73]
@@ -404,8 +425,8 @@ export class ResidentLife {
       actor.walking = !!target
       if (!target) { this.walking.delete(actor); continue }
       const dx = target.x - actor.x, dy = target.y - actor.y
-      const currentRoad = this.state.population >= 50 && roadType(this.world, this.state, Math.floor(actor.x), Math.floor(actor.y))
-      const distance = Math.hypot(dx, dy), speed = (currentRoad ? .00205 : .0019) * delta
+      const currentRoad = roadType(this.world, this.state, Math.floor(actor.x), Math.floor(actor.y))
+      const distance = Math.hypot(dx, dy), speed = (currentRoad==='brick'?.0025:currentRoad==='lit'?.00222:currentRoad==='paved'?.00235:currentRoad ? .00205 : .0019) * delta
       const ratio = distance <= speed ? 1 : speed / distance
       const x = actor.x + dx * ratio, y = actor.y + dy * ratio
       if (!canStand(this.world, this.state, x, y)) { this.stay(actor); continue }
@@ -546,7 +567,7 @@ export class ResidentLife {
     }
     if (work && person.profession && shift) {
       const offBudget=person.paidShift!==undefined && (person.account?.workedMinutes??0)>=person.paidShift
-      const onStrike=person.workplace && (person.account?.lateDays??0)>=2 && person.account?.arrears?.[payer(person.profession,person.workplace)]
+      const onStrike=person.workplace && (person.account?.lateDays??0)>=2 && person.account?.arrears?.[claimKey(person.profession,person.workplace)]
       if((offBudget||onStrike) && !work.construction?.prepaid && !byCount(person.cargo)){
         this.release(id); this.idle(person,actor,'waiting')
         return
@@ -726,7 +747,7 @@ export class ResidentLife {
         this.idle(person,actor,'waiting');return
       }
     }
-    if (profession === 'road-worker' && !site.construction || profession === 'builder' && !site.construction && (site.condition >= 100 || site.kind === 'builders-guild') || profession === 'merchant' && !def.revenue || profession === 'teacher' && person.satisfaction >= 100 || !managed && profession === 'artisan' && !byCount(def.output)) {
+    if (profession === 'road-worker' && !site.construction || profession === 'builder' && !site.construction && (site.condition >= 100 || site.kind === 'builders-guild') || profession === 'merchant' && !def.revenue || !managed && profession === 'artisan' && !byCount(def.output)) {
       if (byCount(person.cargo)) this.deliver(id, person, actor, location, force)
       else this.idle(person, actor, 'waiting')
       return
@@ -830,7 +851,23 @@ export class ResidentLife {
         this.recordProduction(person, site, item, amount)
       }
     } else if (profession === 'merchant') money(state, Math.min(5, Math.floor(def.revenue / 20)))
-    else if (profession === 'teacher') person.satisfaction = Math.min(100, person.satisfaction + 2)
+    else if (profession === 'teacher' || profession==='doctor') {
+      const row=industryDay(state,site.uid)
+      row.attempts++
+      const doctor=profession==='doctor'
+      for(const npc of state.content.npcs){
+        const recipient=state.residents[npc.id]
+        if(doctor){
+          if(!recipient.life || recipient.life.health>=100)continue
+          recipient.life.health=Math.min(100,recipient.life.health+4)
+        }else{
+          if(recipient.satisfaction>=100)continue
+          recipient.satisfaction=Math.min(100,recipient.satisfaction+2)
+        }
+        row.batches++
+        break
+      }
+    }
     else if (profession === 'researcher') { addResearch(state, 1); actor.tool = 'hand' }
     person.lastWork = timeOf(state)
   }

@@ -4,6 +4,7 @@ import { chromium, expect } from '@playwright/test'
 const browser = await chromium.launch({ channel: process.env.PCL_BROWSER ?? (process.platform === 'win32' ? 'chrome' : undefined), headless: true, args: ['--no-proxy-server'] })
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 const base = process.env.PCL_URL ?? 'http://127.0.0.1:5173/'
+const town = process.env.PCL_TOWN === '1'
 const winter = process.env.PCL_WINTER === '1'
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
@@ -11,9 +12,9 @@ await page.addInitScript(() => localStorage.setItem('pcl-locale', 'en-US'))
 
 try {
   await page.goto(base)
-  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.4.5')
-  for (const population of [100, 500, 1000]) {
-    const result = await page.evaluate(async ({population, winter}) => {
+  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.5.0-alpha.2')
+  for (const population of town ? [1000] : [100, 500, 1000]) {
+    const result = await page.evaluate(async ({population, winter, town}) => {
       const { Valley } = await import('/src/game/engine.ts')
       const { addResidents } = await import('/src/game/systems/population.ts')
       const { assignCareers } = await import('/src/game/systems/employment.ts')
@@ -45,9 +46,10 @@ try {
       const jobs = []
       for (let y = 31; y < 106; y += 5) for (let x = 12; x < 112; x += 5) {
         const index = jobs.length
-        if (Math.abs(x-pier.x)<5 && Math.abs(y-pier.y)<5 || index >= Math.ceil(population / 10) || Math.abs(x - 60) < 15 && Math.abs(y - 62) < 12 || !Array.from({ length: 12 }, (_, i) => getTile(preview.world, x + i % 4, y + Math.floor(i / 4))).every(tile => ['grass', 'forest', 'sand'].includes(tile))) continue
+        if (Math.abs(x-pier.x)<5 && Math.abs(y-pier.y)<5 || index >= Math.ceil(population / 10) || Math.abs(x - 60) < 15 && Math.abs(y - 62) < 12 || !Array.from({ length: town ? 25 : 12 }, (_, i) => getTile(preview.world, x + i % (town?5:4), y + Math.floor(i / (town?5:4)))).every(tile => ['grass', 'forest', 'sand'].includes(tile))) continue
         const [role, kind] = index%10===0?['herder',['coop','fold','pigsty','cowshed'][index/10%4]]:[['merchant', 'market'], ['teacher', 'school'], ['farmer', 'farm'], ['artisan', 'workshop']][index % 4]
-        const site = { uid: 'stress-' + index, x, y, kind, level: 3, condition: 100 }
+        const townKind = town && role==='merchant' ? 'town-arcade' : town && role==='teacher' ? 'town-academy' : kind
+        const site = { uid: 'stress-' + index, x, y, kind:townKind, level: 3, condition: 100 }
         state.buildings.push(site)
         jobs.push({ site, role })
       }
@@ -89,16 +91,25 @@ try {
       }
       const worked = Object.values(restored.residents).filter(p => (p.workExperience ?? 0) > 0).length
       visualArchive.state.speed = 4
-      await new IndexedSaveRepository().write(1, visualArchive)
-      return { population, animals:restored.ecology.animals.length,pens:Object.keys(restored.ecology.pens).length,workerCount, assigned, employed, worked, reviewMs, buildings: state.buildings.length, pathSearches: valley.navigation.searches - paths,
+      // Reload may save the outgoing scene on visibilitychange. Stage the
+      // next fixture in a different slot, isolated from that write.
+      const {useSession}=await import('/src/stores/session.ts')
+      const next=useSession().slot===1?2:1
+      await new IndexedSaveRepository().write(next, visualArchive)
+      localStorage.setItem('pcl-slot',String(next))
+      return { population, townBuildings:state.buildings.filter(b=>b.kind.startsWith('town-')).length, animals:restored.ecology.animals.length,pens:Object.keys(restored.ecology.pens).length,workerCount, assigned, employed, worked, reviewMs, buildings: state.buildings.length, pathSearches: valley.navigation.searches - paths,
         logicMs: metrics(timings), saveMs, bytes: new TextEncoder().encode(JSON.stringify(archive)).length }
-    }, {population,winter})
+    }, {population,winter,town})
     assert.equal(result.workerCount, population)
     assert(result.assigned >= Math.floor(population * .84), JSON.stringify(result))
     assert(result.employed >= result.assigned, JSON.stringify(result))
     assert(result.worked > 0, JSON.stringify(result))
     await page.reload()
     await expect(page.locator('.world-canvas canvas')).toBeVisible()
+    assert.equal(await page.evaluate(async()=>{
+      const {useSession}=await import('/src/stores/session.ts')
+      return Object.keys(useSession().valley.actors).length
+    }), population, 'wrong live roster after reload')
     const sample=async(mode)=>page.evaluate(async mode=>{
       const {useSession}=await import('/src/stores/session.ts')
       const session=useSession(),v=session.valley

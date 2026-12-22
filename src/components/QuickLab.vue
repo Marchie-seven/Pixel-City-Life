@@ -10,7 +10,7 @@ import { titles, leadership } from '../game/systems/leadership'
 import { dailyRate } from '../game/systems/residentEconomy'
 import { requirements, STAGE_LIMITS } from '../game/systems/stageProgress'
 import { downloadJSON, encodeSave } from '../services/saves'
-import { snapshots, validateSnapshot } from '../services/testSnapshots'
+import { snapshots } from '../services/testSnapshots'
 import type { Outcome } from '../types/game'
 import QuestDetails from './QuestDetails.vue'
 
@@ -57,7 +57,7 @@ function importFile(e:Event) {
   input.value=''
   if(file) void run(async()=>{
     if(file.size>32*1024*1024) throw Error()
-    await create(validateSnapshot(JSON.parse(await file.text())))
+    await create(JSON.parse(await file.text()))
   })
 }
 function speed(rate:number) {

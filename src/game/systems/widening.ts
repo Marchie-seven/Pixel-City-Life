@@ -13,7 +13,7 @@ export function widening(v:Valley,path:Point[],side:1|-1, fresh=false){
     const x=p.x+dx,y=p.y+dy,id=key(x,y)
     if(roadType(v.world,v.state,x,y))return
     lane.set(id,{x,y})
-    surface.set(id,!fresh&&type(p)==='paved'?'stone-road':'road')
+    surface.set(id,fresh?'road':type(p)==='paved'?'stone-road':type(p)==='lit'?'town-lamps':type(p)==='brick'?'brick-road':'road')
     if(getTile(v.world,x,y)==='water'||buildingAt(v.state,x,y))invalid.push({x,y})
   }
   let prior:Point|undefined

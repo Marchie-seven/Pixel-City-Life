@@ -67,6 +67,8 @@ living.role.builder|建筑工|Builder
 living.role.hauler|运输工|Hauler
 living.role.merchant|商人|Merchant
 living.role.artisan|工匠|Artisan
+living.role.doctor|医生|Doctor
+living.work.doctor|在社区医馆当班，诊治健康受损的居民。|Treats residents in poor health at the neighbourhood infirmary.
 living.role.teacher|教师|Teacher
 living.role.researcher|研究员|Researcher
 living.work.farmer|使用共享库存中的当季种子，在可到达的农业区开垦、播种、浇水、收获和补种。|Tills, plants, waters, harvests and resows reachable agricultural districts using seasonal seeds from shared storage.
@@ -194,6 +196,12 @@ living.rankGoal.quests|完成的主线任务|Completed story quests
 living.rankGoal.trade|区域交易货量|Regional goods traded
 living.requirementMet|已满足|Met
 living.appoint|接受任命|Accept appointment
+living.toCity|前往市政厅|Travel to City Hall
+living.cityNotice|市政厅发来邀请。出席仪式后，请在这里接受市长任命。|City Hall has sent an invitation. Return here after the ceremony to accept the appointment.
+living.cityReturn|仪式已结束。请确认是否接受市长任命。|The ceremony is over. You can now accept the appointment as mayor.
+living.cityLoading|正在准备赴任旅途…|Preparing your journey…
+living.cityUnavailable|影片加载失败。可跳过影片，返回原面板。|The film could not load. Skip it to return to the previous panel.
+dev.cityFilm|预览市长晋升 · 从小镇迈向城市|Preview mayor’s journey · From Town to City
 living.rankRequirements|尚未满足晋升条件。|The appointment conditions are unmet.
 living.rankSuccess|新职位 · {name}|New office · {name}
 `

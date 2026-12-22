@@ -3,7 +3,7 @@ import { titles } from './leadership'
 // Historical starting conditions for developer sessions and headless tests only.
 import { createState, Valley } from '../engine'
 import { GENERATOR_VERSION } from '../generation'
-import { constructionObstacle, getTile, key, MAP_SIZE } from '../world'
+import { getTile, MAP_SIZE } from '../world'
 import { appointNew } from '../../stores/session'
 import { addResidents, removeResidents } from './population'
 import { rehouse } from './housing'
@@ -31,6 +31,7 @@ export const scenarios = {
   economy1000:{people:1000,stage:4,rank:4,studies:8,laws:7,chapters:6,trade:100},
   start:   { people:10, stage:0, rank:1, studies:0, laws:0, chapters:0, trade:0 },
   village: { people:80, stage:1, rank:1, studies:3, laws:2, chapters:4, trade:20 },
+  streets: { people:220, stage:2, rank:2, studies:6, laws:3, chapters:5, trade:30 },
   town:    { people:260, stage:2, rank:2, studies:6, laws:3, chapters:5, trade:30 },
   city:    { people:600, stage:3, rank:3, studies:8, laws:5, chapters:6, trade:50 },
   stress:  { people:1000, stage:4, rank:4, studies:8, laws:7, chapters:6, trade:100 },
@@ -40,57 +41,7 @@ export const scenarios = {
 } as const
 export type Scenario = keyof typeof scenarios
 
-// Expand from existing streets, keeping obstacles, plots and entrances intact.
-function planBlocks(v: Valley) {
-  const s = v.state, size = MAP_SIZE
-  const free = new Set<number>(), streets = new Set<number>()
-  for (let i=0; i<size*size; i++) {
-    const x=i%size, y=Math.floor(i/size), tile=getTile(v.world,x,y)
-    const id=key(x,y), prop=v.world.props.get(id)
-    if (tile==='road' || tile==='bridge') streets.add(i)
-    else if (['grass','forest','soil'].includes(tile) && !s.plots[id] && !(prop && constructionObstacle(prop.kind))) free.add(i)
-  }
-  function reserve(kind:string,x:number,y:number) {
-    const def=findBuilding(s,kind)!
-    for(let j=0;j<def.height;j++) for(let i=0;i<def.width;i++) free.delete((y+j)*size+x+i)
-  }
-  for(const b of s.buildings) reserve(b.kind,b.x,b.y)
-  free.delete(Math.floor(s.player.y)*size+Math.floor(s.player.x))
-  const center = s.player
-  const distance = (i:number) => Math.abs(i%size-center.x)+Math.abs(Math.floor(i/size)-center.y)
-  const lots=Array.from(free).filter(i=>i%size%4===1 && Math.floor(i/size)%4===1 && i%size<size-4 && i<size*(size-4)).sort((a,b)=>distance(a)-distance(b))
-  function place(kind:string,i:number,level:number) {
-    const x=i%size,y=Math.floor(i/size), uid='lab-'+s.serial++
-    reserve(kind,x,y)
-    s.buildings.push({uid,kind,x,y,level,condition:100})
-    if(kind==='road') streets.add(i)
-    return uid
-  }
-  return (kind:string,level:number) => {
-    const def=findBuilding(s,kind)!
-    while(lots.length) {
-      const i=lots.shift()!, cells=new Set<number>()
-      for(let j=0;j<def.height;j++) for(let k=0;k<def.width;k++) cells.add(i+j*size+k)
-      if([...cells].some(n=>!free.has(n))) continue
-      const door=i+size*def.height+1
-      if(!free.has(door) && !streets.has(door)) continue
-      const queue=[door], parents=new Map([[door,-1]])
-      for(const cur of queue) {
-        if(streets.has(cur)){
-          for(let n=parents.get(cur)!;n!==-1;n=parents.get(n)!) place('road',n,1)
-          return place(kind,i,level)
-        }
-        if(queue.length>600) break
-        for(const n of [cur-1,cur+1,cur-size,cur+size]){
-          if(Math.abs(n%size-cur%size)>1 || parents.has(n) || cells.has(n) || !(free.has(n)||streets.has(n))) continue
-          parents.set(n,cur); queue.push(n)
-        }
-      }
-    }
-    throw Error('No accessible lot')
-  }
-}
-
+import {planBlocks} from './settlement'
 export function scenario(id:Scenario, seed=scenarioSeed) {
   if(!developerBuild || !Object.hasOwn(scenarios,id)) throw Error('Developer session required')
   const cfg=scenarios[id]
@@ -146,13 +97,27 @@ export function scenario(id:Scenario, seed=scenarioSeed) {
   s.satisfaction=88
   s.tutorial.status='skipped'
   // The prosperity boundary needs a day of actual harvest-season production.
-  s.day = id === 'score99' ? 2 * DAYS_PER_SEASON + 10 : 10 + cfg.stage * 40
+  s.day = id === 'streets' ? 12 : id === 'score99' ? 2 * DAYS_PER_SEASON + 10 : 10 + cfg.stage * 40
   s.region.alder={...regionState(s,'alder'),shipments:cfg.trade,relation:Math.floor(cfg.trade/5)}
   const build=planBlocks(v)
   const jobs: {uid:string; role:Profession; pos:Point}[]=[]
   function site(kind:string,role?:Profession,level=3) {
     const uid=build(kind,level), b=s.buildings.at(-1)!, def=findBuilding(s,kind)!
     if(role) for(let i=0;i<def.jobs*level;i++) jobs.push({uid,role,pos:{x:b.x+1.5,y:b.y+def.height+.5}})
+  }
+  if(id==='streets'){
+    s.weather='Clear'
+    s.minute=620
+    site('town-council',undefined,1)
+    site('town-terrace',undefined,1)
+    site('town-grocer','merchant',1)
+    site('town-lamps',undefined,1)
+    site('town-arcade','merchant',1)
+    site('town-infirmary',undefined,1)
+    site('town-flats',undefined,1)
+    site('town-academy','teacher',1)
+    site('town-depot','hauler',1)
+    s.bag.brick=40
   }
   while(cityStats(s).housing<cfg.people+3) site(s.stage>=2?'apartment':'cottage')
   if(s.stage>=1){
@@ -167,6 +132,11 @@ export function scenario(id:Scenario, seed=scenarioSeed) {
     if(s.stage>=1) site('workshop','artisan')
     site('market','merchant')
     site('farm','farmer')
+  }
+  if(id==='streets'){
+    const hall=s.buildings.find(b=>b.kind==='town-council')!
+    s.player.x=hall.x+2.5
+    s.player.y=hall.y+5.5
   }
   s.zones=legacyZones(s); s.zoneSerial=s.zones.length+1
   s.gold=15000+cfg.people*80
@@ -191,7 +161,7 @@ export function scenario(id:Scenario, seed=scenarioSeed) {
   for(const person of Object.values(s.residents)){
     if(person.profession || index>=Math.floor(cfg.people*.85)) continue
     const job=jobs[index++]
-    const role = job.role==='hauler' ? (['hauler','logger','miner'] as const)[index%3]
+    const role = job.role==='hauler' && s.buildings.find(b=>b.uid===job.uid)?.kind!=='town-depot' ? (['hauler','logger','miner'] as const)[index%3]
       : job.role==='teacher' && index%2 ? 'researcher' : job.role
     Object.assign(person,job.pos,{profession:role,workplace:job.uid})
     const savings=20+index%30*11

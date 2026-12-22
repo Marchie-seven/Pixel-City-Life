@@ -34,7 +34,7 @@ export function villagePoint(seed: string, version: WorldVersion, point: Point):
   return { x: point.x + shift.x, y: point.y + shift.y }
 }
 
-export function worldFor(seedText: string, version: WorldVersion, type: WorldType): World {
+export function worldFor(seedText: string, version: WorldVersion, type: WorldType, town=false): World {
   if (version === 1 || version >= 3 && seedText === DEFAULT_SEED && type === 'valley') {
     const world = generateWorld(seedText)
     const village = { x: 49, y: 50, width: 39, height: 26 }
@@ -105,6 +105,14 @@ export function worldFor(seedText: string, version: WorldVersion, type: WorldTyp
   const village = { x: 50 + shift.x, y: 57 + shift.y, width: 22, height: 15 }
   if (version >= 4) thinCanopy(world, village)
   if (version >= 3) placeDeposits(world, village, actual === 'highland', version >= 6 ? 'clustered' : version >= 5 ? 'compact' : 'classic')
+  // The two appointment seeds have a dry terrace here. Keep the outer
+  // trails and river network. Streets in the centre are editable buildings.
+  if(town)for(let y=47;y<=77;y++)for(let x=39;x<=82;x++){
+    const i=(y+shift.y)*MAP_SIZE+x+shift.x
+    if(world.tiles[i]==='water'||world.tiles[i]==='bridge')continue
+    world.tiles[i]='grass'
+    world.props.delete(key(x+shift.x,y+shift.y))
+  }
   world.districts = surveyDistricts(world, version >= 6)
   return world
 }

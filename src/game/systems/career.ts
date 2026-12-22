@@ -13,6 +13,7 @@ export const professionTerms = {
   hauler: { wage: 24, strain: 5, skill: 1 },
   merchant: { wage: 25, strain: 2, skill: 2 },
   artisan: { wage: 38, strain: 5, skill: 5 },
+  doctor: { wage: 42, strain: 4, skill: 6 },
   teacher: { wage: 26, strain: 2, skill: 4 },
   researcher: { wage: 39, strain: 3, skill: 6 },
 } satisfies Record<Profession, { wage: number; strain: number; skill: number }>

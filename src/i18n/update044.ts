@@ -28,8 +28,10 @@ ops.regular|正常作息|Regular schedule
 ops.short|短期待工|Between shifts
 ops.seeking|正在求职|Seeking work
 v042.reason.idle|连续十天没有有效工作，转入有需求的岗位。|Moved to an opening after ten idle days.
-ops.width|土路宽度|Dirt road width
+ops.width|宽度|Width
 ops.tiles|{n} 格|{n} wide
+ops.roadPlans|道路|Roads
+ops.routeLength|路径长 {n} 格 · 按实际铺设面积计价|Length {n} tiles · billed by area
 ops.widthHint|两格向右铺，三格居中，木桥单格。|Two extends right, three is centered. Bridges stay narrow.
 ops.widen|道路加宽|Widen road
 ops.side|沿已通车道路拖动，点击切换左右侧。桥面保持原宽。|Drag along an open road. Switch sides here. Bridges stay narrow.
@@ -128,11 +130,16 @@ finance.startup|启动拨款|Startup funding
 finance.transfer|收到划拨（含启动款）|Transfers incl. startup
 finance.hired|已聘人数|Employed
 finance.idle|未就业|Unemployed
+finance.seats|岗位总数|Total positions
 finance.capacity|基础工资可负担岗|Affordable base-rate jobs
 finance.extra|可新增岗|Affordable openings
 finance.shift|预算排班 · 当日最多 {minutes} 分钟|Budgeted shift · up to {minutes} minutes today
 finance.skip|跳过任职动画|Skip appointment film
-alpha.edition|{version} · 四季与产业经营|{version} · Seasons and Industry
+alpha.edition|{version} · 城镇建设|{version} · Town Building
+alpha.allPlans|全部建筑|All buildings
+alpha.townPlans|城镇建筑|Town buildings
+alpha.officeGate|就任{title}后开放|Requires appointment as {title}
+alpha.scoreGate|繁荣度 {current} / {score}|Prosperity {current} / {score}
 v042.wageSource|每 360 分钟实际劳动计一个日薪，每级培训加薪 10%。公共岗位由国库支付，经营岗位以本单位收入的 85% 为限，私人施工从预付款计薪。未付工资结转。|360 work minutes earn a day’s base pay plus 10% per training level. Public jobs draw on the treasury, businesses use up to 85% of site receipts and private crews draw on prepaid fees. Arrears carry over.
 house.shortages|{count} 名居民缺少口粮或燃料，满意度下降。|{count} residents lacked food or fuel and lost satisfaction.
 house.client|委托人 · {name}|Client · {name}
@@ -176,6 +183,7 @@ dev.tab.quick|快速测试|Quick tests
 lab.fisheries|渔业区与码头施工|Fishing waters and pier project
 lab.start|初始村庄|Starting village
 lab.village|成熟村庄|Established village
+lab.streets|城镇街区|Town streets
 lab.town|繁荣小镇|Thriving town
 lab.city|成熟城市|Established city
 lab.stress|大型城市|Large city

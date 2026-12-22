@@ -1,3 +1,6 @@
+import {retrofitStation} from '../game/systems/station'
+import {backup,commitMigration,latestBackup} from './migrationBackup'
+import {withTown} from '../data/town'
 import {validLoan} from '../game/systems/loans'
 import {withFishing} from '../data/fishing'
 import { ages } from '../game/systems/animals'
@@ -29,10 +32,14 @@ import { legacyWageUnits, newAccount } from '../game/systems/residentEconomy'
 import { withPhaseTwo } from '../data/phaseTwo'
 import { rehouse } from '../game/systems/housing'
 
+// version stays at 11 for the historical envelope and its compatibility rules.
+// Append one deterministic state upgrade per schema revision, in order.
 export const SAVE_VERSION = 11
+const migrations: readonly ((state:GameState)=>void)[] = [retrofitStation]
+export const SCHEMA_VERSION = migrations.length
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
-export interface SavedGame { version: number; state: GameState; savedAt: number; test?: true }
+export interface SavedGame { version: number; schemaVersion: number; state: GameState; savedAt: number; test?: true }
 type SaveRow = SavedGame & { slot: Slot }
 export interface SlotInfo { slot: Slot; savedAt?: number; name?: string; day?: number; error?: Message }
 
@@ -46,19 +53,46 @@ const position = (input: unknown, fractional = false): input is Record<string, u
   : whole(input.x, 0, MAP_SIZE - 1) && whole(input.y, 0, MAP_SIZE - 1))
 const gridKey = (value: string, limit: number) => /^\d+,\d+$/.test(value) && value.split(',').every(part => whole(Number(part), 0, limit - 1))
 
+function schemaOf(input:Record<string,unknown>){
+  const schema=input.schemaVersion===undefined?0:input.schemaVersion
+  invariant(whole(schema,0,SCHEMA_VERSION),typeof schema==='number'&&schema>SCHEMA_VERSION?'newer':'version')
+  return schema
+}
+export function needsMigration(input:unknown){
+  return object(input)&&(schemaOf(input)<SCHEMA_VERSION||Number(input.version)<SAVE_VERSION)
+}
+
 export function decodeSave(input: unknown): SavedGame {
+  // Older steps may edit nested data. Keep the caller's raw document immutable.
+  const save=validateSave(needsMigration(input)?structuredClone(input):input)
+  const from=save.schemaVersion
+  for(let i=from;i<SCHEMA_VERSION;i++){
+    migrations[i](save.state)
+    save.schemaVersion=i+1
+  }
+  // Recheck cross references, footprints, homes and accounts before committing.
+  return from<SCHEMA_VERSION?validateSave(save):save
+}
+
+function validateSave(input:unknown):SavedGame {
   invariant(object(input), 'document')
+  const schemaVersion=schemaOf(input)
   const version = input.version
   invariant(version === 1 || version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10 || version === SAVE_VERSION, typeof version === 'number' && version > SAVE_VERSION ? 'newer' : 'version')
   invariant(whole(input.savedAt, 0, Number.MAX_SAFE_INTEGER), 'timestamp')
   invariant(object(input.state), 'state')
   invariant(input.test === undefined || input.test === true, msg('dev.saveIsolation'))
-  const state = input.state
+  const state = {...input.state, buildings:Array.isArray(input.state.buildings)?structuredClone(input.state.buildings):input.state.buildings} as Record<string,unknown>
+  invariant(state.departing===undefined || state.departing===true && state.rank===2 && !state.village,'state')
+  if(state.village!==undefined){
+    invariant(object(state.village)&&state.village.village===undefined&&state.village.departing===undefined&&whole(state.rank,2,5),'state')
+    state.village=validateSave({version,schemaVersion,savedAt:input.savedAt,state:state.village}).state
+  }
   invariant(typeof state.name === 'string' && state.name.trim().length && state.name.length <= 42, 'name')
   invariant(typeof state.seed === 'string' && state.seed.trim().length && state.seed.length <= 80, 'seed')
   invariant(position(state.player, true) && object(state.player) && finite(state.player.energy, 0, 100) && ['up', 'down', 'left', 'right'].includes(String(state.player.direction)), 'player')
   invariant(state.units===undefined || object(state.units) && Object.entries(state.units).every(([k,u])=>
-    /^(public|legacy|escrow|site:.+)$/.test(k) && object(u) && validLoan(u.loan) && (u.rejectedDay===undefined||whole(u.rejectedDay,1,1e9)) && ['capital','pendingCapital','maintenance'].every(f=>u[f]===undefined||whole(u[f],0,1e9)) && ['balance','income','wages','startup','history','days','average','debt','transfer'].every(f=>whole(u[f],0,Number.MAX_SAFE_INTEGER))), 'unit accounts')
+    /^(public|public:.+|legacy|escrow|site:.+)$/.test(k) && object(u) && validLoan(u.loan) && (u.rejectedDay===undefined||whole(u.rejectedDay,1,1e9)) && ['capital','pendingCapital','maintenance'].every(f=>u[f]===undefined||whole(u[f],0,1e9)) && ['balance','income','wages','startup','history','days','average','debt','transfer'].every(f=>whole(u[f],0,Number.MAX_SAFE_INTEGER))), 'unit accounts')
   invariant(whole(state.day, 1, 1000000) && whole(state.minute, 0, 1439) && [0, 1, 2, 4].includes(Number(state.speed)) && typeof state.speed === 'number' && ['Clear', 'Cloudy', 'Rain', 'Snow'].includes(String(state.weather)), 'calendar')
   invariant(state.fisheries===undefined||object(state.fisheries)&&Object.entries(state.fisheries).every(([id,v])=>
     /^(sea|lake|river)-(?:[0-9]|1[0-5])-(?:[0-9]|1[0-5])$/.test(id)&&object(v)&&whole(v.day,1)&&whole(v.remaining,0,80)),'state')
@@ -90,7 +124,7 @@ export function decodeSave(input: unknown): SavedGame {
   const previousContent = state.research === undefined ? withLivingContent(validated.data) : validated.data
   const legacyContent = version < 4 ? withRegionalContent(previousContent) : version < 5 ? withMinerals(previousContent) : previousContent
   const phaseTwo = version < 9 ? withPhaseTwo(legacyContent) : legacyContent
-  const content = withFishing(withHusbandry(version < 10 ? withRoadworks(phaseTwo) : phaseTwo))
+  const content = withTown(withFishing(withHusbandry(version < 10 ? withRoadworks(phaseTwo) : phaseTwo)),Array.isArray(state.buildings)?state.buildings:[])
   const npcIds = new Set(content.npcs.map(npc => npc.id))
   const itemIds = new Set(content.items.map(item => item.id))
   const cropIds = new Set(content.crops.map(crop => crop.id))
@@ -173,7 +207,7 @@ export function decodeSave(input: unknown): SavedGame {
     && Array.isArray(map.pins) && map.pins.length <= 24 && map.pins.every(pin => position(pin)), 'exploration')
   const marketStock = state.marketStock ?? {}
   invariant(resourceMap(marketStock) && Object.entries(marketStock as object).every(([id, count]) => itemIds.has(id) && whole(count, 0, 100)), 'marketStock')
-  const residents = state.residents ?? {}
+  const residents = structuredClone(state.residents ?? {})
   invariant(object(residents) && Object.entries(residents).every(([id, person]) => npcIds.has(id)
     && position(person, true) && ['up', 'down', 'left', 'right'].includes(String(person.direction))
     && (person.profession === null || professions.some(role => role === person.profession))
@@ -190,7 +224,7 @@ export function decodeSave(input: unknown): SavedGame {
       && (person.account.lateDays===undefined||whole(person.account.lateDays))
       && (person.account.roleDebt===undefined||valuesFit(person.account.roleDebt,n=>whole(n)))
       && (person.account.shiftRoles===undefined||valuesFit(person.account.shiftRoles,r=>typeof r==='string'))
-      && [person.account.sources,person.account.arrears,person.account.fractions].every(map=>map===undefined || object(map) && Object.entries(map).every(([k,v])=>/^(public|escrow|legacy|site:.+)$/.test(k) && whole(v)))
+      && [person.account.sources,person.account.arrears,person.account.fractions].every(map=>map===undefined || object(map) && Object.entries(map).every(([k,v])=>/^(public|public:.+|legacy|escrow|site:.+)$/.test(k) && whole(v)))
       && (person.account.fractions===undefined || object(person.account.fractions) && Object.values(person.account.fractions).every(v=>whole(v,0,WAGE_MINUTES-1)))
       && [person.account.lastSettlement,person.account.moved].every(n=>n===undefined||whole(n))
       && (person.account.history===undefined || Array.isArray(person.account.history) && person.account.history.length<=12 && person.account.history.every(row=>object(row)&&whole(row.day)&&whole(row.amount,-1e9)&&['food','goods','purchase','commission','refund','wage'].includes(String(row.kind)))) && whole(person.account.lifetimeWages)
@@ -235,7 +269,7 @@ export function decodeSave(input: unknown): SavedGame {
   restored.weather = precipitation(restored.day, restored.weather)
   restored.notices = restored.notices.map(n => n.minute === 1440 ? { ...n, day: n.day + 1, minute: 0 } : n)
   if (restored.buildings.some(b => b.bridge)) {
-    const world = worldFor(restored.seed, restored.worldVersion, restored.worldType)
+    const world = worldFor(restored.seed, restored.worldVersion, restored.worldType, !!restored.village)
     for (const b of restored.buildings) if (b.bridge) {
       for (let i = -1; i <= b.bridge.length; i++) {
         const x = b.x + (b.bridge.axis === 'x' ? i : 0), y = b.y + (b.bridge.axis === 'y' ? i : 0)
@@ -252,11 +286,11 @@ export function decodeSave(input: unknown): SavedGame {
   if (version < 8) addResidents(restored, Math.max(0, restored.population - restored.content.npcs.length))
   restored.population = restored.content.npcs.length
   rehouse(restored)
-  return { version: SAVE_VERSION, ...(input.test ? { test: true as const } : {}), state: restored, savedAt: input.savedAt }
+  return { version: SAVE_VERSION, schemaVersion, ...(input.test ? { test: true as const } : {}), state: restored, savedAt: input.savedAt }
 }
 
 export function encodeSave(state: GameState, test = false): SavedGame {
-  return { version: SAVE_VERSION, ...(test ? { test: true } : {}), savedAt: Date.now(), state: structuredClone(state) }
+  return { version: SAVE_VERSION, schemaVersion:SCHEMA_VERSION, ...(test ? { test: true } : {}), savedAt: Date.now(), state: structuredClone(state) }
 }
 
 export interface SaveRepository {
@@ -294,19 +328,41 @@ export class IndexedSaveRepository implements SaveRepository {
     } finally { db.close() }
   }
   async list() {
-    const saves: SaveRow[] = await this.run('readonly', store => store.getAll())
+    const saves: SaveRow[] = await this.run('readonly', store => store.getAll(IDBKeyRange.bound(SLOTS[0],SLOTS[SLOTS.length-1])))
     return SLOTS.map((slot): SlotInfo => {
       const row = saves.find(entry => entry.slot === slot)
       if (!row) return { slot }
       try {
-        const save = this.check(decodeSave(row))
+        const save = this.check(validateSave(row))
         return { slot, name: save.state.name, day: save.state.day, savedAt: save.savedAt }
       } catch (error) { return { slot, error: errorText(error, 'save.unreadable') } }
     })
   }
   async read(slot: Slot) {
     const row = await this.run('readonly', store => store.get(slot))
-    return row ? this.check(decodeSave(row)) : undefined
+    if(!row)return undefined
+    this.check(row)
+    if(!needsMigration(row))return this.check(decodeSave(row))
+    const db=await this.open()
+    try{
+      await backup(db,'slots',slot,row)
+      const save=this.check(decodeSave(row))
+      await commitMigration(db,'slots',slot,row,{...save})
+      return save
+    }finally{db.close()}
+  }
+  async migrationBackup(slot:Slot){
+    const db=await this.open()
+    try{return await latestBackup(db,'slots',slot) as SaveRow|undefined}
+    finally{db.close()}
+  }
+  async prepareImport(slot:Slot,input:unknown){
+    invariant(object(input)&&(input.test===true)===this.test,msg('dev.saveIsolation'))
+    if(needsMigration(input)){
+      const db=await this.open()
+      try{await backup(db,'slots','import-'+slot,input)}finally{db.close()}
+    }
+    return this.check(decodeSave(input))
   }
   async write(slot: Slot, save: SavedGame) {
     this.check(save)

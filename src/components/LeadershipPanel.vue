@@ -5,12 +5,18 @@ import { contentT, n, t } from '../i18n'
 import type { Transport } from '../game/systems/transport'
 import { appoint, leadership, titles } from '../game/systems/leadership'
 import type { GameState, Outcome } from '../types/game'
-const props = defineProps<{ state: GameState; tick: number; transport: Transport }>()
-const emit = defineEmits<{ action: [value: Outcome]; mayor: [] }>()
+const props = defineProps<{ state: GameState; tick: number; transport: Transport; arrived?: boolean }>()
+const emit = defineEmits<{ action: [value: Outcome]; mayor: []; depart: [] }>()
 const letter = ref('')
+const cityNext = computed(() => progress.value.next?.id === 'city-mayor')
 function requestAppointment() {
+  if (cityNext.value && !props.arrived) {
+    if (progress.value.eligible) emit('depart')
+    return
+  }
   const outcome = appoint(props.state, props.transport)
   if (outcome.ok) letter.value = titles[props.state.rank].id
+  if(outcome.ok && props.state.rank===2 && !props.state.village) props.state.departing=true
   emit('action', outcome)
   if(outcome.ok && props.state.rank===2) emit('mayor')
 }
@@ -33,7 +39,9 @@ const progress = computed(() => { void props.tick; return leadership(props.state
       <p>{{ t('living.rankStory.' + progress.next.id) }}</p>
       <p>{{ t('alpha.promotionLine.' + progress.next.id) }}</p>
       <ul v-if="state.content.buildings.some(def => def.office === state.rank + 1)"><li v-for="def of state.content.buildings.filter(def => def.office === state.rank + 1)" :key="def.id">{{ contentT(state.content, 'buildings', def.id, 'name') }}</li></ul>
-      <button class="button primary" :disabled="!progress.eligible" @click="requestAppointment">{{ t('living.appoint') }}</button>
+      <p v-if="cityNext && progress.eligible" class="notice">{{ t(arrived ? 'living.cityReturn' : 'living.cityNotice') }}</p>
+      <button v-if="cityNext && progress.eligible && !arrived" class="button primary" @click="requestAppointment">{{ t('living.toCity') }}</button>
+      <button v-else class="button primary" :disabled="!progress.eligible" @click="requestAppointment">{{ t('living.appoint') }}</button>
     </template>
   </div>
 </template>

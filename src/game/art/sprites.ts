@@ -1,3 +1,4 @@
+import {townSprite} from './town'
 import {marine} from '../../data/fishing'
 import {shoreHouse} from './fishing'
 import { isPen,ranches } from '../../data/husbandry'
@@ -129,9 +130,11 @@ export function buildingSprite(art: BuildingArt, width: number, height: number, 
   const industry = art === 'workshop' || art === 'warehouse'
   const floors = (level - 1) * (art === 'cottage' || art === 'apartment' ? 12 : industry ? 7 : 0)
   const w = Math.max(18, width * 16 + 10), h = Math.max(19, height * 16 + 15 + floors)
-  const node = canvas(w, h)
+  const town=kind.startsWith('town-') && art!=='road'
+  const node = canvas(w, town ? Math.max(h,kind==='town-flats'?120:kind==='town-council'?110:96) : h)
   const g = node.getContext('2d')!
-  const left = 5, right = w - 5, center = Math.floor(w / 2), ground = h - 3
+  const left = 5, right = w - 5, center = Math.floor(w / 2), ground = node.height - 3
+  if(townSprite(g,kind.replace(/^compact-(town-v2-)?/,''),level,snow,town)){gate(g,left,right,12,ground,orientation);return node}
   if(marine(kind)){shoreHouse(g,kind,center,ground,level,snow);return node}
   if (kind === 'stone-road') {
     rect(g, '#625b50', 4, 4, 17, 17)

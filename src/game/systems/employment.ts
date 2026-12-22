@@ -1,7 +1,7 @@
 import {assess,candidate,offer,type Offer,type Blocker} from './staffing'
 import {seasonOf,dayOfSeason,yearOf} from './calendar'
 import { openFields } from './fieldClimate'
-import { hiringPlan,rate,payer } from './payroll'
+import { hiringPlan,rate,claimKey } from './payroll'
 import type { Building, GameState, Point } from '../../types/game'
 import type { Valley } from '../engine'
 import { professionTerms, careerFit, temperament, type CareerReason } from './career'
@@ -27,6 +27,7 @@ function model(valley: Valley) {
   }
   const needs = (item: string, amount: number) => (state.bag[item] ?? 0) < amount
   const orders=state.buildings.filter(b=>b.construction)
+  const roadOrders=orders.filter(b=>findBuilding(state,b.kind)?.art==='road').length
   const restart=yearOf(state.day)>1&&seasonOf(state.day)==='Spring'&&dayOfSeason(state.day)<=7
     &&state.content.crops.some(c=>c.seasons.includes('Spring')&&(state.bag[c.seed]??0)>0)
   const urgency: Record<Profession, number> = {
@@ -35,9 +36,9 @@ function model(valley: Valley) {
     farmer: !openFields(state.day) ? 0 : needs('food', state.population) ? 15 : 6,
     logger: needs('wood', 32) ? 21 : 10,
     miner: needs('stone', 28) || needs('ore', 8) ? 23 : 12,
-    builder: 8 + Math.min(22,orders.filter(b=>b.kind!=='road').length*6), 'road-worker': 7 + Math.min(22,orders.filter(b=>b.kind==='road').length*3),
+    builder: 8 + Math.min(22,(orders.length-roadOrders)*6), 'road-worker': 7 + Math.min(22,roadOrders*3),
     hauler: Math.min(15, 6 + state.logistics.shipments.length * 2), merchant: 11,
-    artisan: 14, teacher: 8, researcher: state.research.queue.length ? 15 : 9,
+    doctor: 18, artisan: 14, teacher: 8, researcher: state.research.queue.length ? 15 : 9,
   }
 
   const jobs: Job[] = []
@@ -96,7 +97,7 @@ function reasonWithoutWork(v:Valley,p:Resident,jobs:Job[],occupied:Map<string,nu
   return (['unreachable','qualification','budget','road','unavailable','season','district','inactive','full'] as const).find(r=>rejected.has(r))??'full'
 }
 
-export function assignCareers(valley: Valley) {
+export function assignCareers(valley: Valley,initialRoster=false) {
   const { state, residents } = valley
   const { jobs, workers, employed, occupied, buildings, visited } = model(valley)
   const budget=hiringPlan(state)
@@ -109,7 +110,7 @@ export function assignCareers(valley: Valley) {
     if (person.manualJob) continue
     if(person.seasonalFarm&&!buildings.has(person.seasonalFarm))delete person.seasonalFarm
     if(person.profession && person.workplace && (person.account?.lateDays??0)>=3){
-      const k=payer(person.profession,person.workplace)
+      const k=claimKey(person.profession,person.workplace)
       if(person.account?.arrears?.[k]){
         budget.reserve(person,person.profession,person.workplace,-1)
         const slot=group(person.workplace,person.profession)
@@ -139,7 +140,7 @@ export function assignCareers(valley: Valley) {
   }
 
   let switches = Math.min(10, Math.max(2, Math.ceil(workers.length / 35)))
-  const hiringLimit = workers.length < 50 ? free.length : Math.min(72, Math.max(24, part))
+  const hiringLimit = initialRoster || workers.length < 50 ? free.length : Math.min(72, Math.max(24, part))
   free.sort(([, a], [, b]) => (a.career?.reviewed ?? 0) - (b.career?.reviewed ?? 0))
   const blockedAssignment = (person: Resident) => {
     const job = person.workplace && person.profession ? visited.get(position(person.workplace, person.profession)) : undefined

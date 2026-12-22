@@ -14,6 +14,7 @@ export const WORK_RULES = {
   hauler: { minutes: 10, stretch: 270, cargo: 48 },
   merchant: { minutes: 120, stretch: 280, cargo: 24 },
   artisan: { minutes: 55, stretch: 270, cargo: 24 },
+  doctor: { minutes: 60, stretch: 240, cargo: 24 },
   teacher: { minutes: 75, stretch: 280, cargo: 24 },
   researcher: { minutes: 100, stretch: 280, cargo: 24 },
 } as const satisfies Record<Profession, { minutes: number; stretch: number; cargo: number }>

@@ -341,6 +341,7 @@ blockquote { margin: 0 0 12px; padding: 13px; background: #eeeee0; border-left: 
 .worksite-card progress { width: 100%; accent-color: #758b54; }
 .worksite-card p { margin: 0; }
 .worksite-card .button { justify-self: start; }
+.town-filter { margin: 8px 0 10px; }
 .blueprint-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .blueprint { display: flex; align-items: stretch; gap: 9px; padding: 7px; min-height: 83px; border: 1px solid #dde2d0; border-radius: 7px; background: #f8f7eb; text-align: left; }
 .blueprint:hover:not(:disabled) { border-color: #9aab91; background: #eef1e2; }

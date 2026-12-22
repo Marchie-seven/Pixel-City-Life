@@ -20,7 +20,7 @@ export interface Construction {
 }
 
 export function constructionMinutes(def: BuildingDef) {
-  if (def.art === 'road') return 30
+  if (def.art === 'road') return def.id==='town-lamps'?90:def.id==='brick-road'?65:def.id==='stone-road'?45:30
   if (def.id === 'cottage') return 540
   if (def.art === 'cottage') return Math.max(960, def.width * def.height * 180)
   if (def.art === 'apartment') return Math.max(2200, def.width * def.height * 220)

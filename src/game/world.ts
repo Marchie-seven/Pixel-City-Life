@@ -132,6 +132,8 @@ export function roadType(world: World, state: GameState, x: number, y: number) {
   const built = buildingAt(state, x, y)
   if (built?.bridge) return !built.construction && built.condition > 0 ? 'bridge' : undefined
   if (built?.construction) return base === 'road' || built.construction.overRoad ? 'dirt' : undefined
+  if (built?.kind === 'brick-road') return 'brick'
+  if (built?.kind === 'town-lamps') return 'lit'
   if (built?.kind === 'stone-road') return 'paved'
   if (base === 'road' || built && state.content.buildings.some(def => def.id === built.kind && def.art === 'road')) return 'dirt'
 }

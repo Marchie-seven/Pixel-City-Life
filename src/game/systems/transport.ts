@@ -19,7 +19,7 @@ export const initialLogistics = (): Logistics => ({ shipments: [], reserves: {},
 const time = (state: GameState) => (state.day - 1) * 1440 + state.minute
 const roadLevel = (world: World, state: GameState, x: number, y: number) => {
   const road = roadType(world, state, x, y)
-  return road === 'paved' ? 2 : road ? 1 : 0
+  return road === 'brick' || road === 'lit' || road === 'paved' ? 2 : road ? 1 : 0
 }
 function doorway(world: World, state: GameState, building: Building) {
   const def = findBuilding(state, building.kind)

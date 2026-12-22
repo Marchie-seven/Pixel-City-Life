@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { markRaw, ref, shallowRef, toRaw, triggerRef } from 'vue'
 import { errorText, msg, type Message } from '../types/localization'
 import { DEFAULT_NAME } from '../data/content'
+import { takeOffice } from '../game/systems/settlement'
 import { createState, Valley } from '../game/engine'
 import { rehouse } from '../game/systems/housing'
 import { dawnNarrative, startMainQuest } from '../game/systems/narrative'
@@ -102,6 +103,12 @@ export const useSession = defineStore('valley', () => {
     if (target === undefined) return { ok: false, text: status.value = msg('save.chooseSlot') }
     return await persist(target, state.value)
   }
+  function arrive(){
+    if(!state.value.departing || switchingTest.value)return
+    const next=takeOffice(state.value)
+    replace(next,target)
+    return save()
+  }
   function dirty() {
     refresh()
     if (timer !== undefined) clearTimeout(timer)
@@ -143,7 +150,7 @@ export const useSession = defineStore('valley', () => {
   }
   async function importSave(destination: Slot, value: unknown): Promise<Outcome> {
     try {
-      const data = decodeSave(toRaw(value))
+      const data = await repository.prepareImport(destination,toRaw(value))
       if (data.test) return testBlocked()
       return await writeAndOpen(destination, data.state)
     } catch (error) { return { ok: false, text: errorText(error, 'save.importFailed') } }
@@ -239,5 +246,5 @@ export const useSession = defineStore('valley', () => {
     settings.value[key] = value
     try { localStorage.setItem('pcl-settings', JSON.stringify(settings.value)) } catch { /* optional preferences */ }
   }
-  return { valley, state, epoch, slot, ready, intro, status, settings, testing, switchingTest, enterTest, restoreTest, leaveTest, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => testing.value ? testRepository.list() : repository.list() }
+  return { arrive, valley, state, epoch, slot, ready, intro, status, settings, testing, switchingTest, enterTest, restoreTest, leaveTest, boot, refresh, dirty, save, saveAs, load, create, remove, importSave, exportSave, applyContent, updateSetting, list: () => testing.value ? testRepository.list() : repository.list() }
 })

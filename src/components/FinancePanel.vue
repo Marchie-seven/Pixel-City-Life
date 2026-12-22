@@ -10,7 +10,7 @@ function review(id:string,n:number,approve:boolean){
 }
 import type { GameState } from '../types/game'
 import { contentT,gold,t } from '../i18n'
-import { payer,total } from '../game/systems/payroll'
+import { claimKey,total } from '../game/systems/payroll'
 import { professions,jobSites } from '../game/systems/residents'
 import type {Valley} from '../game/engine'
 const props=defineProps<{state:GameState;valley:Valley;tick:number}>()
@@ -25,7 +25,7 @@ const report=computed(()=>{
   for(const p of Object.values(s.residents)){
     if(p.workplace && p.profession){
       employed++
-      const key=payer(p.profession,p.workplace)
+      const key=claimKey(p.profession,p.workplace)
       employees.set(key,(employees.get(key)??0)+1)
     }
     const a=p.account
@@ -34,7 +34,7 @@ const report=computed(()=>{
     const legacy=total(a?.arrears)-total(a?.roleDebt)
     if(legacy>0) roles.set('legacy|legacy',(roles.get('legacy|legacy')??0)+legacy)
   }
-  const sites=new Map(s.buildings.map(b=>['site:'+b.uid,b]))
+  const sites=new Map(s.buildings.map(b=>[(!b.construction && (b.kind.endsWith('town-infirmary')||s.content.buildings.find(d=>d.id===b.kind)?.art==='school')?'public:':'site:')+b.uid,b]))
   const options=professions.map(role=>({role,sites:new Set(jobSites(s,role).map(b=>b.uid))}))
   let funds=0,income=0,expenses=0,owed=0,history=0,publicDebt=0
   const lines:{key:string;name:string;debt:number;stats:Record<string,number>}[]=[]
@@ -44,8 +44,17 @@ const report=computed(()=>{
     const hired=employees.get(key)??0
     history+=Math.max(u?.history??0,debt)
     owed+=debt
+    if(key.startsWith('public:')){
+      publicDebt+=debt
+      const uid=key.slice(7),row=last?.production?.industries[uid],position=hiring.get(uid)
+      const wages=u?.wages??0,maintenance=row?.expenses??0,receipts=row?.income??0
+      const cost=wages+maintenance
+      const name=t('finance.public')+' · '+(b?(b.name||contentT(s.content,'buildings',b.kind,'name'))+' ('+b.x+', '+b.y+')':uid)
+      lines.push({key,name,debt,stats:{cash:s.gold,income:receipts,cost,maintenance,wages,net:receipts-cost,debt,history:u?.history??0,loan:0,hired,seats:(def?.jobs??0)*(b?.level??0),capacity:position?.capacity??0,extra:position?.extra??0}})
+      continue
+    }
     if(!key.startsWith('site:')){ if(key!=='escrow')publicDebt+=debt;continue }
-    const jobs=options.filter(o=>b&&o.sites.has(b.uid)&&payer(o.role,b.uid)===key)
+    const jobs=options.filter(o=>b&&o.sites.has(b.uid)&&claimKey(o.role,b.uid)===key)
     if(!u?.loan&&!jobs.length&&!debt&&!u?.history&&!u?.balance&&!u?.income&&!u?.wages)continue
     const wages=u?.wages??0, receipts=u?.income??0
     const cost=(last?.production?.industries[key.slice(5)]?.expenses??0)+wages
@@ -65,7 +74,7 @@ const report=computed(()=>{
   const treasury={cash:s.gold,income:last?.income??0,cost:last?.expenses??0,net:(last?.income??0)-(last?.expenses??0),publicDebt}
   return {requests:requests(s),treasury,city:{loan:Object.values(units).reduce((n,u)=>n+(u.loan?.remaining??0),0),funds,income,cost:expenses,net:income-expenses,debt:owed,history,hired:employed,idle:s.population-employed},lines,breakdown}
 })
-const format=(key:string,value:number)=>['idle','hired','capacity','extra','needed'].includes(key)?value:(value<0?'−':'')+gold(Math.abs(value))
+const format=(key:string,value:number)=>['seats','idle','hired','capacity','extra','needed'].includes(key)?value:(value<0?'−':'')+gold(Math.abs(value))
 </script>
 <template>
   <section class="worksite-card finance">

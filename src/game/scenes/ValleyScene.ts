@@ -240,7 +240,19 @@ export class ValleyScene extends Phaser.Scene {
     const camera = this.cameras.main
     const width = Math.ceil(this.scale.width / camera.zoom / 2 / TILE_SIZE) + 7
     const height = Math.ceil(this.scale.height / camera.zoom / 2 / TILE_SIZE) + 7
-    const ox = Math.floor(state.player.x / 3) * 3, oy = Math.floor(state.player.y / 3) * 3
+    // The camera stops following at a world edge and lags during travel.
+    // Cull around the clamped viewport, with a small halo for roofs and motion.
+    const axis = (scroll:number, pixels:number, player:number) => {
+      const span = pixels / camera.zoom / TILE_SIZE
+      const half = Math.min(MAP_SIZE,span)/2
+      const current = (scroll + pixels/2) / TILE_SIZE
+      const center = Math.abs(player-current)>half+4 ? player : current
+      return Math.floor(Phaser.Math.Clamp(center,half,MAP_SIZE-half)/3)*3
+    }
+    if (Math.abs(state.player.x*TILE_SIZE-camera.scrollX-camera.width/2)>camera.width/camera.zoom/2+64 ||
+        Math.abs(state.player.y*TILE_SIZE-camera.scrollY-camera.height/2)>camera.height/camera.zoom/2+64)
+      camera.centerOn(state.player.x*TILE_SIZE,state.player.y*TILE_SIZE)
+    const ox=axis(camera.scrollX,camera.width,state.player.x), oy=axis(camera.scrollY,camera.height,state.player.y)
     const phase = landscapePhase(state.day, state.minute)
     const cell = phase + ':' + key(ox, oy) + ':' + width + ':' + height
     if (cell === this.lastCell && (revision === this.lastRevision || state.population >= 50 && time - this.lastLandscape < 95)) return
@@ -269,7 +281,7 @@ export class ValleyScene extends Phaser.Scene {
         image = this.add.image(x, y, texture).setOrigin(.5, anchor)
         this.landscape.set(id, image)
       }
-      image.setTexture(texture).setPosition(x, y).setDepth(depth)
+      image.setTexture(texture).setOrigin(.5,anchor).setPosition(x, y).setDepth(depth)
       return image
     }
     this.water = []
@@ -283,7 +295,7 @@ export class ValleyScene extends Phaser.Scene {
       if (!def) continue
       const { width, height } = footprint(def, b.orientation)
       if (b.x + width < fromX || b.y + height < fromY || b.x > toX || b.y > toY) continue
-      const snow=marine(b.kind)||isPen(b.kind)?Math.round(Math.max(0,1-Math.abs(phase/COLOR_STEPS-3))*4)/4:0
+      const snow=b.kind.startsWith("town-")||marine(b.kind)||isPen(b.kind)?Math.round(Math.max(0,1-Math.abs(phase/COLOR_STEPS-3))*4)/4:0
       if(b.kind==='fish-pier'&&!b.construction){
         const cast=landing(state,world,b)?.water
         const free=(p:Point)=>getTile(world,p.x,p.y)==='water'&&!buildingAt(state,p.x,p.y)&&!moorings.has(key(p.x,p.y))
@@ -304,20 +316,35 @@ export class ValleyScene extends Phaser.Scene {
       const y = (b.y + height) * TILE_SIZE
       const isPath = def.art === 'road'
       const verge=isPath?roadMask(world,state,b.x,b.y):0
-      const postX=(b.x+((verge&10)===10?.5:.1))*TILE_SIZE
-      const postY=y-((verge&10)===10?14:7)
-      if (isPath && (verge===10||verge===5) && !b.construction && b.kind === 'stone-road' && (b.x + b.y) % 4 === 0) {
-        const lamp = this.texture('road-post', () => {
-          const image = document.createElement('canvas'); image.width = 9; image.height = 15
-          const g = image.getContext('2d')!; g.fillStyle = '#4e5144'; g.fillRect(3, 3, 2, 12); g.fillRect(1, 0, 7, 6)
-          g.fillStyle = '#dfbb76'; g.fillRect(2, 1, 5, 4); return image
-        })
-        place('lamp-' + b.uid, lamp, postX, postY, postY+1, 1)
-        this.lampPoints.push({ x: postX, y: postY-12 })
+      const alongX=(verge&10)===10 && !(verge&1)
+      const alongY=(verge&5)===5 && !(verge&8)
+      const edgeLamp=b.kind==='town-lamps' && (alongX && b.x%5===0 || alongY && b.y%5===0)
+      if (isPath && !b.construction && (edgeLamp || (verge===10||verge===5) && b.kind === 'stone-road' && (b.x + b.y) % 4 === 0)) {
+        const postX=(b.x+(alongX?.5:.125))*TILE_SIZE
+        const postY=y-(alongX?14:8)
+        const neighbor=buildingAt(state,b.x-(alongX?0:1),b.y-(alongX?1:0))
+        const plan=neighbor && findBuilding(state,neighbor.kind)
+        const size=plan && footprint(plan,neighbor?.orientation)
+        const atDoor=neighbor && size && Math.abs(alongX?b.x+.5-neighbor.x-size.width/2:b.y+.5-neighbor.y-size.height/2)<1
+        if(!atDoor){
+          const lamp = this.texture('road-post', () => {
+            const image = document.createElement('canvas'); image.width = 9; image.height = 26
+            const g = image.getContext('2d')!
+            g.fillStyle = '#333d43'; g.fillRect(3, 0, 3, 26); g.fillRect(1, 3, 7, 8)
+            g.fillRect(0, 3, 9, 1); g.fillRect(2, 2, 5, 1); g.fillRect(1, 24, 7, 2); g.fillRect(2, 21, 5, 3)
+            g.fillStyle = '#8b8973'; g.fillRect(3, 12, 1, 10)
+            g.fillStyle = '#dfab56'; g.fillRect(2, 5, 5, 5); g.fillRect(2, 12, 5, 1)
+            g.fillStyle = '#fff2b2'; g.fillRect(3, 5, 3, 4)
+            return image
+          })
+          place('lamp-' + b.uid, lamp, postX, postY, postY+1, 1)
+          this.lampPoints.push({ x: postX, y: postY-19 })
+        }
       }
       const sprite = b.construction ? this.texture('scaffold-' + width + ':' + height, () => this.scaffold(width, height)) : texture
       if (isPath && b.construction && !b.bridge) place('roadwork-' + b.uid, sprite, (b.x + .5) * TILE_SIZE, y - 1, -43, 1)
       if (!isPath) place('b-' + b.uid, sprite, (b.x + width / 2) * TILE_SIZE, y - 1, def.walkable && !b.construction ? -20 : y, .94)
+
       if (!b.construction && !['road', 'park', 'farm'].includes(def.art)) {
         this.lampPoints.push({ x: (b.x + .63) * TILE_SIZE, y: y - 11 }, { x: (b.x + width - .63) * TILE_SIZE, y: y - 11 })
       }

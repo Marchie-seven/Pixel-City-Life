@@ -62,7 +62,7 @@ async function upload(archive, index = 1) {
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(url)
-  await expect(page.locator('.version')).toHaveText('v0.4.5')
+  await expect(page.locator('.version')).toHaveText('v0.5.0-alpha.2')
   await expect(cinema).toBeVisible()
   const frame = () => cinema.locator('canvas').evaluate(c => c.toDataURL())
   const start = await frame()
@@ -188,7 +188,7 @@ try {
     await film.locator('input').evaluate(e=>{e.value='179.6';e.dispatchEvent(new Event('input'))})
   }else await film.locator('#skip').click()
   await expect(page.locator('iframe[src*="mayor.html"]')).toHaveCount(0)
-  await close()
+  await expect.poll(async()=> (await saveRecord()).state.village?.seed).toBe(archive.state.seed)
   await openCity()
   await btn('Regional map & trade', dialog).click()
   await btn('Maltford', dialog).click()
@@ -203,6 +203,8 @@ try {
   await expect(btn('Accept appointment',dialog)).toBeDisabled()
   await expect(page.locator('iframe[src*="mayor.html"]')).toHaveCount(0)
   await close()
+  // Resume the original mill fixture on its own map for the freight test.
+  await upload(archive)
   await openCity()
   await btn('Residents & jobs', dialog).click()
   await dialog.getByLabel('Assignment').selectOption('artisan')

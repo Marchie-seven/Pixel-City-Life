@@ -1,6 +1,6 @@
 import type { Building, GameState, Resources } from '../../types/game'
 import type { Resident } from './residents'
-import { distribute, payer, rate } from './payroll'
+import { distribute, claimKey, rate } from './payroll'
 import { WAGE_MINUTES } from './career'
 import { housingSummary } from './housing'
 import { money, prices, updateBag } from './economy'
@@ -40,7 +40,7 @@ export function creditLabor(person: Resident, minutes: number, privateUnits?: nu
   const a = person.account ??= newAccount()
   const time = Math.max(0, Math.min(minutes, WAGE_MINUTES - a.workedMinutes))
   if (!time) return
-  const source = privateUnits !== undefined ? 'escrow' : payer(person.profession,person.workplace??'')==='public' ? 'public' : person.workplace ? 'site:'+person.workplace : 'legacy'
+  const source = privateUnits !== undefined ? 'escrow' : person.workplace ? claimKey(person.profession,person.workplace) : ['teacher','researcher','doctor','builder','road-worker'].includes(person.profession)?'public':'legacy'
   ;(a.shiftRoles??={})[source]=person.profession
   const units = Math.min(time*dailyRate(person),privateUnits ?? 1e9)
   const previous = a.wageUnits ?? legacyWageUnits(a)

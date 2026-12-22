@@ -101,7 +101,7 @@ export class Valley {
 
   constructor(state: GameState) {
     this.state = state
-    this.world = worldFor(state.seed, state.worldVersion, state.worldType)
+    this.world = worldFor(state.seed, state.worldVersion, state.worldType, !!state.village)
     registerZoneWorld(state,this.world)
     syncAnimals(state,this.world)
     openUnits(state)
@@ -147,7 +147,7 @@ export class Valley {
     this.moving = false
     if (!magnitude) return
     const path = roadType(this.world, this.state, Math.floor(player.x), Math.floor(player.y))
-    const step = delta * (path ? .00575 : .005)
+    const step = delta * (path==='brick'?.0068:path==='lit'?.00615:path==='paved'?.0064:path ? .00575:.005)
     const nextX = player.x + dx / magnitude * step
     const nextY = player.y + dy / magnitude * step
     if (Math.abs(dx) > Math.abs(dy)) player.direction = dx > 0 ? 'right' : 'left'
@@ -237,7 +237,7 @@ export class Valley {
   placement(kind: string, x: number, y: number, terrainOnly = false, orientation: Orientation = 0, commissioned = false, privateHome=false): Outcome {
     const state = this.state
     const def = findBuilding(state, kind)
-    if (!def) return result(false, msg('feedback.unknownBlueprint'))
+    if (!def || kind.startsWith('town-rail-')) return result(false, msg('feedback.unknownBlueprint'))
     if (!debugEnabled(state, 'ignoreLocks') && (def.office !== undefined && state.rank < def.office || def.prosperity !== undefined && prosperity(state, this.transport).score < def.prosperity)) return result(false, msg('alpha.buildCivic', { score: def.prosperity ?? 0, office: def.office ?? 1 }))
     if (!debugEnabled(state, 'ignoreLocks') && state.stage < def.stage) return result(false, msg('feedback.blueprintLocked'))
     if (!debugEnabled(state, 'ignoreLocks') && def.technology && !hasTechnology(state, def.technology)) return result(false, msg('living.buildResearch', { technology: msg('living.tech.' + def.technology) }))
@@ -320,6 +320,7 @@ export class Valley {
     const building = state.buildings[index]
     if (!building) return result(false, msg('feedback.chooseBuilding'))
     const def = findBuilding(state, building.kind)!
+    if (action === 'upgrade' && building.kind.startsWith('town-rail-')) return result(false, msg('feedback.protected'))
     if (building.construction && action !== 'remove') return constructionBlocked()
     let outcome: Outcome
     if (action === 'upgrade') {
@@ -352,7 +353,9 @@ export class Valley {
       const order = building.construction
       if (order?.upgradeTo) delete building.construction
       else state.buildings.splice(index, 1)
-      if (order?.overRoad) state.buildings.push({ uid: 'build-' + state.serial++, kind: 'road', level: 1, condition: 100, x: building.x, y: building.y })
+      // A restored road leaves the count unchanged. Replace the array so
+      // the footprint index cannot keep the cancelled paving site.
+      if (order?.overRoad) state.buildings = [...state.buildings, { uid: 'build-' + state.serial++, kind: 'road', level: 1, condition: 100, x: building.x, y: building.y }]
       const refund = order ? Math.floor(order.paid * (1 - order.progress / order.required)) : Math.floor(def.price * .22)
       if (building.owner) {
         const account = state.residents[building.owner]?.account

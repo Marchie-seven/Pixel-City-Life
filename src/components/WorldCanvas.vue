@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import Phaser from 'phaser'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { ValleyScene, type SceneHooks } from '../game/scenes/ValleyScene'
 import { t } from '../i18n'
 
-const props = defineProps<{ hooks: SceneHooks }>()
+const props = defineProps<{ hooks: SceneHooks; film: boolean }>()
 const mount = ref<HTMLDivElement>()
 let game: Phaser.Game | undefined
 let observer: ResizeObserver | undefined
@@ -21,6 +21,10 @@ onMounted(() => {
     if (parent.clientWidth && parent.clientHeight) game?.scale.resize(parent.clientWidth, parent.clientHeight)
   })
   observer.observe(parent)
+})
+watch(() => props.film, active => {
+  if (active) game?.loop.sleep()
+  else game?.loop.wake()
 })
 onUnmounted(() => { observer?.disconnect(); game?.destroy(true) })
 </script>

@@ -59,10 +59,11 @@ function add(target: Resources, source: Resources, multiplier = 1) {
 }
 export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], kind = 'road', commissioned = false) {
   const { state, world } = valley
-  const width=mode!=='road'?1:kind==='dirt-3'?3:kind==='dirt-2'?2:1
+  const wide=mode==='road' && /^(road|town-lamps|brick-road|stone-road):([23])$/.exec(kind)
+  const width=wide?Number(wide[2]):mode!=='road'?1:kind==='dirt-3'?3:kind==='dirt-2'?2:1
   const spine=selection
   if(width>1){
-    kind='road'
+    kind=wide?wide[1]:'road'
     const lanes=width===3?[widening(valley,spine,-1,true),widening(valley,spine,1,true)]:[widening(valley,spine,1,true)]
     selection=[...spine,...lanes.flatMap(l=>l.cells)]
   }
@@ -92,7 +93,7 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
       const existing = buildingAt(state, x, y)
       const tile = getTile(world, x, y)
       if (tile === 'water' && !existing && (bridges.water.has(key(x, y)) || invalid.includes(point))) continue
-      if (existing?.bridge || tile === 'bridge' || existing?.kind === kind || kind !== 'stone-road' && (tile === 'road' || existing?.kind === 'stone-road')) {
+      if (existing?.bridge || tile === 'bridge' || existing?.kind === kind || kind !== 'stone-road' && tile === 'road' || existing && !existing.construction && findBuilding(state,existing.kind)?.art==='road' && !(kind==='stone-road'&&existing.kind==='road')) {
         skipped.add(key(x, y)); continue
       }
       const check = def?.art === 'road' && def.width === 1 && def.height === 1 ? valley.placement(lane?.surface.get(key(x,y))??kind, x, y, true) : planResult(false, 'planInvalid')
@@ -133,12 +134,12 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
   else if (mode === 'road') outcome = buildCostCheck(state, cost, staged ? {} : materials)
   else if (Object.entries(materials).some(([id, amount]) => stock(state, id) < amount)) outcome = { ok: false, text: msg('feedback.moreSeeds') }
   const recovery = timberRecovery(state, clearing.wood, staged ? {} : materials)
-  return { width, lane, bridges, bridgeLength, staged, effective, invalid, cost, materials, energy, outcome, crop, clearing, recovery }
+  return { surfaceKind:kind, width, lane, bridges, bridgeLength, staged, effective, invalid, cost, materials, energy, outcome, crop, clearing, recovery }
 }
 export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind = 'road', commissioned = false) {
   const quote = quotePlan(valley, mode, points, kind, commissioned)
   if (!quote.outcome.ok) return quote.outcome
-  if(quote.width>1||kind==='timber-deck')kind='road'
+  kind=quote.surfaceKind
   const state = valley.state
   money(state, -quote.cost)
   if (!quote.staged) removeResources(state, quote.materials)
