@@ -45,7 +45,7 @@ export function syncAnimals(s:GameState,w:World){
     for(const species of wild){
       let left=16
       for(let i=0;i<800&&left;i++){
-        const x=Math.floor(noise(i,e.serial,w.seed)*MAP_SIZE),y=Math.floor(noise(i+901,e.serial,w.seed)*MAP_SIZE)
+        const x=Math.floor(noise(i,e.serial,w.seed)*(w.size??MAP_SIZE)),y=Math.floor(noise(i+901,e.serial,w.seed)*(w.size??MAP_SIZE))
         if(!land(s,w,x,y)||species==='boar'&&getTile(w,x,y)!=='forest'||species==='rabbit'&&getTile(w,x,y)!=='grass')continue
         spawn(e,species,{x,y});left--
       }

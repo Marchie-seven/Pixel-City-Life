@@ -135,6 +135,8 @@ describe('construction and land clearing', () => {
     expect(state.clearedVegetation?.['64,64']).toBe(true)
     const corrupt = encodeSave(state)
     corrupt.state.clearedVegetation!['128,1'] = true
+    expect(decodeSave(corrupt).state.clearedVegetation?.['128,1']).toBe(true)
+    corrupt.state.clearedVegetation!['384,1'] = true
     expect(() => decodeSave(corrupt)).toThrow()
   })
 })

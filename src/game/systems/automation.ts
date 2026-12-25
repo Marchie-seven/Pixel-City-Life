@@ -1,12 +1,12 @@
 import { prosperity } from './prosperity'
-import type { BuildingDef, Point } from '../../types/game'
+import type { Building, BuildingDef, Point } from '../../types/game'
 import type { Valley } from '../engine'
 import { entrance, footprint } from '../footprint'
-import { roadType, canStand, MAP_SIZE } from '../world'
+import { roadType, canStand, WORLD_SIZE as MAP_SIZE } from '../world'
 import { housingSummary, homeCapacity, rehouse } from './housing'
 import { findBuilding, upgradeQuote } from './economy'
 import { assignCareers } from './employment'
-import { zoned } from './zones'
+import { homeGrade, zoned } from './zones'
 import { privateQuote, purchase, reserve, listingPrice } from './residentEconomy'
 
 import { temperament } from './career'
@@ -47,7 +47,14 @@ export function autonomousDay(valley: Valley) {
   assignCareers(valley)
 }
 
-function privateHousing(valley: Valley) {
+export function housingTier(state:Valley['state'],id:string){
+  const person=state.residents[id],account=person?.account
+  const family=person?.householdSize??1
+  return state.stage>=2&&state.rank>=2&&account&&account.savings>=1500&&
+    (account.lastWage>=28||family>=3||account.savings>=3400)?'large':'small'
+}
+const urban=(id:string)=>homeGrade(id)>1
+export function privateHousing(valley: Valley) {
   const { state } = valley
   const owned = new Map(state.buildings.filter(b => b.owner).map(b => [b.owner!, b]))
   const occupancy = new Map<string, number>()
@@ -88,15 +95,46 @@ function privateHousing(valley: Valley) {
     const stable=current && current.condition>=85 && !crowded && current.level>1
     if (stable && state.stage<2 && (desire<55 || !account.lastWage)) continue
     if (current && !person.profession && !account.lastWage && budget<1000 && !current.forSale) continue
+    const large=housingTier(state,id)==='large'
+    const household=person.householdSize??1
+    // Grade III needs room for future expenses beyond the purchase itself.
+    const target=large ? budget>=4200 && (household>=3 || account.lastWage>=50 || budget>=7500) ? 3 : 2 : 1
+    const eligible=(kind:string)=>!state.realm||homeGrade(kind)<=target
+    const prefer=(k:string)=>800-400*Math.abs(homeGrade(k)-target)
+    const score=(b:Building,price:number)=>prefer(b.kind)+b.level*45+b.condition+
+      Math.min(household,homeCapacity(state,b))*20-price/20-(job?distance(b,job)*2:0)
+    const offers=state.realm?listings.filter(({house})=>eligible(house.kind)).sort((a,b)=>score(b.house,b.price)-score(a.house,a.price)):listings
+    const options=state.realm?plans.filter(p=>eligible(p.def.id)).sort((a,b)=>prefer(b.def.id)-prefer(a.def.id)||a.quote.total-b.quote.total):plans
+    if(home&&target>homeGrade(home.kind)&&state.realm){
+      for(const {house,price,full} of offers){
+        if(homeGrade(house.kind)<=homeGrade(home.kind)||full||price>budget||!valley.navigation.canReach(person,entrance(house,findBuilding(state,house.kind)!),3))continue
+        // Only release the former title when the purchase settles.
+        delete home.owner
+        if(purchase(state,id,house)){
+          home.seller=id;home.forSale=true
+          rehouse(state);valley.refresh();return
+        }
+        home.owner=id
+      }
+      if(canCommission && !home.original){
+        for(const {def,quote} of options){
+          if(homeGrade(def.id)<=homeGrade(home.kind)||budget<quote.total||tried.has(def.id))continue
+          tried.add(def.id)
+          const lot=housingLot(valley,person,def,crews,job)
+          if(lot && valley.build(def.id,lot.x,lot.y,0,true,id).ok)return
+        }
+      }
+    }
     if (home) {
       if (!canCommission || home.level >= 3 || home.condition < 50) continue
       const cost = upgradeQuote(findBuilding(state, home.kind)!, home.level)
       if (budget >= privateQuote(state, cost.price, cost.materials).total && valley.commissionHomeUpgrade(home, id)) return
       continue
     }
-    for (const { house, price, full } of listings) {
+    for (const { house, price, full } of offers) {
+      if(state.realm&&large&&!urban(house.kind)&&options.some(p=>urban(p.def.id)&&p.quote.total<=budget&&state.zones.some(z=>z.kind==='housing'&&z.grade===homeGrade(p.def.id)))&&canCommission)continue
       if (full && current !== house) continue
-      if (job && distance(house,job)>commute+Math.floor(desire/4) && current && house.level<=current.level) continue
+      if (!(large&&urban(house.kind)) && job && distance(house,job)>commute+Math.floor(desire/4) && current && house.level<=current.level) continue
       if (current && state.stage<2 && (house.level < current.level || house.condition < current.condition && house.level === current.level)) continue
       if (price <= budget && valley.navigation.canReach(person, entrance(house, findBuilding(state, house.kind)!), 3)
         && purchase(state, id, house)) {
@@ -106,7 +144,7 @@ function privateHousing(valley: Valley) {
       }
     }
     if (!canCommission || state.stage<2 && current && current.level > 1) continue
-    for (const { def, quote } of plans) {
+    for (const { def, quote } of options) {
       if (budget < quote.total || tried.has(def.id)) continue
       tried.add(def.id)
       const lot = housingLot(valley, person, def, crews, job)
@@ -119,7 +157,7 @@ function housingLot(valley: Valley, resident: Point, def: BuildingDef, crews:Poi
   const { state, world, navigation } = valley
   const { width, height } = footprint(def)
   const lots: Point[] = []
-  for (const zone of state.zones) if (zone.kind === district) for (const area of zone.bounds) {
+  for (const zone of state.zones) if (zone.kind === district && (district!=='housing'||(zone.grade??1)===homeGrade(def.id))) for (const area of zone.bounds) {
     for (let x = area.x; x < area.x + area.width; x++) for (let y = area.y; y < area.y + area.height; y++) {
       if (x + width > MAP_SIZE || y + height > MAP_SIZE) continue
       // Only sort roadside candidates, not every tile of a large district.

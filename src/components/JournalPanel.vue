@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {targetPlace} from "../game/systems/frontier"
 import { computed, onMounted, ref } from 'vue'
 import { ChevronRight, ClipboardList, Compass, Gift, Sparkles } from 'lucide-vue-next'
 import type { GameState, Outcome, QuestDef } from '../types/game'
@@ -45,6 +46,10 @@ function chronicle(entry: GameState['eventLog'][number]) {
 <template>
   <div class="button-row panel-tabs"><button class="button" :class="{ primary: tab === 'quests' }" @click="tab = 'quests'"><ClipboardList :size="16" /> {{ t('quest.list') }}</button><button class="button" :class="{ primary: tab === 'events' }" @click="tab = 'events'"><Sparkles :size="16" /> {{ t('hud.news') }}</button></div>
   <div v-if="tab === 'quests'" ref="focused">
+    <article v-if="state.realm && (category==='main'||category==='all') && (state.realm.transfer && filter==='active'||state.realm.office==='elm' && filter==='complete')" class="notice">
+      <strong>主线 · 前往城镇 · {{targetPlace(state)?.name}}</strong>
+      <p>{{state.realm.office==='elm'?'已就职':state.realm.transfer?.reached?'已到达城镇，请到钟楼南门打开职位面板办理就职':'步行或乘火车前往目标城镇'}} · 钟楼镇公所 (175, 65)</p>
+    </article>
     <div class="segmented"><button v-for="value in (['active', 'available', 'complete'] as const)" :key="value" :class="{ selected: filter === value }" @click="filter = value">{{ t('quest.' + value) }}</button></div>
     <label class="quest-filter">{{ t('v041.questFilter') }}<select v-model="category"><option value="all">{{ t('v041.allQuests') }}</option><option v-for="type in (['main', 'side', 'daily'] as const)" :key="type" :value="type">{{ t('quest.' + type) }}</option></select></label>
     <section v-for="quest in entries" :key="quest.id" class="quest-entry" :class="{ focused: focus === quest.id, tracked: state.trackedQuest === quest.id }">

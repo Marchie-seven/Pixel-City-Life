@@ -147,7 +147,7 @@ export class DeveloperTools {
   finishStudy() { return this.run(() => this.state.research.queue.length ? this.technology(this.state.research.queue[0]) : result(false, 'noStudy')) }
   construction(kind: string, point: Point) {
     return this.run(() => {
-      if (!valid(point.x, 127) || !valid(point.y, 127)) return invalid()
+      if (!valid(point.x, 383) || !valid(point.y, 383)) return invalid()
       const check = this.valley.placement(kind, point.x, point.y)
       if (!check.ok) return check
       if (debugEnabled(this.state, 'instantBuild')) return this.valley.build(kind, point.x, point.y)

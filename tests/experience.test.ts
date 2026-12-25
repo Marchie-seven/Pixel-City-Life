@@ -105,6 +105,8 @@ describe('Quest routes, completion and tutorials', () => {
     objective.guide = { kind: 'building', id: 'not-a-building' }
     expect(validateContent(content).issues).not.toHaveLength(0)
     objective.guide = { kind: 'area', x: 128, y: 0 }
+    expect(validateContent(content).issues).toEqual([])
+    objective.guide = { kind: 'area', x: 384, y: 0 }
     expect(validateContent(content).issues).not.toHaveLength(0)
     objective.guide = { kind: 'area', x: 60, y: 66 }
     expect(validateContent(content).issues).toEqual([])

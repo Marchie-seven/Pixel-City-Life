@@ -32,7 +32,7 @@ const toast = text => expect(page.locator('.toast')).toContainText(text)
 try {
   await mkdir('test-results', { recursive: true })
   await page.goto(base)
-  await expect(page.locator('.version')).toHaveText('v0.5.0-alpha.2')
+  await expect(page.locator('.version')).toHaveText('v0.5.0-alpha.1')
   await button('Skip prologue').click()
   await button('Pause time').click()
   await button('Hide tutorial').click()

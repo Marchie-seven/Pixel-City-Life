@@ -1,7 +1,7 @@
 import type Phaser from 'phaser'
 import type { Valley } from '../engine'
 import { debugRules } from '../systems/debugRules'
-import { isBlocked, MAP_SIZE, TILE_SIZE } from '../world'
+import { isBlocked, WORLD_SIZE as MAP_SIZE, TILE_SIZE } from '../world'
 
 export function drawDebugOverlay(g: Phaser.GameObjects.Graphics, valley: Valley, view: Phaser.Geom.Rectangle) {
   g.clear()

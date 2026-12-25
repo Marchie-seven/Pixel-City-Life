@@ -1,3 +1,4 @@
+import {expandWorld,migrateTransfer} from '../game/systems/frontier'
 import {retrofitStation} from '../game/systems/station'
 import {backup,commitMigration,latestBackup} from './migrationBackup'
 import {withTown} from '../data/town'
@@ -9,7 +10,7 @@ import { withHusbandry } from '../data/husbandry'
 import { precipitation } from '../game/systems/calendar'
 import type { GameState } from '../types/game'
 import { errorText, LocalizedError, msg, type Message } from '../types/localization'
-import { getTile, bridgeSize, MAP_SIZE, key, REGIONS } from '../game/world'
+import { getTile, bridgeSize, WORLD_SIZE as MAP_SIZE, key, REGIONS } from '../game/world'
 import { finite, object, resourceMap, validateContent, whole } from './content'
 import { MINUTE_MS } from '../game/systems/clock'
 
@@ -21,7 +22,7 @@ import { settlements } from '../game/systems/region'
 
 import { withRegionalContent } from '../data/regional-content'
 import { footprint, type Orientation } from '../game/footprint'
-import { legacyZones, validZones } from '../game/systems/zones'
+import { legacyZones, migrateGrades, validZones } from '../game/systems/zones'
 import { withMinerals } from '../data/minerals'
 import { regionalSave, validProduction } from './regional-saves'
 
@@ -35,7 +36,7 @@ import { rehouse } from '../game/systems/housing'
 // version stays at 11 for the historical envelope and its compatibility rules.
 // Append one deterministic state upgrade per schema revision, in order.
 export const SAVE_VERSION = 11
-const migrations: readonly ((state:GameState)=>void)[] = [retrofitStation]
+const migrations: readonly ((state:GameState)=>void)[] = [retrofitStation,migrateTransfer,migrateGrades]
 export const SCHEMA_VERSION = migrations.length
 export const SLOTS = [1, 2, 3] as const
 export type Slot = typeof SLOTS[number]
@@ -136,7 +137,8 @@ function validateSave(input:unknown):SavedGame {
   invariant(typeof state.selectedCrop === 'string' && cropIds.has(state.selectedCrop), 'seeds')
   const occupied = new Set<string>()
   const buildingIds = new Set<string>()
-  const owners = new Set<string>()
+  const owners = new Map<string,string>()
+  const relocations = new Map<string,string>()
   invariant(Array.isArray(state.buildings) && state.buildings.length <= MAP_SIZE * MAP_SIZE, 'buildings')
   for (const building of state.buildings) {
     invariant(object(building) && position(building) && typeof building.uid === 'string' && !buildingIds.has(building.uid) && typeof building.kind === 'string' && whole(building.level, 1, 3) && whole(building.condition, 0, 100) && (building.original === undefined || typeof building.original === 'boolean'), 'building')
@@ -146,9 +148,17 @@ function validateSave(input:unknown):SavedGame {
     invariant(def && (building.orientation === undefined || whole(building.orientation, 0, 3)), 'footprint')
     invariant((building.name === undefined || typeof building.name === 'string' && building.name.trim().length > 0 && building.name.length <= 42)
       && (building.workZone === undefined || whole(building.workZone, 1)) && (building.recipe === undefined || building.recipe === 'tools' && building.kind === 'workshop'), 'building')
+    invariant(building.under===undefined||building.kind==='rail'&&object(building.under)&&building.under.x===building.x&&building.under.y===building.y&&typeof building.under.uid==='string'&&['road','stone-road','town-lamps','brick-road'].includes(String(building.under.kind))&&!building.under.construction&&!building.under.bridge,'building')
     const project = building.construction
-    invariant(building.owner === undefined || def.housing > 0 && typeof building.owner === 'string' && npcIds.has(building.owner) && !owners.has(building.owner), 'building')
-    if (typeof building.owner === 'string') owners.add(building.owner)
+    invariant(building.seller === undefined || def.housing>0 && !building.owner && building.forSale===true && typeof building.seller==="string" && npcIds.has(building.seller), "building")
+    if(object(project) && project.replaces!==undefined){
+      invariant(typeof building.owner==='string' && typeof project.replaces==='string' && project.prepaid===true &&
+        !project.upgradeTo && ['town-terrace','town-flats','apartment'].includes(building.kind) && !relocations.has(building.owner),'building')
+      relocations.set(building.owner,project.replaces)
+    }else if(building.owner!==undefined){
+      invariant(def.housing>0 && typeof building.owner==='string' && npcIds.has(building.owner) && !owners.has(building.owner),'building')
+      owners.set(building.owner,building.uid)
+    }
     invariant(project === undefined || object(project)
       && (project.upgradeTo === undefined ? building.condition === 0 && building.level === 1 && !building.original
         : (!building.owner || project.prepaid === true) && whole(project.upgradeTo, 2, 3) && project.upgradeTo === Number(building.level) + 1)
@@ -159,7 +169,7 @@ function validateSave(input:unknown):SavedGame {
       && whole(project.required, 100, 100_000_000) && project.required % 4 === 0 && whole(project.progress, 0, project.required - 1)
       && whole(project.paid, 0, 1_000_000) && resourceMap(project.materials) && Object.keys(project.materials as object).every(id => itemIds.has(id)), msg('worksite.invalidSave'))
     const span = building.bridge
-    invariant(span === undefined || building.kind === 'road' && object(span) && ['x','y'].includes(String(span.axis)) && whole(span.length, 1, 94), 'bridge')
+    invariant(span === undefined || (building.kind === 'road'||building.kind==='rail') && object(span) && ['x','y'].includes(String(span.axis)) && whole(span.length, 1, 94), 'bridge')
     invariant(building.forSale === undefined || def.housing > 0 && typeof building.forSale === 'boolean', 'listing')
     const { width, height } = span ? bridgeSize(span as { axis: 'x' | 'y'; length: number }) : footprint(def, building.orientation as Orientation | undefined)
     invariant(building.x + width <= MAP_SIZE && building.y + height <= MAP_SIZE, 'footprint')
@@ -170,6 +180,7 @@ function validateSave(input:unknown):SavedGame {
       occupied.add(coordinate)
     }
   }
+  for(const [owner,uid] of relocations)invariant(owners.get(owner)===uid,'building')
   invariant(object(state.plots) && Object.entries(state.plots).every(([coordinate, plot]) => object(plot) && position(plot) && coordinate === key(plot.x, plot.y) && !occupied.has(coordinate) && finite(plot.growth, 0, 1e8) && whole(plot.planted, 1) && typeof plot.watered === 'boolean' && (plot.cultivated === undefined || plot.cultivated === true) && (plot.crop === undefined || typeof plot.crop === 'string' && cropIds.has(plot.crop))), 'garden')
   invariant(state.clearedVegetation === undefined || object(state.clearedVegetation) && Object.keys(state.clearedVegetation).length <= MAP_SIZE ** 2
     && Object.entries(state.clearedVegetation).every(([coordinate, removed]) => gridKey(coordinate, MAP_SIZE) && removed === true), msg('clearing.invalidSave'))
@@ -227,7 +238,7 @@ function validateSave(input:unknown):SavedGame {
       && [person.account.sources,person.account.arrears,person.account.fractions].every(map=>map===undefined || object(map) && Object.entries(map).every(([k,v])=>/^(public|public:.+|legacy|escrow|site:.+)$/.test(k) && whole(v)))
       && (person.account.fractions===undefined || object(person.account.fractions) && Object.values(person.account.fractions).every(v=>whole(v,0,WAGE_MINUTES-1)))
       && [person.account.lastSettlement,person.account.moved].every(n=>n===undefined||whole(n))
-      && (person.account.history===undefined || Array.isArray(person.account.history) && person.account.history.length<=12 && person.account.history.every(row=>object(row)&&whole(row.day)&&whole(row.amount,-1e9)&&['food','goods','purchase','commission','refund','wage'].includes(String(row.kind)))) && whole(person.account.lifetimeWages)
+      && (person.account.history===undefined || Array.isArray(person.account.history) && person.account.history.length<=12 && person.account.history.every(row=>object(row)&&whole(row.day)&&whole(row.amount,-1e9)&&['resale','ticket','food','goods','purchase','commission','refund','wage'].includes(String(row.kind)))) && whole(person.account.lifetimeWages)
       && (person.account.wageUnits === undefined || whole(person.account.wageUnits, 0, WAGE_MINUTES * 65)))
     && (person.idleDays===undefined||whole(person.idleDays,0,1000000))
     && (person.previousJobs===undefined||Array.isArray(person.previousJobs)&&person.previousJobs.length<=6&&person.previousJobs.every(j=>object(j)&&whole(j.day,1,1000000)&&professions.includes(j.role as typeof professions[number])))
@@ -263,6 +274,48 @@ function validateSave(input:unknown):SavedGame {
   invariant(typeof autoManage === 'boolean', 'statistics')
   const residentSerial = state.residentSerial ?? 1
   invariant(object(homes) && Object.keys(homes).length <= ROSTER_LIMIT && Object.values(homes).every(uid => typeof uid === 'string') && whole(residentSerial, 1), msg('housing.invalid'))
+  if(state.realm!==undefined||state.rail!==undefined){
+    const r=state.realm,rail=state.rail
+    invariant(object(r)&&object(rail)&&Array.isArray(r.places)&&r.places.length<=64&&Array.isArray(r.locals)&&r.locals.length<=2200&&Array.isArray(r.lots)&&r.lots.length<=MAP_SIZE**2,'state')
+    invariant(r.households===undefined || valuesFit(r.households,ids=>Array.isArray(ids)&&ids.length<=4&&ids.every(id=>npcIds.has(id))), 'residents')
+    const places=new Set<string>()
+    for(const p of r.places){
+      invariant(object(p)&&position(p)&&typeof p.id==='string'&&/^[a-z][a-z0-9-]{0,31}$/.test(p.id)&&!places.has(p.id)&&typeof p.name==='string'&&(p.station===undefined||typeof p.station==='string'&&buildingIds.has(p.station)),'state')
+      places.add(p.id)
+    }
+    invariant(places.has(String(r.office))&&(r.transfer===undefined||object(r.transfer)&&places.has(String(r.transfer.target))&&r.transfer.rank===2&&typeof r.transfer.reached==='boolean'),'state')
+    for(const b of r.lots){
+      invariant(object(b)&&position(b)&&typeof b.kind==='string'&&typeof b.uid==='string'&&!buildingIds.has(b.uid)&&whole(b.level,1,3),'building')
+      const d=buildingDefs.get(b.kind)
+      invariant(d&&b.x+d.width<=MAP_SIZE&&b.y+d.height<=MAP_SIZE,'footprint')
+      buildingIds.add(b.uid)
+      for(let x=b.x;x<b.x+d.width;x++)for(let y=b.y;y<b.y+d.height;y++){
+        invariant(!occupied.has(key(x,y)),'overlap');occupied.add(key(x,y))
+      }
+    }
+    const cargo=(data:unknown)=>resourceMap(data)&&Object.keys(data as object).every(k=>['wood','stone','food'].includes(k))
+    invariant(Array.isArray(rail.lines)&&rail.lines.length<=128&&whole(rail.next,1)&&valuesFit(rail.stores,cargo)&&whole(rail.income)&&whole(rail.expenses)&&whole(rail.freight),'state')
+    invariant(rail.ledgers===undefined||valuesFit(rail.ledgers,row=>object(row)&&whole(row.expenses)&&whole(row.tickets)), 'state')
+    const ids=new Set<number>()
+    for(const l of rail.lines){
+      invariant(object(l)&&whole(l.id,1,rail.next-1)&&!ids.has(l.id)&&Array.isArray(l.stops)&&l.stops.length>=2&&l.stops.every((k:unknown)=>r.places instanceof Array&&r.places.some(p=>p.station&&p.id===k))
+        &&new Set(l.stops).size===l.stops.length&&typeof l.paused==='boolean'&&typeof l.assigned==='boolean'
+        &&whole(l.index,0,l.stops.length-1)&&(l.direction===1||l.direction===-1)&&l.stops[l.index+l.direction]
+        &&whole(l.interval,5,720)&&finite(l.wait,0,720)&&finite(l.speed,0,2)&&Array.isArray(l.path)&&l.path.length<=MAP_SIZE**2
+        &&l.path.every((p,i,a)=>position(p)&&(!i||Math.abs(p.x-a[i-1].x)+Math.abs(p.y-a[i-1].y)===1))
+        &&finite(l.distance,0,Math.max(0,l.path.length-1))&&cargo(l.cargo)&&whole(l.passengers,0,12)&&whole(l.tickets)&&whole(l.expenses)
+        &&(l.riders===undefined||Array.isArray(l.riders)&&l.riders.every(id=>npcIds.has(id))),'state')
+      ids.add(l.id)
+    }
+    invariant(rail.aboard===undefined||whole(rail.aboard,1)&&ids.has(rail.aboard),'state')
+    for(const person of Object.values(residents)){
+      if(!object(person))continue
+      const j=person.journey
+      invariant(j===undefined||object(j)&&typeof j.aboard==='boolean'&&typeof j.from==='string'&&places.has(j.from)&&whole(j.line,1)&&(!j.aboard||ids.has(j.line)), 'residents')
+      invariant(person.householdSize===undefined||whole(person.householdSize,1,100),'residents')
+    }
+    for(const n of r.locals)invariant(object(n)&&position(n,true)&&typeof n.id==='string'&&places.has(String(n.place))&&whole(n.wallet)&&Array.isArray(n.path)&&n.path.every(p=>position(p,true))&&(n.ride===undefined||ids.has(Number(n.ride))),'state')
+  }
   const restored = { ...state, ...experience, ...regional, zones, zoneSerial, zoneOverlay, content: { ...content }, residents, marketStock, research, rank, region,
     worldVersion: map.worldVersion, worldType: map.worldType, pins: map.pins, equippedTool: tool, homes, residentSerial, autoManage } as unknown as GameState
   // Preserve v0.4.4 shortage notices emitted during the midnight settlement.
@@ -270,6 +323,7 @@ function validateSave(input:unknown):SavedGame {
   restored.notices = restored.notices.map(n => n.minute === 1440 ? { ...n, day: n.day + 1, minute: 0 } : n)
   if (restored.buildings.some(b => b.bridge)) {
     const world = worldFor(restored.seed, restored.worldVersion, restored.worldType, !!restored.village)
+    expandWorld(world,restored)
     for (const b of restored.buildings) if (b.bridge) {
       for (let i = -1; i <= b.bridge.length; i++) {
         const x = b.x + (b.bridge.axis === 'x' ? i : 0), y = b.y + (b.bridge.axis === 'y' ? i : 0)

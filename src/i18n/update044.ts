@@ -135,7 +135,7 @@ finance.capacity|基础工资可负担岗|Affordable base-rate jobs
 finance.extra|可新增岗|Affordable openings
 finance.shift|预算排班 · 当日最多 {minutes} 分钟|Budgeted shift · up to {minutes} minutes today
 finance.skip|跳过任职动画|Skip appointment film
-alpha.edition|{version} · 城镇建设|{version} · Town Building
+alpha.edition|{version} · 河谷铁路|{version} · Valley Railways
 alpha.allPlans|全部建筑|All buildings
 alpha.townPlans|城镇建筑|Town buildings
 alpha.officeGate|就任{title}后开放|Requires appointment as {title}

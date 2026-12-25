@@ -49,7 +49,8 @@ export interface Content {
   translations?: ContentTranslations
 }
 export interface Building extends Point {
-  widened?:boolean; suspended?:boolean; name?: string; workZone?: number; recipe?: 'tools'; owner?: string; forSale?: boolean; bridge?: { axis: 'x' | 'y'; length: number };
+  under?:Building
+  widened?:boolean; suspended?:boolean; name?: string; workZone?: number; recipe?: 'tools'; owner?: string; seller?: string; forSale?: boolean; bridge?: { axis: 'x' | 'y'; length: number };
   construction?: import('../game/systems/construction').Construction
   orientation?: import('../game/footprint').Orientation
   uid: string; kind: string; level: number; condition: number; original?: boolean
@@ -66,6 +67,8 @@ export type NoticeKind = 'migration' | 'stage' | 'quest' | 'ready' | 'ripe' | 's
 export interface TownNotice { day: number; minute: number; kind: NoticeKind; subject?: string; amount?: number }
 export interface TutorialState { status: 'active' | 'complete' | 'skipped'; step: number; baseline: Record<string, number> }
 export interface GameState {
+  realm?: import('../game/systems/frontier').Realm
+  rail?: import('../game/systems/rail').Rail
   village?: GameState
   departing?: boolean
   fisheries?:Record<string,import('../game/systems/fishing').FishBank>

@@ -14,13 +14,13 @@ import type { Building, Direction, GameState, NPCDef, Outcome, Point, Resources,
 import { msg } from '../../types/localization'
 import { FarmWork } from './farmWork'
 import { banks } from './bridges'
-import { advanceConstruction, constructionMissing, scaffoldSlots } from './construction'
+import { advanceConstruction, constructionMissing, scaffoldSlots, workshopStock } from './construction'
 import { itemDiff, workRate, WORK_REST, WORK_RULES, WORK_SHIFT } from './workRules'
 import { entrance } from '../footprint'
 import { zoned, zoneNearby } from './zones'
 import { villagePoint } from '../generation'
 import type { Navigation } from '../pathfinding'
-import { canStand, getTile, hash, key, propAt, roadType, safePosition, START, treeProp, type World } from '../world'
+import { MAP_SIZE, canStand, getTile, hash, key, propAt, roadType, safePosition, START, treeProp, type World } from '../world'
 import { eligibleDistrict, inWorkDistrict, occupationDistrict, rawWorksite, workRadius } from './worksites'
 import { creditLabor, post, reserve, newAccount, type PersonalAccount } from './residentEconomy'
 import type { CareerHistory } from './career'
@@ -39,6 +39,9 @@ const workplaces: Record<Profession, string[]> = {
 }
 export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
 export interface Resident extends Point {
+  householdSize?: number
+  journey?:{line:number;from:string;aboard:boolean}
+  traveledDay?:number
   seasonalFarm?:string
   goodsSource?:string
   catchSource?:string
@@ -112,6 +115,7 @@ export class ResidentLife {
   private roster?: NPCDef[]
   private scheduleBuckets: number[][] = []
   private walking = new Set<Walker>()
+  private readonly sectorColumns:number
   private sectors = new Map<number, Set<NPCDef>>()
   private buildings = new Map<string, Building>()
   private workIndex?: Building[]
@@ -130,6 +134,7 @@ export class ResidentLife {
   private deliveries = new Map<string, string>()
   revision = 0
   constructor(readonly state: GameState, readonly world: World, readonly nav: Navigation) {
+    this.sectorColumns=Math.ceil((world.size??MAP_SIZE)/8)
     this.farms = new FarmWork(state, world, nav)
     for (const prop of world.props.values()) {
       const item = prop.kind === 'rock' ? 'stone' : treeProp(prop.kind) ? 'wood' : undefined
@@ -181,6 +186,7 @@ export class ResidentLife {
         }
       }
     }
+    const households=new Map(Object.values(state.realm?.households??{}).flatMap(ids=>ids.map(id=>[id,ids.length] as const)))
     for (const npc of this.roster) {
       const existing = this.actors[npc.id]
       if (existing) {
@@ -188,7 +194,7 @@ export class ResidentLife {
         continue
       }
       const stored = Object.hasOwn(state.residents, npc.id) ? state.residents[npc.id] : undefined
-      const { x, y } = stored ? safePosition(world, state, stored)
+      const { x, y } = stored ? stored.journey?.aboard ? stored : safePosition(world, state, stored)
         : isNewcomer(npc.id) ? this.arrival(npc.id, occupied, foundingRoads) : safePosition(world, state, this.authored(npc, this.routine(npc)))
       const defaultSite = state.worldVersion >= 2 && (npc.id === 'mira' ? state.buildings.find(b => b.uid === 'cooperative') : npc.id === 'nora' ? state.buildings.find(b => b.uid === 'supply') : undefined)
       const newcomer = isNewcomer(npc.id), variation = newcomer ? hash(npc.id) : 0
@@ -204,6 +210,7 @@ export class ResidentLife {
         }
       }
       occupied.add(key(Math.floor(x), Math.floor(y)))
+      if(households.has(npc.id))person.householdSize=households.get(npc.id)
       person.account ??= newAccount()
       person.x = x; person.y = y
       state.residents[npc.id] = person
@@ -220,6 +227,8 @@ export class ResidentLife {
       return {x:road.x+.35+hash(id+'x')%30/100,y:road.y+.35+hash(id+'y')%30/100}
     }
     const { state, world } = this
+    const office=state.realm?.places.find(p=>p.id===state.realm?.office && p.id!=='home')
+    if(office)return safePosition(world,state,{x:office.x-19.5+hash(id)%8,y:office.y+.5})
     const center = safePosition(world, state, villagePoint(state.seed, state.worldVersion, START))
     const roads = [49, 71, 50, 72, 51, 70, 52, 73]
     const start = hash(id) % roads.length
@@ -350,7 +359,7 @@ export class ResidentLife {
     this.update(true)
   }
   private indexActor(actor: Walker) {
-    const sector = (Math.floor(actor.x) >> 3) + 16 * (Math.floor(actor.y) >> 3)
+    const sector = (Math.floor(actor.x) >> 3) + this.sectorColumns * (Math.floor(actor.y) >> 3)
     if (sector === actor.sector) return
     this.sectors.get(actor.sector)?.delete(actor.npc)
     const members = this.sectors.get(sector) ?? new Set<NPCDef>()
@@ -359,9 +368,9 @@ export class ResidentLife {
     actor.sector = sector
   }
   *nearby(left: number, top: number, right: number, bottom: number) {
-    for (let row = Math.max(0, Math.floor(top / 8)); row <= Math.min(15, Math.floor(bottom / 8)); row++) {
-      for (let col = Math.max(0, Math.floor(left / 8)); col <= Math.min(15, Math.floor(right / 8)); col++) {
-        yield* this.sectors.get(col + 16 * row) ?? []
+    for (let row = Math.max(0, Math.floor(top / 8)); row <= Math.min(this.sectorColumns-1, Math.floor(bottom / 8)); row++) {
+      for (let col = Math.max(0, Math.floor(left / 8)); col <= Math.min(this.sectorColumns-1, Math.floor(right / 8)); col++) {
+        yield* this.sectors.get(col + this.sectorColumns * row) ?? []
       }
     }
   }
@@ -383,7 +392,7 @@ export class ResidentLife {
       if (!actor.path.length) actor.goal = undefined
       const person = this.state.residents[id]
       if (person.workplace && !this.buildings.has(person.workplace)) { this.resetAssignment(id); person.workplace = null; person.profession = null }
-      if (!canStand(this.world, this.state, actor.x, actor.y)) {
+      if (!person.journey?.aboard && !canStand(this.world, this.state, actor.x, actor.y)) {
         const point = safePosition(this.world, this.state, actor)
         this.stay(actor)
         Object.assign(actor, point); Object.assign(this.state.residents[id], point)
@@ -391,6 +400,13 @@ export class ResidentLife {
       this.indexActor(actor)
     }
     this.update(true)
+  }
+  ride(id:string,pos:Point){
+    const actor=this.actors[id]
+    if(!actor)return
+    this.stay(actor)
+    Object.assign(actor,pos);Object.assign(this.state.residents[id],pos)
+    this.indexActor(actor)
   }
   update(force = false) {
     const state = this.state, next = shiftOf(state), changed = this.shift !== next
@@ -415,6 +431,18 @@ export class ResidentLife {
         person.fatigue = Math.min(100, Math.max(0, person.fatigue + (person.activity === 'sleep' ? -3 : person.activity === 'rest' ? -9 : person.activity === 'meal' ? -4 : person.activity === 'work' ? 2 : .5)))
         const target = state.satisfaction - person.hunger * .2 - person.fatigue * .12 + (person.profession ? 9 : 1)
         person.satisfaction = Math.min(100, Math.max(0, person.satisfaction + (target - person.satisfaction) * .06))
+      }
+      if(person.journey){
+        const j=person.journey
+        const line=state.rail?.lines.find(l=>l.id===j.line)
+        const place=state.realm?.places.find(p=>p.id===j.from)
+        const station=state.buildings.find(b=>b.uid===place?.station)
+        if(j.aboard){this.stay(actor);continue}
+        if(line?.assigned&&!line.paused&&station&&!person.profession&&(person.account?.savings??0)>=3){
+          person.activity=this.go(actor,{x:station.x-1.5,y:station.y-1.5},0)?'waiting':'commute'
+          continue
+        }
+        delete person.journey
       }
       this.decide(npc, person, actor, index, force, elapsed)
     }
@@ -773,7 +801,7 @@ export class ResidentLife {
     }
     const recipe = site.recipe === 'tools' && site.kind === 'workshop' ? { input: { lumber: 1, brick: 2 }, output: { 'tool-kit': 1 } } : def
     const missing = constructionRole(profession) ? site.construction ? Object.keys(constructionMissing(state, site.construction)).length : stock(state, 'wood') < 1
-      : profession === 'artisan' && Object.entries(recipe.input).some(([item, quantity]) => stock(state, item) < quantity)
+      : profession === 'artisan' && Object.entries(recipe.input).some(([item, quantity]) => workshopStock(state, item) < quantity)
     if (missing || profession==='artisan'&&def.operation==='recipe'&&!recipeOrder(state,site,def)) {
       person.activity = 'waiting-input'
       if (byCount(person.cargo)) this.deliver(id, person, actor, location, force)

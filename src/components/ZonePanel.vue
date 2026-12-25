@@ -6,22 +6,27 @@ import { initialViewport, mapCell, panMap, zoomMap, type MapViewport } from '../
 import type { Valley } from '../game/engine'
 import type { Point } from '../types/game'
 import { msg } from '../types/localization'
-import { locale, t } from '../i18n'
+import {officeAccess,localArea,jurisdiction,remoteQuote,commissionRemote} from '../game/systems/municipal'
+import {traceRoad,materialLabels} from '../game/systems/planning'
+import {rotate,type Orientation} from '../game/footprint'
+import {mapViewport} from '../game/mapViewport'
+import { locale, t, text, contentT } from '../i18n'
 import { chartTerrain, drawStructures, glyph, SCALE } from '../game/art/cartography'
 import { drawDistricts, zoneName } from '../game/art/districtMap'
-import { boundsBetween, editZone, mergeZones, removeZone, updateZone, zoneAt, zoneColors, zoneKinds, type ZoneKind } from '../game/systems/zones'
-import { MAP_SIZE } from '../game/world'
+import { gradeNames, type HomeGrade, boundsBetween, editZone, mergeZones, removeZone, updateZone, zoneAt, zoneColors, zoneKinds, type ZoneKind } from '../game/systems/zones'
+import { WORLD_SIZE as MAP_SIZE } from '../game/world'
 
-const props = defineProps<{ valley: Valley }>()
+const props = defineProps<{ valley: Valley; office?:string }>()
 const emit = defineEmits<{ change: [coverageChanged: boolean]; failure: [value: { ok: boolean; text: ReturnType<typeof msg> }] }>()
 const size = MAP_SIZE * SCALE
-const view = ref(initialViewport())
+const view = ref(initialViewport(MAP_SIZE))
 const mode = ref<'draw' | 'pan' | 'select'>('draw')
 const root = ref<HTMLElement>()
 const expandButton = ref<HTMLButtonElement>()
 const expanded = ref(false)
 const canvas = ref<HTMLCanvasElement>()
 const revision = ref(0)
+const grade=ref<HomeGrade>(1), editGrade=ref<HomeGrade>(1)
 const kind = ref<ZoneKind>('agriculture')
 const selectedId = ref<number>()
 const mergeId = ref<number>()
@@ -29,12 +34,60 @@ const name = ref('')
 const editKind = ref<ZoneKind>('agriculture')
 const dragStart = ref<Point>(), dragEnd = ref<Point>()
 const overlay = ref(props.valley.state.zoneOverlay)
-const natural = ref(true)
+const natural = ref(!props.office)
 const zones = computed(() => { void revision.value; return props.valley.state.zones })
 const selected = computed(() => zones.value.find(zone => zone.id === selectedId.value))
-const matches = computed(() => zones.value.filter(zone => zone.id !== selectedId.value && zone.kind === selected.value?.kind))
+const matches = computed(() => zones.value.filter(zone => zone.id !== selectedId.value && zone.kind === selected.value?.kind && (zone.grade??1)===(selected.value?.grade??1)))
 const draft = computed(() => dragStart.value && dragEnd.value ? boundsBetween(dragStart.value, dragEnd.value) : undefined)
 let nativeFullscreen = false
+const page=ref<'zone'|'building'|'road'>('zone')
+const blueprint=ref('cottage'),road=ref('road'),width=ref(1),orientation=ref<Orientation>(0)
+const path=ref<Point[]>([]),message=ref('')
+const s=props.valley.state
+const seat=s.realm?.places.find(p=>p.id===s.realm?.office)
+const remote=computed(()=>!!props.office && page.value!=='zone')
+const order=computed(()=>({kind:page.value==='road'?road.value:blueprint.value,points:path.value,orientation:orientation.value,width:width.value}))
+const quote=computed(()=>{void revision.value;return remote.value&&path.value.length?remoteQuote(props.valley,props.office!,order.value):undefined})
+const designs=s.content.buildings.filter(d=>d.art!=='road'&&!d.id.startsWith('compact-town-')&&!d.id.startsWith('town-rail-'))
+function submit(){
+ if(!props.office||!remote.value||!path.value.length)return
+ const result=commissionRemote(props.valley,props.office,order.value)
+ if(result.ok){cancel();change()}
+ message.value=text(result.text,s.content)
+}
+function allowed(areas:ReturnType<typeof boundsBetween>[]){
+ if(!props.office||officeAccess(s,props.office)&&areas.every(r=>localArea(s,r)))return true
+ message.value='仅可管理当前任职辖区内的区域'
+ return false
+}
+function focusSeat(){
+ if(seat)view.value=mapViewport(6,{x:seat.x-32,y:seat.y-32},MAP_SIZE)
+}
+let shade:HTMLCanvasElement|undefined
+function drawBoundary(g:CanvasRenderingContext2D,zoom:number){
+ if(!shade){
+   shade=document.createElement('canvas')
+   shade.width=shade.height=MAP_SIZE
+   const brush=shade.getContext('2d')!
+   brush.fillStyle='#1b253984'
+   for(let y=0;y<MAP_SIZE;y++)for(let x=0;x<MAP_SIZE;x++)
+     if(jurisdiction(s,{x,y})!==seat?.id)brush.fillRect(x,y,1,1)
+ }
+ g.drawImage(shade,0,0,size,size)
+ g.save()
+ g.font='bold '+(36/zoom)+'px sans-serif';g.textAlign='center'
+ for(const p of s.realm?.places??[]){
+   g.strokeStyle='#333d38';g.lineWidth=6/zoom;g.fillStyle=p===seat?'#fff59d':'#fff1cf'
+   for(const op of ['strokeText','fillText'] as const)g[op](p.name,p.x*SCALE,p.y*SCALE-20/zoom)
+ }
+ if(zoom>=4){
+   g.fillStyle='#19282735'
+   for(let i=0;i<size;i+=SCALE){g.fillRect(i,0,.12,size);g.fillRect(0,i,size,.12)}
+ }
+ g.restore()
+}
+watch(page,()=>{cancel();select();message.value='';mode.value='draw';draw()})
+watch(quote,draw,{flush:'post'})
 let gesture: { pointer: number; mode: 'draw' | 'pan' | 'select'; start: Point; view: MapViewport } | undefined
 function draw() {
   const g = canvas.value?.getContext('2d')
@@ -53,6 +106,11 @@ function draw() {
   g.restore()
   drawDistricts(g, state, world, visible, natural.value, selectedId.value, zoom)
   g.translate(-origin.x * SCALE, -origin.y * SCALE)
+  if(props.office)drawBoundary(g,zoom)
+  if(quote.value){
+    g.fillStyle=quote.value.outcome.ok?'#00edd0cd':'#ff473bd9'
+    for(const p of quote.value.cells)g.fillRect(p.x*SCALE,p.y*SCALE,SCALE,SCALE)
+  }
   const area = draft.value
   if (area) {
     const color = zoneColors[selected.value?.kind ?? kind.value]
@@ -73,12 +131,17 @@ function down(event: PointerEvent) {
   const start = relative(event)
   gesture = { pointer: event.pointerId, mode: event.button === 1 ? 'pan' : mode.value, start, view: view.value }
   canvas.value?.setPointerCapture(event.pointerId)
+  if(gesture.mode==='draw'&&remote.value){message.value='';path.value=[mapCell(view.value,start)];return}
   if (gesture.mode === 'draw') dragStart.value = dragEnd.value = mapCell(view.value, start)
 }
 function move(event: PointerEvent) {
   if (!gesture || gesture.pointer !== event.pointerId) return
   const next = relative(event)
   if (gesture.mode === 'pan') view.value = panMap(gesture.view, gesture.start, next)
+  else if(gesture.mode==='draw'&&remote.value){
+    const cell=mapCell(gesture.view,next)
+    path.value=page.value==='road'?traceRoad(path.value,cell):[cell]
+  }
   else if (gesture.mode === 'draw') dragEnd.value = mapCell(gesture.view, next)
 }
 function up(event: PointerEvent) {
@@ -86,13 +149,13 @@ function up(event: PointerEvent) {
   move(event)
   const point = mapCell(gesture.view, relative(event))
   const clicked = gesture.mode === 'select' || gesture.mode === 'draw' && dragStart.value?.x === point.x && dragStart.value.y === point.y
-  if (clicked) {
+  if (clicked && !remote.value) {
     const zone = zoneAt(zones.value, point)
     if (gesture.mode === 'select' || zone && zone.id !== selectedId.value) { select(zone?.id); cancel() }
   }
   gesture = undefined
 }
-function cancel() { gesture = undefined; dragStart.value = dragEnd.value = undefined }
+function cancel() { path.value=[];gesture = undefined; dragStart.value = dragEnd.value = undefined }
 function cancelPointer(event: PointerEvent) {
   if (gesture?.pointer !== event.pointerId) return
   if (gesture.mode === 'draw') cancel()
@@ -102,7 +165,7 @@ function zoom(direction: number, pin = { x: .5, y: .5 }) {
   if (!gesture) view.value = zoomMap(view.value, direction, pin)
 }
 function wheel(event: WheelEvent) { if (event.deltaY) zoom(event.deltaY < 0 ? 1 : -1, relative(event)) }
-function reset() { if (!gesture) view.value = initialViewport() }
+function reset() { if (!gesture) view.value = initialViewport(MAP_SIZE) }
 async function toggleFullscreen() {
   if (!root.value) return
   if (expanded.value) {
@@ -132,12 +195,13 @@ function select(id?: number) {
   selectedId.value = id
   const zone = props.valley.state.zones.find(zone => zone.id === id)
   name.value = zone?.name ?? ''
+  editGrade.value=zone?.grade??1
   editKind.value = zone?.kind ?? kind.value
   mergeId.value = undefined
 }
 function apply(action: 'new' | 'add' | 'erase') {
-  if (!draft.value) return
-  const zone = editZone(props.valley.state, kind.value, draft.value, action === 'new' ? undefined : selectedId.value, action === 'erase')
+  if (!draft.value||!allowed([draft.value,...(action==='new'?[]:selected.value?.bounds??[])])) return
+  const zone = editZone(props.valley.state, kind.value, draft.value, action === 'new' ? undefined : selectedId.value, action === 'erase',grade.value)
   if (!zone) {
     const fishing=(action==='new'?kind.value:selected.value?.kind)==='fishing'
     emit('failure',{ok:false,text:msg(fishing?'fish.invalid':'v041.zoneInvalid')})
@@ -148,20 +212,22 @@ function apply(action: 'new' | 'add' | 'erase') {
   change()
 }
 function merge() {
+  if(!allowed(zones.value.filter(z=>z.id===selectedId.value||z.id===mergeId.value).flatMap(z=>z.bounds)))return
   if (selectedId.value && mergeId.value && mergeZones(props.valley.state, selectedId.value, mergeId.value)) {
     mergeId.value = undefined; change()
   } else emit('failure', { ok: false, text: msg('district.editInvalid') })
 }
 function rename() {
-  if (!selected.value) return
-  const changedKind = editKind.value !== selected.value.kind
-  if (!updateZone(props.valley.state, selected.value.id, editKind.value, name.value)) {
+  if (!selected.value||!allowed(selected.value.bounds)) return
+  const changedKind = editKind.value !== selected.value.kind || editGrade.value!==(selected.value.grade??1)
+  if (!updateZone(props.valley.state, selected.value.id, editKind.value, name.value,editGrade.value)) {
     emit('failure', { ok: false, text: msg('v041.zoneInvalid') }); return
   }
   mergeId.value = undefined
   change(changedKind)
 }
 function remove() {
+  if (!allowed(selected.value?.bounds??[]))return
   if (selectedId.value !== undefined) removeZone(props.valley.state, selectedId.value)
   select(); change()
 }
@@ -184,12 +250,18 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
 
 <template>
   <div ref="root" class="district-workspace" :class="{ 'district-expanded': expanded }">
-  <p class="district-help">{{ t('district.zoneHelp') }}</p>
+  <div v-if="office" class="button-row admin-tabs">
+    <strong>{{seat?.name}}辖区</strong>
+    <button v-for="(title,k) in {zone:'区域划分',building:'建筑规划',road:'道路与铁路'}" :key="k" class="button" :class="{primary:page===k}" @click="page=k">{{title}}</button>
+    <button class="button" @click="focusSeat">定位镇中心</button>
+    <button class="button" @click="reset">查看全境</button>
+  </div>
+  <p v-else class="district-help">{{ t('district.zoneHelp') }}</p>
   <div class="district-layout">
     <div class="district-chart">
       <div class="district-nav button-row">
-        <button class="button" :class="{ primary: mode === 'draw' }" :aria-pressed="mode === 'draw'" type="button" @click="mode = 'draw'"><Pencil :size="15" />{{ t('district.drawMode') }}</button>
-        <button class="button" :class="{ primary: mode === 'select' }" :aria-pressed="mode === 'select'" type="button" @click="mode = 'select'; cancel()"><MousePointer2 :size="15" />{{ t('v042.selectRegion') }}</button>
+        <button class="button" :class="{ primary: mode === 'draw' }" :aria-pressed="mode === 'draw'" type="button" @click="mode = 'draw'"><Pencil :size="15" />{{ remote?(page==='building'?'放置建筑':'绘制路线'):t('district.drawMode') }}</button>
+        <button v-if="!remote" class="button" :class="{ primary: mode === 'select' }" :aria-pressed="mode === 'select'" type="button" @click="mode = 'select'; cancel()"><MousePointer2 :size="15" />{{ t('v042.selectRegion') }}</button>
         <button class="button" :class="{ primary: mode === 'pan' }" :aria-pressed="mode === 'pan'" type="button" @click="mode = 'pan'"><Hand :size="15" />{{ t('district.panMode') }}</button>
         <button class="button" type="button" :aria-label="t('hud.zoomOut')" :disabled="view.zoom <= 1" @click="zoom(-1)"><Minus :size="15" /></button>
         <output class="district-zoom">{{ t('district.zoomReadout', { ratio: Math.round(view.zoom * 100) }) }}</output>
@@ -208,11 +280,38 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
       </div>
     </div>
     <div class="district-controls">
+      <template v-if="office">
+        <strong>财政 {{s.gold.toLocaleString()}} 金币 · 在建 {{s.buildings.filter(b=>b.construction).length}} 项</strong>
+        <small>明亮区域为当前辖区，暗色为其他聚落。深褐线为铁路，橙色为施工中。</small>
+        <p role="status" v-if="message">{{message}}</p>
+      </template>
+      <template v-if="remote">
+        <template v-if="page==='building'">
+          <label class="district-field">选择建筑<select v-model="blueprint"><option v-for="d in designs" :key="d.id" :value="d.id">{{contentT(s.content,'buildings',d.id,'name')}} · {{d.width}}×{{d.height}} · {{d.price}} 金币</option></select></label>
+          <button class="button" @click="orientation=rotate(orientation)">旋转 · {{orientation*90}}°</button>
+          <small>点击地图确定建筑左上角。滚轮缩放，中键拖动。</small>
+        </template>
+        <template v-else>
+          <label class="district-field">道路类型<select v-model="road"><option v-for="id in ['road','stone-road','brick-road','town-lamps','rail']" :key="id" :value="id">{{contentT(s.content,'buildings',id,'name')}}</option></select></label>
+          <label class="district-field" v-if="road!=='rail'">宽度<select v-model="width"><option v-for="n in 3" :key="n" :value="n">{{n}} 格</option></select></label>
+          <small>拖动铺设，沿原路回退可缩短路线。</small>
+        </template>
+        <div v-if="quote" class="worksite-card">
+          <strong>起点 {{path[0].x}}, {{path[0].y}} · {{quote.cells.length}} 格 · {{quote.cost}} 金币</strong>
+          <p>{{materialLabels(s,quote.materials).map(item=>text(item,s.content)).join(' · ')}}</p>
+          <p v-if="!quote.outcome.ok">{{text(quote.outcome.text,s.content)}}</p>
+        </div>
+        <small>委托时支付工程款。施工人员按进度领料，工坊会预留下一批用料。缺料或无人施工时等待。</small>
+        <button class="button primary" :disabled="!quote?.outcome.ok" @click="submit">确认远程委托</button>
+        <button class="button" @click="cancel();message=''">取消规划</button>
+      </template>
+      <template v-else>
       <div class="district-swatches">
         <button v-for="entry in zoneKinds" :key="entry" type="button" :aria-pressed="kind === entry" class="button" :class="{ primary: kind === entry }" @click="kind = entry">
           <i :style="{ background: zoneColors[entry] }"></i>{{ t('district.kind.' + entry) }}
         </button>
       </div>
+      <label v-if="kind==='housing'" class="district-field">新建住宅等级<select v-model="grade"><option v-for="n in 3" :key="n" :value="n">{{gradeNames[n]}}</option></select></label>
       <button class="button primary" :disabled="!draft" @click="apply('new')">{{ t('district.create') }}<small v-if="draft"> · {{ t('district.size', { count: draft.width * draft.height }) }}</small></button>
       <label class="district-field">{{ t('district.select') }}
         <select :value="selectedId ?? ''" @change="select(Number(($event.target as HTMLSelectElement).value) || undefined)">
@@ -221,6 +320,7 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
       </label>
       <p v-if="kind==='fishing'">{{t('fish.zoneHint')}}</p>
       <template v-if="selected">
+        <label v-if="editKind==='housing'" class="district-field">住宅等级<select v-model="editGrade"><option v-for="n in 3" :key="n" :value="n">{{gradeNames[n]}}</option></select></label>
         <p v-if="selected.kind==='fishing'">{{t('fish.zone',fishZone(valley.state,valley.world,selected))}}</p>
         <label class="district-field">{{ t('v041.zoneUse') }}<select v-model="editKind"><option v-for="entry in zoneKinds" :key="entry" :value="entry">{{ t('district.kind.' + entry) }}</option></select></label>
         <label class="district-field">{{ t('district.name') }}<input v-model="name" maxlength="42" :placeholder="zoneName(selected)" @keydown.enter.prevent="rename" /></label>
@@ -237,12 +337,17 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
           <button class="button" @click="remove">{{ t('district.remove') }}</button>
         </div>
       </template>
+      </template>
     </div>
   </div>
   </div>
 </template>
 
 <style scoped>
+.admin-tabs{margin-bottom:12px;flex-wrap:wrap}
+.admin-tabs + .district-layout canvas{max-width:65dvh;margin:auto}
+.district-controls select{max-width:100%}
+
 .district-help { margin-top: 0; }
 .district-nav { margin: 0 0 .55rem; flex-wrap: wrap; gap: .3rem; }
 .district-nav .button { min-width: 2rem; }

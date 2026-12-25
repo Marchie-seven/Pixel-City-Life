@@ -134,6 +134,7 @@ document.onkeydown = e => {
     e.preventDefault()
     seek(time + (e.code === 'ArrowRight' ? 5 : -5))
   } else if (e.code === 'Escape' && document.fullscreenElement) void document.exitFullscreen()
+  else if(e.code==='Escape' && location.search==='?appointment' && !e.repeat) button('skip').click()
 }
 let hideControls = 0
 theater.onpointermove = theater.onpointerdown = () => {
@@ -142,6 +143,15 @@ theater.onpointermove = theater.onpointerdown = () => {
   clearTimeout(hideControls)
   hideControls = window.setTimeout(() => theater.classList.remove('show-controls'), 1800)
 }
-document.onvisibilitychange = () => { if (document.hidden) play(false) }
+let autoResume = false
+document.onvisibilitychange = () => {
+  if (document.hidden) {
+    autoResume = playing && location.search==='?appointment'
+    if (playing) play(false)
+  } else if (autoResume) {
+    autoResume = false
+    play(true)
+  }
+}
 icon(full, 'full', '全屏')
 play(true)

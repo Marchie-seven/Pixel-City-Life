@@ -12,7 +12,7 @@ await page.addInitScript(() => localStorage.setItem('pcl-locale', 'en-US'))
 
 try {
   await page.goto(base)
-  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.5.0-alpha.2')
+  await expect(page.locator('.version')).toHaveText(process.env.PCL_EXPECTED_VERSION ?? 'v0.5.0-alpha.1')
   for (const population of town ? [1000] : [100, 500, 1000]) {
     const result = await page.evaluate(async ({population, winter, town}) => {
       const { Valley } = await import('/src/game/engine.ts')

@@ -160,7 +160,7 @@ function changeRate(index: number) {
         <div class="button-row"><button class="button" @click="run(tool.toggle('ignoreLocks', true))">{{ t('dev.unlockBuildings') }}</button><button class="button" @click="run(tool.unlockRecipes())">{{ t('dev.unlockRecipes') }}</button></div>
         <label>{{ t('dev.blueprint') }}<select v-model="blueprint" :aria-label="t('dev.blueprint')"><option v-for="def of state.content.buildings" :key="def.id" :value="def.id">{{ name('buildings', def.id) }}</option></select></label>
         <div class="dev-row">
-          <label>X<input v-model.number="x" type="number" min="0" max="127" /></label><label>Y<input v-model.number="y" type="number" min="0" max="127" /></label>
+          <label>X<input v-model.number="x" type="number" min="0" max="383" /></label><label>Y<input v-model.number="y" type="number" min="0" max="383" /></label>
           <button class="button" @click="run(tool.construction(blueprint, { x, y }))">{{ t('dev.testConstruction') }}</button>
         </div>
         <small v-if="rules.pending">{{ t('dev.constructionRemaining', { count: rules.pending.remaining }) }}</small>
@@ -187,7 +187,7 @@ function changeRate(index: number) {
           {{ x }}, {{ y }} · {{ surfaceAt(game.valley.world,x,y) }} / {{ getTile(game.valley.world,x,y) }}
           · {{ isBlocked(game.valley.world,state,x,y) ? '×' : '✓' }}
         </p>
-        <div class="dev-row"><label>X<input v-model.number="x" type="number" min="0" max="127" /></label><label>Y<input v-model.number="y" type="number" min="0" max="127" /></label><button class="button" @click="run(tool.teleport({ x, y }))">{{ t('dev.teleport') }}</button><button class="button" @click="emit('map')">{{ t('dev.mapTeleport') }}</button></div>
+        <div class="dev-row"><label>X<input v-model.number="x" type="number" min="0" max="383" /></label><label>Y<input v-model.number="y" type="number" min="0" max="383" /></label><button class="button" @click="run(tool.teleport({ x, y }))">{{ t('dev.teleport') }}</button><button class="button" @click="emit('map')">{{ t('dev.mapTeleport') }}</button></div>
         <label class="dev-check"><input v-model="rules.collision" type="checkbox" />{{ t('dev.collision') }}</label>
       </section>
       <section v-else-if="active === 'story'" class="dev-page">

@@ -3,7 +3,7 @@ import { policies } from '../game/systems/governance'
 import { emptyProduction, type Production } from '../game/systems/production'
 import { initialLogistics, type Logistics } from '../game/systems/transport'
 import { object, resourceMap, whole } from './content'
-import { MAP_SIZE } from '../game/world'
+import { WORLD_SIZE as MAP_SIZE } from '../game/world'
 
 export function validProduction(value: unknown) {
   return object(value) && ['produced', 'consumed', 'imports', 'exports'].every(key => resourceMap(value[key]))

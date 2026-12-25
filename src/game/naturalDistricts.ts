@@ -1,21 +1,21 @@
 import type { Point } from '../types/game'
-import { getTile, inBounds, MAP_SIZE, type World } from './world'
+import { getTile, MAP_SIZE, type World } from './world'
 import type { Bounds, NaturalDistrict } from './systems/zones'
 
-const side = MAP_SIZE
 const directions = [[0, -1], [-1, 0], [1, 0], [0, 1]]
-const adjacent = (index: number, visit: (cell: number) => void) => {
+const adjacent = (side:number,index: number, visit: (cell: number) => void) => {
   const x = index % side, y = Math.floor(index / side)
-  for (const [dx, dy] of directions) if (inBounds(x + dx, y + dy)) visit(index + dx + dy * side)
+  for (const [dx, dy] of directions) if (x+dx>=0&&y+dy>=0&&x+dx<side&&y+dy<side) visit(index + dx + dy * side)
 }
 
 function districtsOf(mask: Uint8Array, kind: NaturalDistrict['kind'], mineral?: string, deposits?: Set<number>) {
+  const side=Math.sqrt(mask.length)
   const result: Omit<NaturalDistrict, 'id'>[] = []
   for (let start = 0; start < mask.length; start++) {
     if (!mask[start]) continue
     const cells = [start]
     mask[start] = 0
-    for (const cell of cells) adjacent(cell, next => {
+    for (const cell of cells) adjacent(side,cell, next => {
       if (!mask[next]) return
       mask[next] = 0
       cells.push(next)
@@ -47,6 +47,7 @@ function districtsOf(mask: Uint8Array, kind: NaturalDistrict['kind'], mineral?: 
 }
 
 export function surveyDistricts(world: World, grouped = false): NaturalDistrict[] {
+  const side=world.size??MAP_SIZE
   const forest = Uint8Array.from(world.tiles, tile => Number(tile === 'forest'))
   for (let y = 1; y < side - 1; y++) for (let x = 1; x < side - 1; x++) {
     const cell = y * side + x
@@ -69,7 +70,7 @@ export function surveyDistricts(world: World, grouped = false): NaturalDistrict[
     for (const { cell } of queue) mask[cell] = 1
     for (const { cell, distance } of queue) {
       if (distance >= (type ? 2 : 1)) continue
-      adjacent(cell, next => {
+      adjacent(side,cell, next => {
         if (mask[next]) return
         const tile = getTile(world, next % side, Math.floor(next / side))
         if (tile === 'water' || tile === 'bridge') return

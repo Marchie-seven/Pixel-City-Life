@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {lab,templates} from '../game/systems/frontierLab'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
 import { t, contentT, gameClock } from '../i18n'
@@ -92,6 +93,8 @@ onMounted(()=>void run(refresh))
     <p>{{ t('lab.hint') }}</p>
     <fieldset :disabled="busy || game.switchingTest">
       <div class="dev-row">
+        <button class="button" v-for="(title,id) in templates" :key="id" @click="run(()=>restore(encodeSave(lab(id),true)))">{{title}}</button>
+        <button class="button" v-for="p in s.realm?.places" :key="p.id" :disabled="!!s.rail?.aboard" @click="Object.assign(s.player,{x:p.x+.5,y:p.y+.5});game.dirty()">定位 {{p.name}}</button>
         <select v-model="preset" :aria-label="t('lab.load')"><option v-for="(cfg,id) in scenarios" :key="id" :value="id">{{t('lab.'+id)}} · {{cfg.people}}</option></select>
         <label>{{t('lab.seed')}}<input v-model="seed" maxlength="80"></label>
         <button class="button primary" @click="run(()=>restore(encodeSave(scenario(preset,seed),true)))">{{t('lab.load')}}</button>

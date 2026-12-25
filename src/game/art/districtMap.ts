@@ -1,10 +1,10 @@
 import type { GameState, Point } from '../../types/game'
 import { t } from '../../i18n'
-import { MAP_SIZE, type World } from '../world'
-import { zoneColors, type Bounds, type NaturalDistrict, type Zone } from '../systems/zones'
+import { WORLD_SIZE as MAP_SIZE, type World } from '../world'
+import { gradeColor, zoneColors, type Bounds, type NaturalDistrict, type Zone } from '../systems/zones'
 import { SCALE } from './cartography'
 
-export const zoneName = (zone: Zone) => zone.name || t('district.zoneNumber', { kind: t('district.kind.' + zone.kind), id: zone.id })
+export const zoneName = (zone: Zone) => (zone.kind==='housing'?['','Ⅰ · ','Ⅱ · ','Ⅲ · '][zone.grade??1]:'') + (zone.name || t('district.zoneNumber', { kind: t('district.kind.' + zone.kind), id: zone.id }))
 export const naturalName = (district: NaturalDistrict) => district.mineralTypes?.length ? t('v042.mineralZone', {
   id: district.id, types: district.mineralTypes.map(type => t('district.mineral.' + type)).join(' / '),
 }) : district.mineral
@@ -33,13 +33,13 @@ export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, wor
   g.setLineDash([])
   if (state.zoneOverlay || selected !== undefined) for (const z of state.zones) {
     if (!state.zoneOverlay && selected !== z.id || !z.bounds.some(visible)) continue
-    g.fillStyle = zoneColors[z.kind] + (selected === z.id ? '55' : '22')
+    g.fillStyle = gradeColor(z) + (selected === z.id ? '55' : '22')
     for (const area of z.bounds) if (visible(area)) g.fillRect(area.x * SCALE, area.y * SCALE, area.width * SCALE, area.height * SCALE)
     traceEdges(g, zoneEdges(z), view)
     g.strokeStyle = '#283a32'; g.lineWidth = 3.5 * units; g.stroke()
-    g.strokeStyle = zoneColors[z.kind]; g.lineWidth = (selected === z.id ? 2.5 : 1.5) * units; g.stroke()
+    g.strokeStyle = gradeColor(z); g.lineWidth = (selected === z.id ? 2.5 : 1.5) * units; g.stroke()
     const r = z.bounds.filter(visible).sort((a, b) => b.width * b.height - a.width * a.height)[0]
-    labels.push({ text: zoneName(z), r, color: zoneColors[z.kind] })
+    labels.push({ text: zoneName(z), r, color: gradeColor(z) })
   }
   g.font = 'bold ' + (zoom > 1 ? 14 * units : view.width < 64 ? 9 : 12) + 'px sans-serif'
   g.textAlign = 'left'

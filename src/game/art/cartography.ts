@@ -3,7 +3,7 @@ import { landscapePhase } from '../systems/calendar'
 import { bridgeSize } from '../world'
 import { footprint } from '../footprint'
 import type { GameState } from '../../types/game'
-import { getTile, MAP_SIZE, noise, type World } from '../world'
+import { getTile, MAP_SIZE as baseSize, noise, type World } from '../world'
 import { minimapColors } from './terrain'
 
 export type Layer = 'npcs' | 'buildings' | 'resources' | 'quests' | 'pins'
@@ -12,6 +12,7 @@ export const mapInk = { npcs: '#a9daf0', buildings: '#ebba91', resources: '#bcd5
 export const SCALE = 4
 const terrainCache = new WeakMap<World, HTMLCanvasElement>()
 export function chartTerrain(world: World, state?: Pick<GameState, 'day' | 'minute'>) {
+  const MAP_SIZE = world.size ?? baseSize
   const phase = state ? landscapePhase(state.day, state.minute) : 0
   const cached = terrainCache.get(world)
   if (cached) {
@@ -24,7 +25,7 @@ export function chartTerrain(world: World, state?: Pick<GameState, 'day' | 'minu
   for (let y = 0; y < MAP_SIZE; y++) for (let x = 0; x < MAP_SIZE; x++) {
     const tile = getTile(world, x, y), px = x * SCALE, py = y * SCALE
     const v = noise(x, y, world.seed)
-    g.fillStyle = world.surfaces?.[y*MAP_SIZE+x] === 'sea' ? '#356889' : minimapColors[tile]; g.fillRect(px, py, SCALE, SCALE)
+    g.fillStyle = world.surfaces?.[y*(world.size??128)+x] === 'sea' ? '#356889' : minimapColors[tile]; g.fillRect(px, py, SCALE, SCALE)
     if (tile === 'forest') {
       g.fillStyle = v < .5 ? '#31543c' : '#426447'; g.fillRect(px, py, 3, 3)
       g.fillStyle = '#789365'; g.fillRect(px + 1, py, 1, 2)
@@ -41,12 +42,14 @@ export function chartTerrain(world: World, state?: Pick<GameState, 'day' | 'minu
   return canvas
 }
 export function drawStructures(g: CanvasRenderingContext2D, state: GameState, sx = 0, sy = 0) {
-  for (const building of state.buildings) {
+  for (const building of state.realm?[...state.realm.lots,...state.buildings]:state.buildings) {
+    if(building.x<sx-16||building.y<sy-16||building.x>sx+g.canvas.width/SCALE||building.y>sy+g.canvas.height/SCALE)continue
     const definition = state.content.buildings.find(def => def.id === building.kind)
     if (!definition) continue
     const x = (building.x - sx) * SCALE, y = (building.y - sy) * SCALE
     const { width, height } = building.bridge ? bridgeSize(building.bridge) : footprint(definition, building.orientation)
     const w = width * SCALE, h = height * SCALE
+    if(['rail','town-rail-track','town-rail-end'].includes(building.kind)){g.fillStyle=building.construction?'#ffb84e':'#493637';g.fillRect(x,y,w,h);continue}
     if (definition.art === 'road') {
       const paved = building.kind === 'stone-road'
       g.fillStyle = building.construction ? '#e2c079' : building.bridge ? '#8e694d' : paved ? '#aaa796' : minimapColors.road; g.fillRect(x, y, w, h)

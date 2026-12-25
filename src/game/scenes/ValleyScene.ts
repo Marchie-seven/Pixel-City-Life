@@ -11,7 +11,7 @@ import type { Interaction, Point, Quality, Tool } from '../../types/game'
 import { edgeMarker, questBadges, trackedTargets, type EdgeMarker, type QuestBadges, type QuestMarker } from '../systems/questGuide'
 import { drawCarts } from './CartLayer'
 import { zoneEdges } from '../art/districtMap'
-import { zoneColors, type Zone } from '../systems/zones'
+import { gradeColor, type Zone } from '../systems/zones'
 import { footprint, type Orientation } from '../footprint'
 import { straightSpan, traceRoad, rectangle, PLAN_LIMIT, TILL_LIMIT, type PlanMode } from '../systems/planning'
 import { drawQuestMarks } from './questMarks'
@@ -23,12 +23,14 @@ import type { Valley } from '../engine'
 import { actorSprite, buildingSprite, cropSprite, propSprite } from '../art/sprites'
 import { actorArtKey } from '../art/actors'
 import { roadSprite } from '../art/roads'
+import {drawTrain,railTile} from '../art/locomotive'
+import {track} from '../systems/rail'
 import { buildingAt, roadCorners, roadMask, roadType } from '../world'
 import { landscapePhase } from '../systems/calendar'
 import { recolor } from '../art/seasons'
 import { CHUNK, terrainChunk } from '../art/terrain'
 import { findBuilding } from '../systems/economy'
-import { getTile, key, MAP_SIZE, noise, propAt, treeProp, TILE_SIZE, type Prop } from '../world'
+import { getTile, key, WORLD_SIZE as MAP_SIZE, noise, propAt, treeProp, TILE_SIZE, type Prop } from '../world'
 
 export interface Mode { tool: Tool; building: string; commissioned?: boolean; orientation: Orientation; manage: boolean; zoom: number; suspended: boolean; livePanel?: boolean; planning?: PlanMode; bridgeOnly?: boolean; quality: Quality }
 export interface SceneHooks {
@@ -48,10 +50,13 @@ export interface SceneHooks {
 type Sprite = Phaser.GameObjects.Image
 export class ValleyScene extends Phaser.Scene {
   private terrain = new Map<string, Sprite>()
+  // Retain a small return path. Each seasonal tile sheet owns two pixel buffers.
+  private idleTerrain = new Set<string>()
   private landscape = new Map<string, Sprite>()
   private wildlife=new Map<number,Sprite>()
   private actors = new Map<string, Sprite>()
   private water: Point[] = []
+  private roofs = new Map<number, Sprite[]>()
   private canopies: { image: Sprite; alpha: number }[] = []
   private swaying: { image: Sprite; phase: number; strength: number }[] = []
   private lamps: Sprite[] = []
@@ -65,6 +70,7 @@ export class ValleyScene extends Phaser.Scene {
   private zoning!: Phaser.GameObjects.Graphics
   private drawnZones?: Zone[]
   private fishingLayer!: Phaser.GameObjects.Graphics
+  private trains!: Phaser.GameObjects.Graphics
   private cartLayer!: Phaser.GameObjects.Graphics
   private drawnPlan?: { points: Point[]; valid: boolean; invalid: Point[] }
   private drag?: { origin: Point; last: Point; cells: Point[]; mode: PlanMode }
@@ -81,6 +87,7 @@ export class ValleyScene extends Phaser.Scene {
   private lastFastDraw = -Infinity
   private lastOverlay = -1
   private lastView = 0
+  private stillSince = 0
   private lastPointer?: Point
   private ready = false
   private recentAction?: Valley['action']
@@ -106,6 +113,7 @@ export class ValleyScene extends Phaser.Scene {
     this.routeLayer = this.add.graphics().setDepth(10)
     this.zoning = this.add.graphics().setDepth(-26)
     this.fishingLayer=this.add.graphics().setDepth(10995)
+    this.trains=this.add.graphics().setDepth(10995)
     this.cartLayer = this.add.graphics().setDepth(10996)
     this.input.mouse?.disableContextMenu()
     this.input.on('pointermove', this.movePointer, this)
@@ -137,9 +145,19 @@ export class ValleyScene extends Phaser.Scene {
       this.lastFastDraw = time
     }
     const player = valley.state.player
-    this.player.setPosition(Math.round(player.x * TILE_SIZE), Math.round(player.y * TILE_SIZE))
+    // Pixel rounding can strand a slow follow several pixels off centre.
+    // Let the camera ease in, then settle at the same coordinates from either side.
+    if(this.player.x!==Math.round(player.x*TILE_SIZE)||this.player.y!==Math.round(player.y*TILE_SIZE))this.stillSince=time
+    else if(time-this.stillSince>550 && Number.isFinite(this.stillSince)){
+      this.cameras.main.centerOn(this.player.x,this.player.y)
+      this.stillSince=Infinity
+    }
+    const rail = valley.state.rail
+    // A reservation is not a moving train. Keep the player visible on the platform.
+    const riding = rail?.aboard && rail.lines.some(line => line.id === rail.aboard && line.path.length > 0)
+    this.player.setVisible(!riding).setAlpha(1).setPosition(Math.round(player.x * TILE_SIZE), Math.round(player.y * TILE_SIZE))
       .setTexture(this.actorTexture(player.direction, valley.moving ? Math.floor(time / 108) % 4 : time % 4200 < 115 ? 4 : 0, '#748f91', true))
-      .setDepth(this.player.y + .3)
+      .setDepth(10997)
     const zoom = this.scaledZoom()
     const camera = this.cameras.main
     if (camera.zoom !== zoom) camera.setZoom(Math.abs(camera.zoom - zoom) < .01 ? zoom : Phaser.Math.Linear(camera.zoom, zoom, .22))
@@ -153,6 +171,7 @@ export class ValleyScene extends Phaser.Scene {
       for (const point of valley.route) this.routeLayer.fillRect(point.x * TILE_SIZE - 2, point.y * TILE_SIZE - 2, 4, 4)
     }
     const simulationTime = (valley.state.day * 1440 + valley.state.minute) * MINUTE_MS + valley.state.clockCarry
+    drawTrain(this.trains,valley,camera.worldView,simulationTime)
     this.drawActors(simulationTime)
     this.drawWildlife(simulationTime)
     if (time - this.lastOverlay > (valley.state.population >= 50 ? 125 : 70)) {
@@ -180,7 +199,7 @@ export class ValleyScene extends Phaser.Scene {
     this.drawnZones = next
     this.zoning.clear()
     for (const zone of next ?? []) {
-      this.zoning.fillStyle(Number.parseInt(zoneColors[zone.kind].slice(1), 16), .65)
+      this.zoning.fillStyle(Number.parseInt(gradeColor(zone).slice(1), 16), .65)
       for (const { x, y, edge } of zoneEdges(zone)) {
         this.zoning.fillRect(x * TILE_SIZE + (edge === 1 ? TILE_SIZE - 1 : 0), y * TILE_SIZE + (edge === 2 ? TILE_SIZE - 1 : 0), edge % 2 ? 1 : TILE_SIZE, edge % 2 ? TILE_SIZE : 1)
       }
@@ -229,6 +248,7 @@ export class ValleyScene extends Phaser.Scene {
     this.hooks.plan([])
   }
   private wheel(_pointer: Phaser.Input.Pointer, _objects: Phaser.GameObjects.GameObject[], _dx: number, dy: number) {
+    if(this.hooks.mode().suspended)return
     this.hooks.zoom(dy < 0 ? 1 : -1)
   }
   private paintSeason(id: string, phase: number, canopy = false) {
@@ -266,13 +286,23 @@ export class ValleyScene extends Phaser.Scene {
       for (let cx = Math.floor(fromX / CHUNK); cx <= Math.floor(toX / CHUNK); cx++) {
         const id = 'ground-' + key(cx, cy)
         ground.add(id)
+        this.idleTerrain.delete(id)
         if (!this.terrain.has(id)) {
           const texture = this.texture(id, () => terrainChunk(world, cx, cy))
           this.terrain.set(id, this.add.image(cx * CHUNK * TILE_SIZE, cy * CHUNK * TILE_SIZE, texture).setOrigin(0).setDepth(-100))
         }
         this.paintSeason(id, phase)
       }
-    for (const [id, image] of this.terrain) if (!ground.has(id)) { image.destroy(); this.terrain.delete(id) }
+    for (const [id, image] of this.terrain) if (!ground.has(id)) {
+      image.destroy()
+      this.terrain.delete(id)
+      this.idleTerrain.add(id)
+    }
+    while (this.idleTerrain.size > 32) {
+      const id = this.idleTerrain.values().next().value!
+      this.idleTerrain.delete(id)
+      this.textures.remove(id)
+    }
     const placed = new Set<string>()
     const place = (id: string, texture: string, x: number, y: number, depth: number, anchor = .9) => {
       placed.add(id)
@@ -286,11 +316,13 @@ export class ValleyScene extends Phaser.Scene {
     }
     this.water = []
     this.swaying = []
+    this.roofs.clear()
     this.canopies = []
     this.lampPoints = []
     const buildings = new Set<string>()
     const moorings=new Set<string>()
-    for (const b of state.buildings) {
+    for (const b of state.realm?[...state.realm.lots,...state.buildings]:state.buildings) {
+      if (b.x > toX || b.y > toY) continue
       const def = findBuilding(state, b.kind)
       if (!def) continue
       const { width, height } = footprint(def, b.orientation)
@@ -343,7 +375,15 @@ export class ValleyScene extends Phaser.Scene {
       }
       const sprite = b.construction ? this.texture('scaffold-' + width + ':' + height, () => this.scaffold(width, height)) : texture
       if (isPath && b.construction && !b.bridge) place('roadwork-' + b.uid, sprite, (b.x + .5) * TILE_SIZE, y - 1, -43, 1)
-      if (!isPath) place('b-' + b.uid, sprite, (b.x + width / 2) * TILE_SIZE, y - 1, def.walkable && !b.construction ? -20 : y, .94)
+      if (!isPath) {
+        const image = place('b-' + b.uid, sprite, (b.x + width / 2) * TILE_SIZE, y - 1, def.walkable && !b.construction ? -20 : y, .94)
+        // Index visible roof overhangs by column. Never fade the whole facade.
+        if (!def.walkable) for(let lane=b.x-1;lane<=b.x+width;lane++){
+          const roofs=this.roofs.get(lane)??[]
+          roofs.push(image)
+          this.roofs.set(lane,roofs)
+        }
+      }
 
       if (!b.construction && !['road', 'park', 'farm'].includes(def.art)) {
         this.lampPoints.push({ x: (b.x + .63) * TILE_SIZE, y: y - 11 }, { x: (b.x + width - .63) * TILE_SIZE, y: y - 11 })
@@ -353,6 +393,12 @@ export class ValleyScene extends Phaser.Scene {
     for (let y = fromY; y <= toY; y++) for (let x = fromX; x <= toX; x++) {
       const coordinate = key(x, y)
       const road = roadType(world, state, x, y)
+      const rail=buildingAt(state,x,y)
+      if(rail?.kind==='rail'&&!rail.construction){
+        const mask=(track(state,x-1,y)?1:0)|(track(state,x+1,y)?2:0)|(track(state,x,y-1)?4:0)|(track(state,x,y+1)?8:0)
+        const texture=this.texture('rail-'+mask+'-'+!!road+'-'+!!rail.bridge,()=>railTile(mask,!!road,!!rail.bridge))
+        place('track-'+coordinate,texture,x*16+8,y*16+16,-40,1)
+      }
       if (road) {
         const mask = roadMask(world, state, x, y)
         const corners = roadCorners(world, state, x, y, mask)
@@ -423,6 +469,14 @@ export class ValleyScene extends Phaser.Scene {
     }
     for(const [id,sprite] of this.wildlife)if(!sprite.visible){sprite.destroy();this.wildlife.delete(id)}
   }
+  private actorDepth(x:number,y:number){
+    const roofs=this.roofs.get(Math.floor(x/TILE_SIZE))
+    if(roofs)for(const roof of roofs){
+      if(y<=roof.depth && y+3>=roof.y-roof.height*roof.originY && Math.abs(x-roof.x)<roof.width/2+6)
+        return 7000+y*.5
+    }
+    return y
+  }
   private drawActors(time: number) {
     const gear=this.fishingLayer.clear()
     let crowded=false
@@ -431,7 +485,7 @@ export class ValleyScene extends Phaser.Scene {
     const view = this.cameras.main.worldView
     for (const npc of this.hooks.valley.residents.nearby((view.left - 32) / TILE_SIZE, (view.top - 36) / TILE_SIZE, (view.right + 32) / TILE_SIZE, (view.bottom + 36) / TILE_SIZE)) {
       const actor = actors[npc.id]
-      if (!actor || actor.x * TILE_SIZE < view.left - 32 || actor.x * TILE_SIZE > view.right + 32
+      if (this.hooks.valley.state.residents[npc.id]?.journey?.aboard || !actor || actor.x * TILE_SIZE < view.left - 32 || actor.x * TILE_SIZE > view.right + 32
         || actor.y * TILE_SIZE < view.top - 36 || actor.y * TILE_SIZE > view.bottom + 36) continue
       known.add(npc.id)
       const frame = actor.tool ? 1 + Math.floor(time / 160) % 3 : actor.walking ? Math.floor(time / 136) % 4 : (time + npc.id.charCodeAt(0) * 13) % 4400 < 110 ? 4 : 0
@@ -442,7 +496,8 @@ export class ValleyScene extends Phaser.Scene {
       const x = Math.round(actor.x * TILE_SIZE), y = Math.round(actor.y * TILE_SIZE)
       if (image.x !== x || image.y !== y) image.setPosition(x, y)
       if(Math.abs(x-this.player.x)<12&&Math.abs(y-this.player.y)<18)crowded=true
-      if (image.depth !== image.y) image.setDepth(image.y)
+      const depth=this.actorDepth(x,y)
+      if(image.depth!==depth)image.setDepth(depth)
       const p=this.hooks.valley.state.residents[npc.id]
       if(p?.profession==='fisher'&&p.activity==='work'&&p.cast){
         const fx=p.cast.x*16+8,fy=p.cast.y*16+8
@@ -459,12 +514,19 @@ export class ValleyScene extends Phaser.Scene {
         gear.fillStyle(0xaaf4fa).fillRect(x-8,y-11,6,3).fillRect(x-3,y-12,2,5)
       }
     }
-    if(crowded){
+    if(crowded && this.player.visible){
       const {x,y}=this.player
-      this.player.setDepth(10994)
       gear.lineStyle(2,0x483032,.9).strokeEllipse(x,y+2,16,5)
       gear.lineStyle(1,0xffeb9b).strokeEllipse(x,y+2,16,5)
       gear.fillStyle(0xffdf71).fillTriangle(x-4,y-24,x+4,y-24,x,y-20)
+    }
+    for(const n of this.hooks.valley.state.realm?.locals??[]){
+      if(n.ride||n.x*16<view.left-16||n.x*16>view.right+16||n.y*16<view.top-8||n.y*16>view.bottom+29)continue
+      const tex=this.actorTexture('down',n.path.length?Math.floor(time/140)%4:0,['#668880','#ba674f','#6480a1','#9673a7','#927153','#9eaf68'][Number(n.id.split('-').at(-1))%6],false,n.id)
+      let image=this.actors.get(n.id)
+      if(!image){image=this.add.image(0,0,tex).setOrigin(.5,.88);this.actors.set(n.id,image)}
+      image.setTexture(tex).setPosition(n.x*16,n.y*16).setDepth(this.actorDepth(n.x*16,n.y*16))
+      known.add(n.id)
     }
     for (const [id, image] of this.actors) if (!known.has(id)) { image.destroy(); this.actors.delete(id) }
   }
@@ -480,7 +542,7 @@ export class ValleyScene extends Phaser.Scene {
       const reach = image.width / 2 + 4
       let obscures = false
       for (let lane = Math.floor((image.x - reach) / TILE_SIZE); !obscures && lane <= Math.floor((image.x + reach) / TILE_SIZE); lane++) {
-        obscures = lanes.get(lane)?.some(person => person.depth <= image.depth && Math.abs(person.x - image.x) <= reach
+        obscures = lanes.get(lane)?.some(person => person.y <= image.depth && Math.abs(person.x - image.x) <= reach
           && person.y >= image.y - image.height * .8) ?? false
       }
       const target = obscures ? .27 : alpha

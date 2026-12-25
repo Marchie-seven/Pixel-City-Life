@@ -5,7 +5,7 @@ import { WAGE_MINUTES } from './career'
 import { housingSummary } from './housing'
 import { money, prices, updateBag } from './economy'
 
-export type EntryKind = 'wage' | 'food' | 'goods' | 'purchase' | 'commission' | 'refund'
+export type EntryKind = 'resale' | 'ticket' | 'wage' | 'food' | 'goods' | 'purchase' | 'commission' | 'refund'
 export interface PersonalAccount {
   savings: number
   workedMinutes: number
@@ -92,15 +92,22 @@ export function homeValue(state:GameState,house:Building,capacity=housingSummary
 
 export function purchase(state: GameState, id: string, house: Building) {
   const price = listingPrice(state, house), account = state.residents[id]?.account
+  const seller = house.seller ? state.residents[house.seller]?.account : undefined
+  if (house.seller && (!seller || seller===account || seller.savings+price>1e9)) return false
   if (!house.forSale || !price || !account || account.savings < price + reserve(state.residents[id]) || !state.buildings.includes(house) ||
-    state.buildings.some(b => b.owner === id) || state.gold + price > 1e9) return false
+    state.buildings.some(b => b.owner === id) || !seller && state.gold + price > 1e9) return false
   const beds = state.content.buildings.find(b => b.id === house.kind)!.housing * house.level
   if (state.homes[id] !== house.uid && Object.values(state.homes).filter(uid => uid === house.uid).length >= beds) return false
   post(account,state.day,'purchase',-price)
   account.moved=state.day
   state.counters.homeSales=(state.counters.homeSales??0)+1
-  state.counters.saleRevenue=Math.min(1e9,(state.counters.saleRevenue??0)+price)
-  money(state, price)
+  if(seller){
+    post(seller,state.day,'resale',price)
+    delete house.seller
+  }else{
+    state.counters.saleRevenue=Math.min(1e9,(state.counters.saleRevenue??0)+price)
+    money(state, price)
+  }
   house.owner = id
   delete house.forSale
   state.homes = { ...state.homes, [id]: house.uid }

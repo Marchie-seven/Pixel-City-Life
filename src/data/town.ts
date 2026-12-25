@@ -11,7 +11,7 @@ function plan(id:string, name:string, zh:string, description:string, hint:string
 // Fixed scenery with saved footprints, installed only when a new town is founded.
 export function installStation(content:Content){
   const parts=[
-    plan('town-rail-station','Elm Bay Station','榆湾火车站','The platform is accessible on both sides. No trains are running.','沿站房两侧可上站台。铁路尚未通车。',
+    plan('town-rail-station','Elm Bay Station','榆湾火车站','The platform is accessible on both sides. Check the station timetable.','沿站房两侧可上站台。可管理列车与运输线路。',
       {art:'park',width:5,height:3,price:1800,materials:{},upkeep:0}),
     plan('town-rail-platform','Platform','站台','Keep clear of the platform edge.','请站在站台边线内。',
       {art:'park',width:5,height:2,walkable:true,price:250,materials:{},upkeep:0}),
@@ -24,6 +24,7 @@ export function installStation(content:Content){
   ]
   const zh={...content.translations?.['zh-CN']}
   for(const {def,zh:name,hint} of parts){
+    if(content.buildings.some(b=>b.id===def.id))continue
     content.buildings.push(def)
     zh[labelKey('buildings',def.id,'name')]=name
     zh[labelKey('buildings',def.id,'description')]=hint

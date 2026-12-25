@@ -20,9 +20,11 @@ import { advanceTutorial, startTutorial } from './systems/tutorial'
 import { recordNotice } from './systems/notices'
 import { roadType, START, buildingAt, canStand, constructionObstacle, getTile, inBounds, key, propAt, region, safePosition, type World } from './world'
 
+import {expandWorld,checkArrival} from './systems/frontier'
+import {runRail} from './systems/rail'
 import { DEFAULT_SEED, villagePoint, worldFor, type WorldType, type WorldVersion } from './generation'
 import { Navigation } from './pathfinding'
-import { legacyZones, zoned } from './systems/zones'
+import { legacyZones, zoned, zoneAt, homeGrade } from './systems/zones'
 import { constructionBlocked, createConstruction, unspentMaterials } from './systems/construction'
 import { clearLand, clearingMessage, clearingQuote, landCells } from './systems/landClearing'
 import { entrance, footprint, type Orientation } from './footprint'
@@ -102,6 +104,7 @@ export class Valley {
   constructor(state: GameState) {
     this.state = state
     this.world = worldFor(state.seed, state.worldVersion, state.worldType, !!state.village)
+    expandWorld(this.world,state)
     registerZoneWorld(state,this.world)
     syncAnimals(state,this.world)
     openUnits(state)
@@ -109,7 +112,7 @@ export class Valley {
     this.transport = new Transport(state, this.world)
     state.population = state.content.npcs.length
     rehouse(state)
-    Object.assign(state.player, safePosition(this.world, state, state.player))
+    if(!state.rail?.aboard)Object.assign(state.player, safePosition(this.world, state, state.player))
     startMainQuest(state)
     this.residents = new ResidentLife(state, this.world, this.navigation)
   }
@@ -145,7 +148,7 @@ export class Valley {
     const player = this.state.player
     const startX = Math.floor(player.x), startY = Math.floor(player.y)
     this.moving = false
-    if (!magnitude) return
+    if (!magnitude||this.state.rail?.aboard) return
     const path = roadType(this.world, this.state, Math.floor(player.x), Math.floor(player.y))
     const step = delta * (path==='brick'?.0068:path==='lit'?.00615:path==='paved'?.0064:path ? .00575:.005)
     const nextX = player.x + dx / magnitude * step
@@ -157,8 +160,17 @@ export class Valley {
     if (Math.floor(player.x) !== startX || Math.floor(player.y) !== startY) {
       this.state.counters.movedCells = (this.state.counters.movedCells ?? 0) + 1
       advanceTutorial(this.state)
-      if (this.destination) this.guide(this.destination.point, this.destination.approach)
+      if (this.destination) {
+        const next = this.route[1]
+        if (next && Math.floor(next.x) === Math.floor(player.x) && Math.floor(next.y) === Math.floor(player.y)) this.route = this.route.slice(1)
+        else this.guide(this.destination.point, this.destination.approach)
+      }
     }
+    checkArrival(this.state)
+    this.discoverRegion()
+  }
+  discoverRegion() {
+    const {player}=this.state
     const cell = region(player.x, player.y)
     if (!this.state.discovered.includes(cell)) {
       this.state.discovered.push(cell)
@@ -187,7 +199,7 @@ export class Valley {
         rules.pending = undefined
         rules.constructionResult = this.build(kind, at.x, at.y)
       }
-    }, step => this.residents.walk(step), rules?.rate)
+    }, step => {this.residents.walk(step);if(this.state.rail)runRail(this,step)}, rules?.rate)
     if (rules) { this.timings.logicMs = performance.now() - started; this.timings.gameMinutes = minutes; this.timings.updates++ }
     if (this.residents.revision !== revision || this.transport.revision !== logistics || this.state.research.unlocked.length !== researchCount) this.refresh()
     return changed
@@ -256,11 +268,11 @@ export class Valley {
       const where = { x: px, y: py }
       if(isPen(kind)&&!pastureZone(state,px,py,'livestock'))return result(false,msg('life.site'))
       if (!inBounds(px, py)) return result(false, msg('district.outside', where))
-      if(def.housing && (privateHome ? !zoned(state,px,py,'housing') || zoned(state,px,py,'publicHousing') : zoned(state,px,py,'housing'))) return result(false,msg('finance.zoning'))
+      if(def.housing && (privateHome ? !zoned(state,px,py,'housing') || (zoneAt(state.zones,where)?.grade??1)!==homeGrade(kind) || zoned(state,px,py,'publicHousing') : zoned(state,px,py,'housing'))) return result(false,msg('finance.zoning'))
       const tile = getTile(this.world, px, py)
       if (tile === 'water') return result(false, msg('district.water', where))
       const occupied = buildingAt(state, px, py)
-      const pave = kind === 'stone-road' && tile !== 'bridge' && (occupied?.kind === 'road' && !occupied.construction || tile === 'road' && !occupied)
+      const pave = kind === 'stone-road' && tile !== 'bridge' && (occupied?.kind === 'road' && !occupied.construction && state.buildings.includes(occupied) || tile === 'road' && !occupied)
       if (!pave && (tile === 'road' || tile === 'bridge')) return result(false, msg('district.existingRoad', where))
       if (!pave && !['grass', 'forest', 'soil'].includes(tile) && !((def.art === 'road'||marine(kind)) && tile === 'sand')) return result(false, msg('district.ground', where))
       if (occupied && !pave) return result(false, msg('district.building', where))
@@ -268,7 +280,7 @@ export class Valley {
       const prop = propAt(this.world, state, px, py)
       if (prop && constructionObstacle(prop.kind)) return result(false, msg(prop.kind === 'rock' ? 'district.stone' : 'clearing.obstacle', where))
       if (blocksTravel && Math.abs(state.player.x - px - .5) < .72 && Math.abs(state.player.y - py - .5) < .72) return result(false, msg('feedback.buildPlayer'))
-      if (blocksTravel && Object.values(this.actors).some(actor => Math.floor(actor.x) === px && Math.floor(actor.y) === py)) return result(false, msg('feedback.buildNpc'))
+      if (blocksTravel && (state.realm?.locals.some(n=>!n.ride&&Math.floor(n.x)===px&&Math.floor(n.y)===py) || Object.values(this.actors).some(actor => Math.floor(actor.x) === px && Math.floor(actor.y) === py))) return result(false, msg('feedback.buildNpc'))
     }
     return terrainOnly ? result(true, '') : buildCostCheck(state, def.price, staged ? {} : def.materials)
   }
@@ -284,8 +296,12 @@ export class Valley {
     const waived = debugEnabled(state, 'freeBuild')
     const paid = waived || debugEnabled(state, 'gold') ? 0 : def.price
     let materialEscrow
+    const former = owner && state.buildings.find(b=>b.owner===owner)
     if (owner) {
-      if (!def.housing || state.buildings.some(b => b.owner === owner)) return result(false, msg('v041.privateFunds'))
+      const moving = former && state.realm && !former.construction && !former.original &&
+        homeGrade(former.kind)<homeGrade(kind) &&
+        !state.buildings.some(b=>b.owner===owner && b.construction)
+      if (!def.housing || former && !moving) return result(false, msg('v041.privateFunds'))
       const rates = privatePayment(state, owner, def.price, def.materials)
       if (!rates) return result(false, msg('v041.privateFunds'))
       materialEscrow = rates
@@ -295,7 +311,7 @@ export class Valley {
     if (previousRoad && previousRoad.kind === 'road') this.state.buildings = this.state.buildings.filter(b => b !== previousRoad)
     const overRoad = previousRoad && previousRoad.kind === 'road'
     this.state.buildings.push({ ...(owner ? { owner } : {}), uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: staged ? 0 : 100, ...(orientation ? { orientation } : {}),
-      ...(staged ? { construction: { ...createConstruction(def, waived && !owner, owner ? def.price : paid), ...(owner ? { prepaid: true as const, materialEscrow } : {}), ...(overRoad ? { overRoad: true as const } : {}) } } : {}) })
+      ...(staged ? { construction: { ...createConstruction(def, waived && !owner, owner ? def.price : paid), ...(owner ? { prepaid: true as const, materialEscrow, ...(former ? {replaces:former.uid} : {}) } : {}), ...(overRoad ? { overRoad: true as const } : {}) } } : {}) })
     const recovery = clearLand(this.state, clearing)
     if (!staged) count(state, 'build', 1, kind)
     const stage = this.refresh()
@@ -321,6 +337,7 @@ export class Valley {
     if (!building) return result(false, msg('feedback.chooseBuilding'))
     const def = findBuilding(state, building.kind)!
     if (action === 'upgrade' && building.kind.startsWith('town-rail-')) return result(false, msg('feedback.protected'))
+    if (action !== 'repair' && (building.seller || building.owner && state.buildings.some(b=>b.construction?.replaces===uid))) return result(false, msg('projects.privateOnly'))
     if (building.construction && action !== 'remove') return constructionBlocked()
     let outcome: Outcome
     if (action === 'upgrade') {
@@ -355,6 +372,10 @@ export class Valley {
       else state.buildings.splice(index, 1)
       // A restored road leaves the count unchanged. Replace the array so
       // the footprint index cannot keep the cancelled paving site.
+      if(building.under){
+        if(state.realm&&building.under.uid.startsWith('region-')&&!building.under.uid.startsWith('region-'+state.realm.office+'-'))state.realm.lots.push(building.under)
+        else state.buildings=[...state.buildings,building.under]
+      }
       if (order?.overRoad) state.buildings = [...state.buildings, { uid: 'build-' + state.serial++, kind: 'road', level: 1, condition: 100, x: building.x, y: building.y }]
       const refund = order ? Math.floor(order.paid * (1 - order.progress / order.required)) : Math.floor(def.price * .22)
       if (building.owner) {
@@ -440,22 +461,28 @@ export class Valley {
     announceReadyQuests(this.state)
   }
   near(displayed?: Interaction): Interaction | undefined {
+    if(this.state.rail?.aboard)return
     const focus = this.state.player
     const candidates: { target: Interaction; distance: number }[] = []
     // The HUD is sampled between frames. Give its still-visible target a brief interaction margin.
     const margin = (type: Interaction['type'], id: string) => displayed?.type === type && displayed.id === id ? .8 : 0
     for (const npc of this.residents.nearby(focus.x - 3, focus.y - 3, focus.x + 3, focus.y + 3)) {
       const actor = this.actors[npc.id]
-      if (!actor) continue
+      if (!actor||this.state.residents[npc.id]?.journey?.aboard) continue
       const distance = Math.hypot(focus.x - actor.x, focus.y - actor.y)
       if (distance < 1.5 + margin('npc', npc.id)) candidates.push({ distance, target: { type: 'npc', id: npc.id, name: label('npcs', npc.id, 'name'), x: actor.x, y: actor.y } })
     }
     for (const b of this.state.buildings) {
+      if (b.x > focus.x + 3 || b.y > focus.y + 3 || b.kind === 'rail' || (b.kind.startsWith('town-rail-') && b.kind !== 'town-rail-station')) continue
       const def = findBuilding(this.state, b.kind)
       if (!def || def.art === 'road') continue
       const { x, y } = entrance(b, def)
       const distance = Math.hypot(focus.x - x, focus.y - y)
-      if (distance < 1.9 + margin('building', b.uid)) candidates.push({ distance, target: { type: 'building', id: b.uid, name: label('buildings', def.id, 'name'), x, y } })
+      if (distance < 1.9 + margin('building', b.uid)) {
+        const station = b.kind==='town-rail-station' && this.state.realm?.places.find(p=>p.station===b.uid)
+        const name=station?station.name+'站':label('buildings',def.id,'name')
+        candidates.push({distance,target:{type:'building',id:b.uid,name,x,y}})
+      }
     }
     candidates.sort((a,b)=>a.distance-b.distance)
     const first=candidates[0]?.target

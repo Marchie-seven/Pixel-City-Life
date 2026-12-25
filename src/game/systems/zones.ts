@@ -14,16 +14,28 @@ import { footprint } from '../footprint'
 export const zoneKinds = ['agriculture', 'industry', 'forestry', 'mining', 'commerce', 'housing','publicHousing','livestock','fishing'] as const
 export type ZoneKind = typeof zoneKinds[number]
 export interface Bounds { x: number; y: number; width: number; height: number }
-export interface Zone { id: number; kind: ZoneKind; name: string; bounds: Bounds[] }
+export type HomeGrade = 1|2|3
+export const gradeNames = ['','一级 · 木屋 / 石屋','二级 · 红瓦联排屋','三级 · 公寓 / 水塔公寓']
+export const homeGrade = (kind:string):HomeGrade => kind.endsWith('town-terrace') ? 2 : kind.endsWith('town-flats') || kind==='apartment' ? 3 : 1
+export const gradeColor = (z:Zone) => z.kind==='housing' ? ['','#ffb9ad','#ed80a5','#b293f9'][z.grade??1] : zoneColors[z.kind]
+export interface Zone { grade?:HomeGrade; id: number; kind: ZoneKind; name: string; bounds: Bounds[] }
 export interface NaturalDistrict { id: number; kind: 'forestry' | 'mining'; bounds: Bounds; shape: Bounds[]; anchor: Point; mineral?: string; mineralTypes?: string[] }
 export const zoneColors: Record<ZoneKind, string> = {
   agriculture: '#f3d46e', industry: '#f39650', forestry: '#a5de7b', mining: '#d2a8f6', commerce: '#73dbe4', housing: '#ffa9ba', publicHousing:'#70adff', livestock:'#ed87da', fishing:'#46edff',
 }
-const SIZE = 128
+const SIZE = 384
 export const MAX_ZONES = 128
 const MAX_PARTS = 512
 const inside = (r: Bounds, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
 export const serviceArea = (site: Building, size = { width: 3, height: 2 }): Bounds => ({ x: site.x - 2, y: site.y - 1, width: Math.max(7, size.width + 4), height: Math.max(6, size.height + 4) })
+export function migrateGrades(s:GameState){
+  for(const z of s.zones)if(z.kind==='housing' && !z.grade){
+    const urban=s.realm?.places.find(p=>p.id===s.realm?.office && p.town)
+    const homes=s.buildings.filter(b=>b.owner&&z.bounds.some(r=>inside(r,b.x,b.y)))
+    z.grade=homes.some(b=>homeGrade(b.kind)===3)?3:
+      homes.some(b=>homeGrade(b.kind)===2) || urban && z.bounds.some(r=>r.x===urban.x-15&&r.y===urban.y+16)?2:1
+  }
+}
 export function zoneAt(zones: Zone[], point: Point) {
   for (let index = zones.length - 1; index >= 0; index--) {
     const zone = zones[index]
@@ -60,16 +72,18 @@ function union(current: Bounds[], incoming: Bounds[]) {
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width
   && a.y < b.y + b.height && b.y < a.y + a.height
 
-export function zoneConflict(state: GameState, kind: ZoneKind, bounds: Bounds[], except?: number) {
-  return state.zones.some(zone => zone.id !== except && zone.kind !== kind
+export function zoneConflict(state: GameState, kind: ZoneKind, bounds: Bounds[], except?: number, grade?:HomeGrade) {
+  return state.zones.some(zone => zone.id !== except && (zone.kind !== kind || kind==='housing' && grade!==undefined && (zone.grade??1)!==grade)
     && zone.bounds.some(other => bounds.some(rect => overlaps(rect, other))))
 }
 
-export function updateZone(state: GameState, id: number, kind: ZoneKind, name: string) {
+export function updateZone(state: GameState, id: number, kind: ZoneKind, name: string, grade?:HomeGrade) {
   const zone = state.zones.find(entry => entry.id === id)
   if(zone&&kind==='fishing'&&zone.kind!==kind&&!fishable(state,zone.bounds))return false
   if (!zone || (zone.kind !== kind && zoneConflict(state, kind, zone.bounds, id))) return false
-  state.zones = state.zones.map(entry => entry === zone ? { ...zone, kind, name: name.trim().slice(0, 42) } : entry)
+  const nextGrade=kind==='housing' ? grade??zone.grade??1 : undefined
+  if (nextGrade && zoneConflict(state,kind,zone.bounds,id,nextGrade)) return false
+  state.zones = state.zones.map(entry => entry === zone ? { ...zone, kind, grade:nextGrade, name: name.trim().slice(0, 42) } : entry)
   return true
 }
 
@@ -77,7 +91,7 @@ export function removeZone(state: GameState, id: number) {
   state.zones = state.zones.filter(zone => zone.id !== id)
 }
 
-export function editZone(state: GameState, kind: ZoneKind, rect: Bounds, id?: number, erase = false) {
+export function editZone(state: GameState, kind: ZoneKind, rect: Bounds, id?: number, erase = false, grade:HomeGrade=1) {
   const area = clipped(rect)
   if (area.width < 1 || area.height < 1) return undefined
   const selected = state.zones.find(zone => zone.id === id)
@@ -86,15 +100,16 @@ export function editZone(state: GameState, kind: ZoneKind, rect: Bounds, id?: nu
   if (!bounds || bounds.length > MAX_PARTS) return undefined
   const added = selected?.bounds.reduce((parts, current) => parts.flatMap(piece => subtract(piece, current)), [area]) ?? [area]
   if(bounds.length&&(selected?.kind??kind)==='fishing'&&!fishable(state,bounds))return undefined
-  if (!erase && zoneConflict(state, selected?.kind ?? kind, added, id)) return undefined
-  const zone = { id: selected?.id ?? state.zoneSerial++, kind: selected?.kind ?? kind, name: selected?.name ?? '', bounds }
+  const level=(selected?.kind??kind)==='housing' ? (selected ? selected.grade??1 : grade) : undefined
+  if (!erase && zoneConflict(state, selected?.kind ?? kind, added, id,level)) return undefined
+  const zone = { grade:level, id: selected?.id ?? state.zoneSerial++, kind: selected?.kind ?? kind, name: selected?.name ?? '', bounds }
   state.zones = bounds.length ? [...state.zones.filter(item => item.id !== zone.id), zone] : state.zones.filter(item => item.id !== zone.id)
   return zone
 }
 export function mergeZones(state: GameState, a: number, b: number) {
   const first = state.zones.find(zone => zone.id === a)
   const second = state.zones.find(zone => zone.id === b)
-  if (!first || !second || a === b || first.kind !== second.kind) return false
+  if (!first || !second || a === b || first.kind !== second.kind || (first.grade??1)!==(second.grade??1)) return false
   const bounds = union(first.bounds, second.bounds)
   if (!bounds) return false
   state.zones = [...state.zones.filter(zone => zone.id !== a && zone.id !== b), { ...first, bounds }]
@@ -158,7 +173,7 @@ export function validZones(value: unknown): value is Zone[] {
   const used = new Set<number>()
   return value.every(z => {
     if (!object(z) || !integer(z.id, 1, 1e9) || used.has(Number(z.id)) || !zoneKinds.some(kind => kind === z.kind)
-      || typeof z.name !== 'string' || z.name.length > 42 || !Array.isArray(z.bounds) || !z.bounds.length || z.bounds.length > MAX_PARTS) return false
+      || z.grade!==undefined && (z.kind!=='housing'||!integer(z.grade,1,3)) || typeof z.name !== 'string' || z.name.length > 42 || !Array.isArray(z.bounds) || !z.bounds.length || z.bounds.length > MAX_PARTS) return false
     used.add(Number(z.id))
     return z.bounds.every(r => object(r) && integer(r.x, 0, SIZE - 1) && integer(r.y, 0, SIZE - 1)
       && integer(r.width, 1, SIZE - Number(r.x)) && integer(r.height, 1, SIZE - Number(r.y)))

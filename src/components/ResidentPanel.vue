@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { housingTier } from '../game/systems/automation'
 import { seasonOf, DAYS_PER_SEASON } from '../game/systems/calendar'
 import { dailyRations } from '../game/systems/economy'
 import { computed, ref, watch } from 'vue'
@@ -121,13 +122,13 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <p v-if="workIssueKey" class="work-issue">{{ t(workIssueKey) }}</p>
         <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
-        <dl class="migration-facts"><div><dt>{{ t('v041.savings') }}</dt><dd>{{ gold(resident.account?.savings ?? 0) }}</dd></div><div><dt>{{ t('v041.lastWage') }}</dt><dd>{{ gold(resident.account?.lastWage ?? 0) }}</dd></div><div><dt>{{ t('v041.wagesTotal') }}</dt><dd>{{ gold(resident.account?.lifetimeWages ?? 0) }}</dd></div><div><dt>{{ t('v041.housingDemand') }}</dt><dd>{{ t('v041.need.' + housingNeed(state, npc.id)) }}</dd></div></dl>
+        <dl class="migration-facts"><div><dt>{{ t('v041.savings') }}</dt><dd>{{ gold(resident.account?.savings ?? 0) }}</dd></div><div><dt>{{ t('v041.lastWage') }}</dt><dd>{{ gold(resident.account?.lastWage ?? 0) }}</dd></div><div><dt>{{ t('v041.wagesTotal') }}</dt><dd>{{ gold(resident.account?.lifetimeWages ?? 0) }}</dd></div><div><dt>{{ t('v041.housingDemand') }}</dt><dd>{{ t('v041.need.' + housingNeed(state, npc.id)) }} · 家庭 {{resident.householdSize??1}} 人 · {{housingTier(state,npc.id)==='large'?'大型住宅':'小型住宅'}}</dd></div></dl>
         <details class="worksite-card">
           <summary>{{ t('house.book',{level:resident.training??0,reserve:gold(reserve(resident))}) }}</summary>
           <p>{{ t('house.title') }} · {{ state.buildings.filter(b=>b.owner===selected && (!b.construction || b.construction.upgradeTo)).map(b=>contentT(state.content,'buildings',b.kind,'name')+' ('+b.x+', '+b.y+')').join(', ') || '—' }}</p>
           <p v-if="resident.life">{{t('life.health')}} {{resident.life.health}} · {{t(resident.life.fed?'life.full':'life.empty')}} · {{t(resident.life.winter?(resident.life.heated?'life.warm':'life.chill'):'life.mild')}} · {{t('life.spent')}} {{gold(resident.life.spent)}}</p>
           <p>{{ t('house.owed') }} · {{ gold(Object.values(resident.account?.arrears??{}).reduce((a,b)=>a+b,0)) }}</p>
-          <p v-for="(row,i) in resident.account?.history?.slice().reverse()" :key="i">{{ t('house.day',{day:row.day}) }} · {{ t('house.'+row.kind) }} · {{ row.amount>0?'+':'−' }}{{ gold(Math.abs(row.amount)) }}</p>
+          <p v-for="(row,i) in resident.account?.history?.slice().reverse()" :key="i">{{ t('house.day',{day:row.day}) }} · {{ row.kind==='resale'?'售房':row.kind==='ticket'?'车票':t('house.'+row.kind) }} · {{ row.amount>0?'+':'−' }}{{ gold(Math.abs(row.amount)) }}</p>
         </details>
         <section class="worksite-card career-profile">
           <strong>{{ t('v042.careerProfile') }}</strong>

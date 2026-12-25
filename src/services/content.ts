@@ -2,7 +2,7 @@ import type { Content } from '../types/game'
 import { contentStrings } from '../data/content-strings'
 import { contentCategories, isLocale, msg, type Message } from '../types/localization'
 import { ROSTER_LIMIT } from '../game/systems/population'
-import { MAP_SIZE } from '../game/world'
+import { WORLD_SIZE as MAP_SIZE } from '../game/world'
 
 export const categories = contentCategories
 const arts = ['cottage', 'apartment', 'market', 'farm', 'warehouse', 'workshop', 'road', 'park', 'school', 'clinic', 'hall']

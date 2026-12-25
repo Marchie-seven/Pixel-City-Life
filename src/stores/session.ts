@@ -2,7 +2,8 @@ import { defineStore } from 'pinia'
 import { markRaw, ref, shallowRef, toRaw, triggerRef } from 'vue'
 import { errorText, msg, type Message } from '../types/localization'
 import { DEFAULT_NAME } from '../data/content'
-import { takeOffice } from '../game/systems/settlement'
+import {assignCareers} from '../game/systems/employment'
+import {openFrontier,assumeOffice,migrateTransfer} from '../game/systems/frontier'
 import { createState, Valley } from '../game/engine'
 import { rehouse } from '../game/systems/housing'
 import { dawnNarrative, startMainQuest } from '../game/systems/narrative'
@@ -55,6 +56,8 @@ export const useSession = defineStore('valley', () => {
 
   function replace(next: GameState, active?: Slot, sandbox = testing.value) {
     clearTimeout(timer)
+    migrateTransfer(next)
+    openFrontier(next)
     target = active
     if (sandbox) attachDebugRules(next)
     valley.value = markRaw(new Valley(next))
@@ -105,8 +108,11 @@ export const useSession = defineStore('valley', () => {
   }
   function arrive(){
     if(!state.value.departing || switchingTest.value)return
-    const next=takeOffice(state.value)
-    replace(next,target)
+    assumeOffice(state.value)
+    valley.value.refresh()
+    if(state.value.autoManage)assignCareers(valley.value,true)
+    valley.value.residents.rebuild()
+    refresh()
     return save()
   }
   function dirty() {

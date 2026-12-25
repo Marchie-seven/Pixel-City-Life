@@ -1,7 +1,7 @@
 import type { GameState, NPCDef, Point } from '../../types/game'
 import { labelKey } from '../../types/localization'
 import { villagePoint } from '../generation'
-import { hash, MAP_SIZE, START } from '../world'
+import { hash, WORLD_SIZE as MAP_SIZE, START } from '../world'
 
 export const ROSTER_LIMIT = 2200
 export const MAX_TEST_POPULATION = 2000
@@ -20,7 +20,7 @@ const colors = ['#9f7765', '#657f95', '#ac825c', '#758c68', '#ae7988', '#929462'
 
 export const isNewcomer = (id: string) => id.startsWith(newPrefix) || id.startsWith(testPrefix)
 export const rosterSlots = (state: GameState) => Math.max(0, ROSTER_LIMIT - state.content.npcs.length)
-export function addResidents(state: GameState, amount: number, test = false) {
+export function addResidents(state: GameState, amount: number, test = false, arrivalsAtOffice?: readonly string[]) {
   const count = Math.min(rosterSlots(state), Math.max(0, amount))
   if (!count) return 0
   const content = state.content
@@ -28,7 +28,7 @@ export function addResidents(state: GameState, amount: number, test = false) {
   const chinese = { ...content.translations?.['zh-CN'] }
   const prefix = test ? testPrefix : newPrefix
   let serial = state.residentSerial
-  const center = villagePoint(state.seed, state.worldVersion, START)
+  const center = state.realm?.places.find(p=>p.id===state.realm?.office && p.id!=='home') ?? villagePoint(state.seed, state.worldVersion, START)
   const tile = (x: number, y: number): Point => ({
     x: Math.max(1, Math.min(MAP_SIZE - 2, Math.floor(center.x) + x)),
     y: Math.max(1, Math.min(MAP_SIZE - 2, Math.floor(center.y) + y)),
@@ -48,7 +48,7 @@ export function addResidents(state: GameState, amount: number, test = false) {
   const offset = hash(state.seed) % (first.length * family.length)
   for (let index = 0; index < count; index++) {
     while (ids.has(prefix + serial)) serial++
-    const number = serial++, id = prefix + number
+    const number = serial++, id = arrivalsAtOffice?.[index] ?? prefix + number
     const combination = (number * 101 + offset) % (first.length * family.length)
     const given = Math.floor(combination / family.length)
     const surname = combination % family.length
@@ -65,6 +65,14 @@ export function addResidents(state: GameState, amount: number, test = false) {
     }
   }
   state.residentSerial = serial
+  // Split each migration wave into small households without creating dependants.
+  if(state.realm&&!test){
+    for(let i=0; i<arrivals.length;){
+      const group=arrivals.slice(i,i+1+hash(arrivals[i].id)%4)
+      if(group.length>1)(state.realm.households??={})[group[0].id]=group.map(n=>n.id)
+      i+=group.length
+    }
+  }
   content.npcs = [...content.npcs, ...arrivals]
   content.translations = { ...content.translations, 'zh-CN': chinese }
   state.population = content.npcs.length
@@ -85,13 +93,19 @@ export function removeResidents(state: GameState, amount: number, test = false) 
   const effects = [...content.quests.flatMap(quest => quest.reward), ...content.stories.flatMap(story => story.choices.flatMap(choice => choice.effects ?? [])),
     ...content.events.flatMap(event => [...(event.start ?? []), ...event.choices.flatMap(choice => choice.effects ?? [])])]
   for (const effect of effects) for (const id of Object.keys(effect.friendship ?? {})) referenced.add(id)
-  const owners = new Set(state.buildings.map(b => b.owner).filter(Boolean))
+  const owners = new Set(state.buildings.flatMap(b => [b.owner,b.seller]).filter(Boolean))
   const gone = new Set(content.npcs.filter(({ id }) => !referenced.has(id) &&
     (test ? isNewcomer(id) : id.startsWith(newPrefix) && !state.residents[id]?.profession && !Object.keys(state.residents[id]?.cargo ?? {}).length)
-    && !Object.keys(state.residents[id]?.account?.arrears??{}).length && !owners.has(id))
+    && !Object.keys(state.residents[id]?.account?.arrears??{}).length && !owners.has(id) && !state.residents[id]?.journey?.aboard)
     .slice(-amount).map(({ id }) => id))
   if (!gone.size || (test && gone.size < amount)) return 0
   content.npcs = content.npcs.filter(npc => !gone.has(npc.id))
+  if(state.realm?.households)for(const [id,members] of Object.entries(state.realm.households)){
+    const remaining=members.filter(id=>!gone.has(id))
+    if(remaining.length<2)delete state.realm.households[id]
+    else state.realm.households[id]=remaining
+    for(const who of remaining)if(state.residents[who])state.residents[who].householdSize=remaining.length
+  }
   for (const id of gone) {
     delete state.residents[id]
     delete state.friendships[id]

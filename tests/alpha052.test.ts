@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest'
 import {createState,Valley} from '../src/game/engine'
-import {takeOffice} from '../src/game/systems/settlement'
+import {takeOffice} from './legacyTown052'
 import {applyPlan,quotePlan,traceRoad,pathSegment} from '../src/game/systems/planning'
 import {buildingAt,canStand,roadType} from '../src/game/world'
 import {decodeSave,encodeSave} from '../src/services/saves'

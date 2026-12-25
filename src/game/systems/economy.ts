@@ -52,7 +52,7 @@ export function cityStats(state: GameState) {
     housing += def.housing * building.level
     jobs += jobCapacity(def,building.level)
     amenities += def.amenity * building.level * building.condition / 100
-    if (def.art !== 'road') operating++
+    if (def.art !== 'road' && !building.kind.startsWith('town-rail-')) operating++
     upkeep += def.upkeep * building.level
     if (building.kind === 'windmill') power += Math.floor(12 * building.level * building.condition / 100)
     revenue += def.revenue * building.level * building.condition / 100

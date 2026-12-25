@@ -6,17 +6,18 @@ import { Navigation } from './pathfinding'
 import type { Building, GameState, Point, Tile } from '../types/game'
 
 export const MAP_SIZE = 128
+export const WORLD_SIZE = 384
 export const TILE_SIZE = 16
 export const START = { x: 63.5, y: 63.75 }
-export const REGIONS = MAP_SIZE / 8
+export const REGIONS = WORLD_SIZE / 8
 export const key = (x: number, y: number) => x + ',' + y
 export const region = (x: number, y: number) => key(Math.floor(x / 8), Math.floor(y / 8))
-export const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE
+export const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < WORLD_SIZE && y < WORLD_SIZE
 
 export type PropKind = 'pine' | 'oak' | 'rock' | 'berry' | 'flowers' | 'grass' | 'reeds' | 'fence' | 'sign' | 'lilies' | 'stump' | 'crates'
 export interface Prop extends Point { kind: PropKind; variant: number; mineral?: Mineral }
-export interface World { surfaces?: import("./hydrology").Surface[]; tiles: Tile[]; props: Map<string, Prop>; seed: number; districts?: NaturalDistrict[] }
-export const getTile = (world: World, x: number, y: number) => inBounds(x, y) ? world.tiles[y * MAP_SIZE + x] : 'water'
+export interface World { size?:number; surfaces?: import("./hydrology").Surface[]; tiles: Tile[]; props: Map<string, Prop>; seed: number; districts?: NaturalDistrict[] }
+export const getTile = (world: World, x: number, y: number) => inBounds(x, y) && x<(world.size??MAP_SIZE)&&y<(world.size??MAP_SIZE) ? world.tiles[y * (world.size??MAP_SIZE) + x] : 'water'
 export const treeProp = (kind: PropKind) => kind === 'pine' || kind === 'oak'
 export const constructionObstacle = (kind: PropKind) => kind === 'rock' || kind === 'fence' || kind === 'crates'
 
@@ -113,7 +114,7 @@ export function buildingAt(state: GameState, x: number, y: number): Building | u
   if (!index || index.count !== state.buildings.length || index.source !== state.buildings) {
     const definitions = new Map(state.content.buildings.map(definition => [definition.id, definition]))
     const cells = new Map<string, Building>()
-    for (const building of state.buildings) {
+    for (const building of state.realm?[...state.realm.lots,...state.buildings]:state.buildings) {
       const definition = definitions.get(building.kind)
       if (!definition) continue
       const { width, height } = building.bridge ? bridgeSize(building.bridge) : footprint(definition, building.orientation)
@@ -130,6 +131,11 @@ export function roadType(world: World, state: GameState, x: number, y: number) {
   const base = getTile(world, x, y)
   if (base === 'bridge') return 'bridge'
   const built = buildingAt(state, x, y)
+  if(built?.kind==='rail'){
+    if(built.bridge)return built.construction||built.condition<=0?undefined:'bridge'
+    if(built.under)return built.under.kind==='stone-road'?'paved':built.under.kind==='brick-road'?'brick':built.under.kind==='town-lamps'?'lit':'dirt'
+    return base==='road'?'dirt':undefined
+  }
   if (built?.bridge) return !built.construction && built.condition > 0 ? 'bridge' : undefined
   if (built?.construction) return base === 'road' || built.construction.overRoad ? 'dirt' : undefined
   if (built?.kind === 'brick-road') return 'brick'

@@ -9,7 +9,7 @@ try{
  await page.waitForSelector('.world-canvas canvas')
  await page.evaluate(async()=>{
    const {scenario}=await import('/src/game/systems/scenarios.ts')
-   const {takeOffice}=await import('/src/game/systems/settlement.ts')
+   const {takeOffice}=await import('/tests/legacyTown052.ts')
    const {stationOrigin}=await import('/src/game/systems/station.ts')
    const {IndexedSaveRepository,encodeSave}=await import('/src/services/saves.ts')
    const a=scenario('office')
@@ -65,7 +65,7 @@ try{
  assert.deepEqual(await page.evaluate(async()=>{
    const g=(await import('/src/stores/session.ts')).useSession()
    return [g.state.buildings.filter(b=>b.kind==='town-rail-station').length,g.state.gold,g.state.population]
- }),[1,14567,200])
+ }),[4,14567,200])
  assert.deepEqual(errors,[])
  console.log('PASS reload and test isolation')
 }finally{await browser.close()}

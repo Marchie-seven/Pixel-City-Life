@@ -1,5 +1,6 @@
 import type { GameState, Point } from '../types/game'
-import { inBounds, isBlocked, MAP_SIZE, roadType, type World } from './world'
+import { footprint } from './footprint'
+import { bridgeSize, constructionObstacle, inBounds, isBlocked, WORLD_SIZE as MAP_SIZE, roadType, type World } from './world'
 
 const neighbors = [[0, -1], [-1, 0], [1, 0], [0, 1]]
 const center = (index: number): Point => ({ x: index % MAP_SIZE + .5, y: Math.floor(index / MAP_SIZE) + .5 })
@@ -39,11 +40,12 @@ export class Navigation {
   private traversal = new Uint8Array(MAP_SIZE ** 2)
   private wide?:Set<number>
   private costs = new Float32Array(MAP_SIZE ** 2)
-  private parents = new Int16Array(MAP_SIZE ** 2)
+  private parents = new Int32Array(MAP_SIZE ** 2)
   private visited = new Uint32Array(MAP_SIZE ** 2)
   private search = 0
   private components = new Int32Array(MAP_SIZE ** 2)
   private componentCount = 0
+  private indexed = false
   constructor(private world: World, private state: GameState) {}
   roadVersion = 0
   topology = 0
@@ -56,6 +58,7 @@ export class Navigation {
     this.cache.clear()
     this.wide=undefined
     this.traversal.fill(0)
+    this.indexed = false
     if (this.componentCount) this.components.fill(0)
     this.componentCount = 0
   }
@@ -72,11 +75,51 @@ export class Navigation {
     }
     return false
   }
+  // Rasterise the expanded world once per topology revision. Only actual
+  // obstructions and built cells need the full collision and road rules.
+  private indexTerrain() {
+    const {world, state, traversal} = this
+    if (this.indexed || world.size !== MAP_SIZE) return
+    for(let i=0;i<world.tiles.length;i++){
+      const tile=world.tiles[i]
+      traversal[i]=tile==='water'?3:tile==='road'||tile==='bridge'?1:2
+    }
+    for(const p of world.props.values()){
+      if(constructionObstacle(p.kind)&&isBlocked(world,state,p.x,p.y))traversal[p.y*MAP_SIZE+p.x]=3
+    }
+    const defs=new Map(state.content.buildings.map(d=>[d.id,d]))
+    for(const group of [state.realm?.lots??[],state.buildings])for(const b of group){
+      const def=defs.get(b.kind)
+      if(!def)continue
+      const {width,height}=b.bridge?bridgeSize(b.bridge):footprint(def,b.orientation)
+      const cost=b.bridge?roadType(world,state,b.x,b.y)?1:3:!def.walkable?3:roadType(world,state,b.x,b.y)?1:2
+      for(let y=b.y;y<b.y+height;y++)traversal.fill(cost,y*MAP_SIZE+b.x,y*MAP_SIZE+b.x+width)
+    }
+    this.indexed=true
+  }
   private component(x: number, y: number) {
     const first = y * MAP_SIZE + x
     if (this.components[first]) return this.components[first]
     if (isBlocked(this.world, this.state, x, y)) return 0
+    this.indexTerrain()
     const component = ++this.componentCount
+    if(this.indexed){
+      // Connectivity and A* run synchronously. Reuse the A* scratch array.
+      const queue=this.parents, labels=this.components, costs=this.traversal
+      let last=0
+      const visit=(n:number)=>{
+        if(!labels[n] && costs[n]!==3){labels[n]=component;queue[last++]=n}
+      }
+      visit(first)
+      for(let i=0;i<last;i++){
+        const n=queue[i],col=n%MAP_SIZE
+        if(col)visit(n-1)
+        if(col+1<MAP_SIZE)visit(n+1)
+        if(n>=MAP_SIZE)visit(n-MAP_SIZE)
+        if(n+MAP_SIZE<labels.length)visit(n+MAP_SIZE)
+      }
+      return component
+    }
     const frontier = [first]
     this.components[first] = component
     for (const cell of frontier) {

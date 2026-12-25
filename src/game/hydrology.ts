@@ -3,7 +3,7 @@ import type { Point } from '../types/game'
 
 export type Surface = 'sea' | 'river' | 'lake' | 'coast' | 'plain'
 export function surfaceAt(world: World, x: number, y: number) {
-  return world.surfaces?.[y*N+x] ?? getTile(world,x,y)
+  return world.surfaces?.[y*(world.size??N)+x] ?? getTile(world,x,y)
 }
 
 // Only new maps. Keep movement, road masks and construction on the original tile grid.

@@ -59,6 +59,8 @@ function add(target: Resources, source: Resources, multiplier = 1) {
 }
 export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], kind = 'road', commissioned = false) {
   const { state, world } = valley
+  const rail=mode==='road'&&kind==='rail'
+  const deck=rail?{price:210,materials:{wood:6,stone:8},minutes:220}:timberDeck
   const wide=mode==='road' && /^(road|town-lamps|brick-road|stone-road):([23])$/.exec(kind)
   const width=wide?Number(wide[2]):mode!=='road'?1:kind==='dirt-3'?3:kind==='dirt-2'?2:1
   const spine=selection
@@ -93,6 +95,15 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
       const existing = buildingAt(state, x, y)
       const tile = getTile(world, x, y)
       if (tile === 'water' && !existing && (bridges.water.has(key(x, y)) || invalid.includes(point))) continue
+      if(rail){
+        if(existing?.kind==='rail'||existing?.kind==='town-rail-track'||existing?.kind==='town-rail-end'){skipped.add(key(x,y));continue}
+        if(existing?.bridge || tile==='bridge'){
+          invalid.push(point)
+          failure ??= {ok:false,text:'公路桥不能直接铺轨，请另选两岸建设铁路桥'}
+          continue
+        }
+        if(!existing&&tile==='road'||existing&&!existing.construction&&!existing.bridge&&findBuilding(state,existing.kind)?.art==='road')continue
+      }
       if (existing?.bridge || tile === 'bridge' || existing?.kind === kind || kind !== 'stone-road' && tile === 'road' || existing && !existing.construction && findBuilding(state,existing.kind)?.art==='road' && !(kind==='stone-road'&&existing.kind==='road')) {
         skipped.add(key(x, y)); continue
       }
@@ -110,8 +121,8 @@ export function quotePlan(valley: Valley, mode: PlanMode, selection: Point[], ki
   const clearing = mode === 'plant' ? { vegetation: [], wood: 0 } : clearingQuote(world, state, effective)
   const bridgeLength = effective.filter(p=>bridges.water.has(key(p.x,p.y))).length
   const land = effective.length - bridgeLength
-  let cost = def && !debugEnabled(state, 'freeBuild') ? def.price * land + bridgeLength * timberDeck.price : 0
-  if (def && !debugEnabled(state, 'freeBuild')) { add(materials, def.materials, land); if (bridgeLength) add(materials, timberDeck.materials, bridgeLength) }
+  let cost = def && !debugEnabled(state, 'freeBuild') ? def.price * land + bridgeLength * deck.price : 0
+  if (def && !debugEnabled(state, 'freeBuild')) { add(materials, def.materials, land); if (bridgeLength) add(materials, deck.materials, bridgeLength) }
   if(lane&&!debugEnabled(state,'freeBuild')){
     cost=0
     for(const k of Object.keys(materials))delete materials[k]
@@ -140,6 +151,7 @@ export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind 
   const quote = quotePlan(valley, mode, points, kind, commissioned)
   if (!quote.outcome.ok) return quote.outcome
   kind=quote.surfaceKind
+  const deck=kind==='rail'?{price:210,materials:{wood:6,stone:8},minutes:220}:timberDeck
   const state = valley.state
   money(state, -quote.cost)
   if (!quote.staged) removeResources(state, quote.materials)
@@ -165,15 +177,20 @@ export function applyPlan(valley: Valley, mode: PlanMode, points: Point[], kind 
         if (!bridge) continue
         const free = debugEnabled(state, 'freeBuild')
         const materials: Resources = {}
-        if (!free) add(materials, timberDeck.materials, bridge.length)
-        const construction = quote.staged ? { progress: 0, required: timberDeck.minutes * bridge.length * 100,
-          paid: free || debugEnabled(state, 'gold') ? 0 : timberDeck.price * bridge.length, materials } : undefined
-        state.buildings.push({ x: p.x, y: p.y, bridge, uid: 'build-' + state.serial++, kind: 'road', level: 1, condition: construction ? 0 : 100, construction })
+        if (!free) add(materials, deck.materials, bridge.length)
+        const construction = quote.staged ? { progress: 0, required: deck.minutes * bridge.length * 100,
+          paid: free || debugEnabled(state, 'gold') ? 0 : deck.price * bridge.length, materials } : undefined
+        state.buildings.push({ x: p.x, y: p.y, bridge, uid: 'build-' + state.serial++, kind: kind==='rail'?'rail':'road', level: 1, condition: construction ? 0 : 100, construction })
         if (!construction) count(state, 'build', 1, 'road')
         continue
       }
       const construction = quote.staged ? { ...createConstruction(def, debugEnabled(state, 'freeBuild'), debugEnabled(state, 'gold') || debugEnabled(state, 'freeBuild') ? 0 : def.price), ...(oldRoads.has(id) ? { overRoad: true as const } : {}) } : undefined
-      state.buildings.push({ ...p, ...(quote.lane||quote.width>1?{widened:true}:{}), uid: 'build-' + state.serial++, kind, level: 1, condition: construction ? 0 : 100, ...(construction ? { construction } : {}) })
+      const under=kind==='rail'?buildingAt(state,p.x,p.y):undefined
+      if(under){
+        if(state.realm&&!state.buildings.includes(under))state.realm.lots=state.realm.lots.filter(b=>b!==under)
+        state.buildings=state.buildings.filter(b=>b!==under)
+      }
+      state.buildings.push({ ...p,...(under?{under}:{}), ...(quote.lane||quote.width>1?{widened:true}:{}), uid: 'build-' + state.serial++, kind, level: 1, condition: construction ? 0 : 100, ...(construction ? { construction } : {}) })
       if (!construction) count(state, 'build', 1, kind)
     } else if (mode === 'till') {
       state.plots[id] = { ...p, growth: 0, watered: state.weather === 'Rain', planted: state.day }
@@ -199,7 +216,7 @@ export function buildingBatch(state: GameState, ids: string[], action: BuildingB
   const targets = state.buildings.flatMap(b => {
     if (!selected.has(b.uid)) return []
     const def = findBuilding(state, b.kind)
-    if (!def || b.construction && action !== 'remove' || (action === 'upgrade' ? !!b.owner || b.level >= 3 || def.art === 'road' : action === 'repair' ? b.condition >= 100 : b.original || state.units?.['site:'+b.uid]?.loan?.remaining)) return []
+    if (!def || action!=='repair' && (b.seller || b.owner && state.buildings.some(site=>site.construction?.replaces===b.uid)) || b.construction && action !== 'remove' || (action === 'upgrade' ? !!b.owner || b.level >= 3 || def.art === 'road' : action === 'repair' ? b.condition >= 100 : b.original || state.units?.['site:'+b.uid]?.loan?.remaining)) return []
     return [{ b, def }]
   })
   const materials: Resources = {}

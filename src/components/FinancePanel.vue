@@ -37,7 +37,7 @@ const report=computed(()=>{
   const sites=new Map(s.buildings.map(b=>[(!b.construction && (b.kind.endsWith('town-infirmary')||s.content.buildings.find(d=>d.id===b.kind)?.art==='school')?'public:':'site:')+b.uid,b]))
   const options=professions.map(role=>({role,sites:new Set(jobSites(s,role).map(b=>b.uid))}))
   let funds=0,income=0,expenses=0,owed=0,history=0,publicDebt=0
-  const lines:{key:string;name:string;debt:number;stats:Record<string,number>}[]=[]
+  const lines:{issue?:string;key:string;name:string;debt:number;stats:Record<string,number>}[]=[]
   for(const key of new Set([...sites.keys(),...Object.keys(units),...debts.keys(),...employees.keys()])){
     const b=sites.get(key),u=units[key],debt=debts.get(key)??0
     const def=b&&s.content.buildings.find(d=>d.id===b.kind)
@@ -64,7 +64,11 @@ const report=computed(()=>{
     const name=b?(b.name||contentT(s.content,'buildings',b.kind,'name'))+' ('+b.x+', '+b.y+')':key.slice(5)
     const position=b&&hiring.get(b.uid)
     const capacity=position?.capacity??0,extra=position?.extra??0
-    lines.push({key,name,debt,stats:{loan:u?.loan?.remaining??0,funds:u?.balance??0,capital:u?.capital??0,maintenance:u?.maintenance??0,purchases:last?.production?.industries[key.slice(5)]?.purchases??0,needed:position?.needed??0,income:receipts,cost,net:receipts-cost,wages,debt,history:Math.max(u?.history??0,debt),startup:u?.startup??0,transfer:u?.transfer??0,hired,capacity,extra}})
+    const missing=def?.operation==='recipe' ? Object.entries(def.input)
+      .filter(([item,qty])=>(s.bag[item]??0)<qty)
+      .map(([item,qty])=>contentT(s.content,'items',item,'name')+' '+(s.bag[item]??0)+'/'+qty) : []
+    const issue=missing.length?'本批原料不足 · '+missing.join(' · '):position?.reason&&position.reason!=='full'?t('v042.reason.'+position.reason):undefined
+    lines.push({key,name,debt,issue,stats:{...(def?.operation==='recipe'?{seats:def.jobs*(b?.level??1)}:{}),loan:u?.loan?.remaining??0,funds:u?.balance??0,capital:u?.capital??0,maintenance:u?.maintenance??0,purchases:last?.production?.industries[key.slice(5)]?.purchases??0,needed:position?.needed??0,income:receipts,cost,net:receipts-cost,wages,debt,history:Math.max(u?.history??0,debt),startup:u?.startup??0,transfer:u?.transfer??0,hired,capacity,extra}})
   }
   lines.sort((a,b)=>b.debt-a.debt)
   const breakdown=[...roles].map(([key,amount])=>{
@@ -78,6 +82,7 @@ const format=(key:string,value:number)=>['seats','idle','hired','capacity','extr
 </script>
 <template>
   <section class="worksite-card finance">
+    <p v-if="state.rail">铁路累计 · 票款 {{state.rail.income}} · 运费 {{state.rail.freight}} · 运行支出 {{state.rail.expenses}} · 净额 {{state.rail.income+state.rail.freight-state.rail.expenses}}</p>
     <h3>{{t('finance.title')}}</h3>
     <LifeStats :tick="tick" :state="state" />
     <p>{{t('finance.rules')}}</p>
@@ -88,6 +93,7 @@ const format=(key:string,value:number)=>['seats','idle','hired','capacity','extr
     <p v-for="line in report.breakdown" :key="line.key">{{line.name}} · {{line.role}} · {{gold(line.amount)}}</p>
     <details v-for="line in report.lines" :key="line.key">
       <summary>{{line.name}} <strong v-if="report.requests.get(line.key.slice(5))?.amount && !['declined','today','ceiling'].includes(report.requests.get(line.key.slice(5))?.blocked??'')"> · {{t('ops.request',{n:report.requests.get(line.key.slice(5))!.amount})}}</strong> · {{t('finance.debt')}} {{gold(line.debt)}}</summary>
+      <p v-if="line.issue">{{line.issue}}</p>
       <template v-for="id in [line.key.slice(5)]" :key="id">
         <p v-if="state.units?.[line.key]?.loan">{{t('ops.contract',{day:state.units[line.key].loan!.issued,n:state.units[line.key].loan!.principal,left:state.units[line.key].loan!.remaining})}}</p>
         <details v-if="state.units?.[line.key]?.loan?.payments.length"><summary>{{t('ops.payments')}}</summary>

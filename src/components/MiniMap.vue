@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { landscapePhase } from '../game/systems/calendar'
 import { drawDistricts } from '../game/art/districtMap'
 import { mineralColors } from '../data/minerals'
-import { MAP_SIZE, propAt } from '../game/world'
+import { WORLD_SIZE as MAP_SIZE, propAt } from '../game/world'
 import type { Valley } from '../game/engine'
 import { chartTerrain, drawStructures, glyph, mapInk, SCALE } from '../game/art/cartography'
 import { locale, t } from '../i18n'
@@ -44,10 +44,11 @@ function draw() {
   const occupied = new Set<number>()
   for (const { id } of props.valley.residents.nearby(sx, sy, sx + cols, sy + rows)) {
     const actor = actors[id]
-    if (!bound(actor.x, actor.y)) continue
+    if (!bound(actor.x, actor.y) || state.residents[id]?.journey?.aboard) continue
     const x = px(actor.x), y = py(actor.y), pixel = (x >> 1) + cols * SCALE * (y >> 1)
     if (!occupied.has(pixel)) { occupied.add(pixel); glyph(g, x, y, mapInk.npcs, 2) }
   }
+  for(const n of state.realm?.locals??[])if(!n.ride&&bound(n.x,n.y))glyph(g,px(n.x),py(n.y),mapInk.npcs,2)
   for (const pin of state.pins) glyph(g, px(pin.x + .5), py(pin.y + .5), mapInk.pins, 2)
   for (const mark of props.markers ?? []) {
     const x = px(mark.x), y = py(mark.y)

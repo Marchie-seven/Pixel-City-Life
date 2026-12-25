@@ -1,9 +1,10 @@
 import type { Building, GameState, Point, Resources } from '../../types/game'
+import { workshopStock } from './construction'
 import { entrance, footprint } from '../footprint'
 import { eligibleDistrict, rawWorksite } from './worksites'
 import { productionRecipe } from './mineralRecipes'
 import { managedIndustries } from '../../data/regional-content'
-import { inBounds, isBlocked, key, MAP_SIZE, roadType, type World } from '../world'
+import { inBounds, isBlocked, key, roadType, type World } from '../world'
 import { activePolicy } from './governance'
 import { byCount, findBuilding, storage, updateBag } from './economy'
 import { industryDay, logFlow } from './production'
@@ -57,16 +58,17 @@ const isDepot = (state: GameState, b: Building) => {
 export class Transport {
   revision = 0
   private cached = new Map<string, Connection | null>()
+  private depotEntrances?: Map<string,string>
   private snapshot = ''
   constructor(readonly state: GameState, readonly world: World) {}
   private synchronize() {
-    const topology = this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0) + ':' + Number(b.condition > 0)).join('/')
+    const topology = this.state.buildings.map(b => b.uid + ':' + b.kind + ':' + b.x + ':' + b.y + ':' + (b.orientation ?? 0) + ':' + Number(b.condition > 0) + ':' + (b.under?.kind ?? '') + ':' + (b.bridge ? b.bridge.axis + b.bridge.length : '')).join('/')
       + '/' + (activePolicy(this.state, 'paving') ? 'p' : '') + '/' + Number(this.state.research.unlocked.includes('transport'))
-    if (topology !== this.snapshot) { this.snapshot = topology; this.cached.clear() }
+    if (topology !== this.snapshot) { this.snapshot = topology; this.cached.clear(); this.depotEntrances = undefined }
   }
   connections() {
     this.synchronize()
-    return this.state.buildings.filter(b => !b.construction && !isDepot(this.state, b) && findBuilding(this.state, b.kind)?.art !== 'road')
+    return this.state.buildings.filter(b => !b.construction && !b.kind.startsWith('town-rail-') && b.kind !== 'rail' && !isDepot(this.state, b) && findBuilding(this.state, b.kind)?.art !== 'road')
       .map(b => ({ building: b, route: this.cachedRoute(b) }))
   }
   private cachedRoute(building: Building) {
@@ -79,9 +81,15 @@ export class Transport {
     const { state, world } = this
     const paths = new Map<string, { point: Point; parent?: string }>()
     const queue: Point[] = []
-    const end = new Map<string, string>()
-    for (const depot of state.buildings) if (depot.uid !== building.uid && isDepot(state, depot)) {
-      for (const p of entrances(world, state, depot)) end.set(key(p.x, p.y), depot.uid)
+    // Reuse the same depot perimeter until roads, entrances or depot availability change.
+    const ownDepot = isDepot(state, building)
+    let end = ownDepot ? undefined : this.depotEntrances
+    if (!end) {
+      end = new Map<string, string>()
+      for (const depot of state.buildings) if (depot.uid !== building.uid && isDepot(state, depot)) {
+        for (const p of entrances(world, state, depot)) end.set(key(p.x, p.y), depot.uid)
+      }
+      if (!ownDepot) this.depotEntrances = end
     }
     if (!end.size) return null
     for (const p of entrances(world, state, building)) { paths.set(key(p.x, p.y), { point: p }); queue.push(p) }
@@ -189,7 +197,7 @@ export class Transport {
       const recipe = productionRecipe(state, building, def)
       if (Object.entries(recipe.input).some(([id, count]) => (bin[id] ?? 0) < count)) {
         const needed = Object.fromEntries(Object.entries(recipe.input).map(([id, amount]): [string, number] => [id, Math.max(0, amount - (bin[id] ?? 0))]).filter(([, count]) => count > 0))
-        if (Object.entries(needed).some(([id, count]) => stock(state, id) < count)) continue
+        if (Object.entries(needed).some(([id, count]) => workshopStock(state, id) < count)) continue
         updateBag(state, Object.fromEntries(Object.entries(needed).map(([id, n]) => [id, -n])), 'transfer')
         this.dispatch(building, route, 'supply', needed)
         continue

@@ -1,5 +1,6 @@
 import type { GameState, Outcome } from '../../types/game'
 import { msg } from '../../types/localization'
+import {atOffice} from './frontier'
 import { STAGE_LIMITS } from './stageProgress'
 import { addGovernance } from './governance'
 import { prosperity } from './prosperity'
@@ -40,9 +41,11 @@ export function leadership(state: GameState, transport?: Transport) {
 }
 export function appoint(state: GameState, transport?: Transport): Outcome {
   const { next, eligible } = leadership(state, transport)
-  if (!next || !eligible) return { ok: false, text: msg('living.rankRequirements') }
+  if (!next || (!eligible && state.realm?.transfer?.rank!==state.rank+1)) return { ok: false, text: msg('living.rankRequirements') }
+  if(state.realm&&state.rank===1&&(!state.realm.transfer||!atOffice(state)))return {ok:false,text:'请先抵达任命书指定的镇公所'}
   state.rank++
   state.governance.appointed = true
+  if(state.realm?.transfer?.awarded)return {ok:true,text:'已抵达任职地'}
   addGovernance(state, 4)
   recordNotice(state, 'appointment', { subject: next.id })
   return { ok: true, text: msg('living.rankSuccess', { name: msg('living.rank.' + next.id) }) }

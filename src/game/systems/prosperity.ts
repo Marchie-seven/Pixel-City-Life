@@ -9,7 +9,7 @@ export function prosperity(state: GameState, transport?: Transport) {
     + Object.values(state.ledger.at(-1)?.production?.produced ?? {}).reduce((a, b) => a + b, 0)
   const routes = transport?.connections()
   const links = routes ? routes.filter(route => route.route).length : state.governance.roadLinks
-  const network = state.buildings.filter(b => !b.construction && b.condition > 0 && state.content.buildings.find(d => d.id === b.kind)?.art === 'road').length
+  const network = state.buildings.filter(b => !b.construction && b.condition > 0 && (b.kind !== 'rail' || b.under) && state.content.buildings.find(d => d.id === b.kind)?.art === 'road').length
   const balance = state.ledger.at(-1)
   const foodUnit = Math.max(3, state.population / 2)
   const metrics = [
