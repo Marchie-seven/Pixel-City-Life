@@ -17,9 +17,11 @@ try{
  await click('Copy current game to test save')
  await click('Confirm replacing test save')
  await click('Quick tests')
- for(const [name,people,lines] of [['行政建设',236,0],['大地图探索',200,0],['城镇发展',236,0],['住房升级',236,0],['铁路交通',236,2],['千人综合',1036,2]]){
+ for(let pass=0;pass<2;pass++)for(const [name,people,lines] of [['行政建设',236,0],['大地图探索',200,0],['城镇发展',236,0],['住房升级',236,0],['铁路交通',236,2],['千人综合',1036,2]]){
    await click(name)
-   await page.waitForTimeout(400)
+   await expect(page.locator('.quick-lab fieldset').first()).toBeEnabled()
+   await expect(page.locator('.world-canvas canvas')).toHaveCount(1)
+   await page.waitForTimeout(500)
    const data=await page.evaluate(async()=>{
      const g=(await import('/src/stores/session.ts')).useSession(),s=g.state
      return [s.population,s.rail?.lines.length,s.realm?.places.length,g.valley.world.tiles.length,g.testing]

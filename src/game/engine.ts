@@ -1,4 +1,5 @@
 import {questBadges} from './systems/questGuide'
+import {jurisdiction} from './systems/districtLabor'
 import {registerZoneWorld} from './systems/zones'
 import {openUnits} from './systems/operations'
 import {landing} from './systems/fishing'
@@ -249,7 +250,12 @@ export class Valley {
   placement(kind: string, x: number, y: number, terrainOnly = false, orientation: Orientation = 0, commissioned = false, privateHome=false): Outcome {
     const state = this.state
     const def = findBuilding(state, kind)
-    if (!def || kind.startsWith('town-rail-')) return result(false, msg('feedback.unknownBlueprint'))
+    if(kind==='town-rail-station'){
+      const district=state.realm?.places.find(p=>p.id===jurisdiction(state,{x,y}))
+      if(!district||district.station)return result(false,'每个聚落限建一座火车站')
+      if(orientation||y<3)return result(false,'车站朝南，北侧第三格为接轨点')
+    }
+    if (!def || kind.startsWith('town-rail-')&&kind!=='town-rail-station') return result(false, msg('feedback.unknownBlueprint'))
     if (!debugEnabled(state, 'ignoreLocks') && (def.office !== undefined && state.rank < def.office || def.prosperity !== undefined && prosperity(state, this.transport).score < def.prosperity)) return result(false, msg('alpha.buildCivic', { score: def.prosperity ?? 0, office: def.office ?? 1 }))
     if (!debugEnabled(state, 'ignoreLocks') && state.stage < def.stage) return result(false, msg('feedback.blueprintLocked'))
     if (!debugEnabled(state, 'ignoreLocks') && def.technology && !hasTechnology(state, def.technology)) return result(false, msg('living.buildResearch', { technology: msg('living.tech.' + def.technology) }))
@@ -312,6 +318,7 @@ export class Valley {
     const overRoad = previousRoad && previousRoad.kind === 'road'
     this.state.buildings.push({ ...(owner ? { owner } : {}), uid: 'build-' + this.state.serial++, kind, x, y, level: 1, condition: staged ? 0 : 100, ...(orientation ? { orientation } : {}),
       ...(staged ? { construction: { ...createConstruction(def, waived && !owner, owner ? def.price : paid), ...(owner ? { prepaid: true as const, materialEscrow, ...(former ? {replaces:former.uid} : {}) } : {}), ...(overRoad ? { overRoad: true as const } : {}) } } : {}) })
+    if(kind==='town-rail-station')state.realm!.places.find(p=>p.id===jurisdiction(state,{x,y}))!.station=state.buildings.at(-1)!.uid
     const recovery = clearLand(this.state, clearing)
     if (!staged) count(state, 'build', 1, kind)
     const stage = this.refresh()
@@ -366,6 +373,11 @@ export class Valley {
     } else {
       if (!building.construction?.upgradeTo && state.units?.['site:'+uid]?.loan?.remaining) return result(false,msg('ops.outstanding'))
       if (building.original && !building.construction?.upgradeTo) return result(false, msg('feedback.protected'))
+      const place=state.realm?.places.find(p=>p.station===uid)
+      if(place){
+        if(state.rail?.lines.some(l=>l.stops.includes(place.id))||Object.values(state.rail?.stores[place.id]??{}).some(Boolean))return result(false,'请先撤销线路并取回库存')
+        delete place.station
+      }
       this.transport.refund(uid)
       const order = building.construction
       if (order?.upgradeTo) delete building.construction

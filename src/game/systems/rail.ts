@@ -4,10 +4,11 @@ import {buildingAt,key,roadNeighbors,isBlocked,safePosition} from '../world'
 import {money,storageSpace,byCount,updateBag} from './economy'
 import {checkArrival} from './frontier'
 import {post} from './residentEconomy'
+import {WORK_SHIFT} from './workRules'
 import {MINUTE_MS} from './clock'
 
 export interface Line {
- id:number;stops:string[];index:number;direction:number;interval:number;wait:number
+ retire?:boolean;id:number;stops:string[];index:number;direction:number;interval:number;wait:number
  paused:boolean;assigned:boolean;path:Point[];distance:number;speed:number
  riders?:string[];tickets:number;expenses:number;passengers:number;cargo:Record<string,number>
 }
@@ -119,9 +120,27 @@ export function returnCargo(s:GameState,l:Line){
  l.cargo={}
  return true
 }
+export function intervalFor(l:Line,minutes:number){
+ if(!Number.isInteger(minutes)||minutes<5||minutes>720)return false
+ if(!l.path.length)l.wait=Math.max(0,minutes-(l.interval-l.wait))
+ l.interval=minutes
+ return true
+}
+export function retireLine(s:GameState,l:Line){
+ const r=s.rail!,i=r.lines.indexOf(l)
+ if(i<0||r.aboard===l.id)return false
+ if(l.path.length){l.retire=true;return true}
+ if(l.passengers)return false
+ const store=r.stores[l.stops[l.index]]??={}
+ for(const [item,n] of Object.entries(l.cargo))store[item]=(store[item]??0)+n
+ l.cargo={}
+ for(const n of Object.values(s.residents))if(n.journey?.line===l.id)delete n.journey
+ r.lines.splice(i,1)
+ return true
+}
 export function waiting(s:GameState,id:string){
  const p=station(s,id)
- return p?s.realm!.locals.filter(n=>!n.ride&&n.place===id&&n.wallet>=3&&Math.abs(n.y-p.y-1.5)<1&&Math.abs(n.x-p.x)<7):[]
+ return p?s.realm!.locals.filter(n=>!n.ride&&n.place===id&&(n.restUntil??0)<=s.day*1440+s.minute&&n.wallet>=3&&Math.abs(n.y-p.y-1.5)<1&&Math.abs(n.x-p.x)<7):[]
 }
 export function fareQueue(s:GameState,id:string){
  const p=station(s,id)
@@ -137,32 +156,40 @@ export function blocked(v:Valley,l:Line){
 }
 function walkLocals(v:Valley){
  const s=v.state,r=s.realm!
- if(s.minute%30===0){
-   const active=s.rail!.lines.filter(l=>l.assigned&&!l.paused&&connected(v,l))
+ if(s.minute%15===0){
+   const active=s.rail!.lines.filter(l=>!l.retire&&l.assigned&&!l.paused&&connected(v,l)&&s.gold>=2)
    const stops=new Set(active.flatMap(l=>l.stops))
    // A cancelled service must not leave workers waiting indefinitely.
    for(const n of Object.values(s.residents)){
      if(n.journey&&!n.journey.aboard&&!active.some(l=>l.id===n.journey?.line))delete n.journey
    }
    if(stops.size){
-     const guest=Object.values(s.residents).find(n=>!n.profession&&!n.journey&&n.traveledDay!==s.day&&(n.account?.savings??0)>40)
-     if(guest){
-       const nearest=[...stops].map(id=>({id,p:station(s,id)!})).sort((a,b)=>
-         Math.hypot(guest.x-a.p.x,guest.y-a.p.y)-Math.hypot(guest.x-b.p.x,guest.y-b.p.y))
-         .find(({p})=>v.navigation.canReach(guest,{x:p.x-4,y:p.y+1}))
-       if(nearest){
-         const line=active.find(l=>l.stops.includes(nearest.id))!
-         guest.journey={from:nearest.id,line:line.id,aboard:false}
+     // Choose by walking distance, with the return trip preferred after a visit.
+     for(const from of stops){
+       const p=station(s,from)!
+       const gate={x:p.x-4,y:p.y+1}
+       const lines=active.filter(l=>l.stops.includes(from))
+       const leisure=s.minute>=WORK_SHIFT.end+60&&s.minute<=WORK_SHIFT.end+120
+       const guests=Object.values(s.residents).filter(n=>(!n.profession||leisure&&n.fatigue<75&&!Object.keys(n.cargo).length)&&!n.posting&&!n.journey&&!n.visit&&n.traveledDay!==s.day&&(n.account?.savings??0)>40&&Math.hypot(n.x-p.x,n.y-p.y)<100)
+       guests.sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))
+       let seats=leisure?2:3
+       for(const guest of guests){
+         if(!v.navigation.canReach(guest,gate))continue
+         const line=lines.find(l=>l.stops.includes(guest.origin??'home'))??lines[0]
+         guest.journey={from,line:line.id,aboard:false,leisure:!!guest.profession,since:s.day*1440+s.minute}
          guest.traveledDay=s.day
+         if(!--seats)break
        }
      }
    }
  }
+ const services=new Set(s.rail!.lines.filter(l=>!l.retire&&l.assigned&&!l.paused&&connected(v,l)).flatMap(l=>l.stops))
+ const platforms=new Map([...services].map(id=>[id,station(s,id)]))
  for(const [i,n] of r.locals.entries()){
    if(n.ride)continue
    const p=r.places.find(p=>p.id===n.place)!
-   const t=station(s,p.id)
-   const wants=t&&i%3===0&&n.wallet>=3&&s.rail!.lines.some(l=>l.stops.includes(p.id)&&l.assigned&&!l.paused&&connected(v,l))
+   const t=platforms.get(p.id)
+   const wants=t&&i%3===0&&n.wallet>=3&&(n.restUntil??0)<=s.day*1440+s.minute
    const goal=wants?{x:t.x-5+(i%10),y:t.y+1}:{x:p.x+((i*7+Math.floor(s.minute/80))%17)-8,y:p.y+(p.town?((i%4)-1)*7:i%2*5)}
    if(!n.path.length&&Math.floor(n.x)===goal.x&&Math.floor(n.y)===goal.y)continue
    if(!n.path.length&&(i+s.minute)%8===0)n.path=[...v.navigation.route(n,goal)]
@@ -176,10 +203,25 @@ const lastMinute=new WeakMap<Valley,number>()
 export function runRail(v:Valley,step:number){
  const s=v.state,r=s.rail!,dt=step/MINUTE_MS
  if(lastMinute.get(v)!==s.minute){lastMinute.set(v,s.minute);walkLocals(v)}
- for(const l of r.lines){
+ for(const l of [...r.lines]){
    if(l.paused||!l.assigned)continue
    if(l.path.length&&revisions.get(l)!==v.navigation.topology){
-     if(blocked(v,l))continue
+     if(blocked(v,l)){
+       // Keep the train and its freight in place. Evacuate riders onto safe ground once.
+       if(l.passengers){
+         const safe=safePosition(v.world,s,pointOn(l.path,l.distance))
+         for(const who of l.riders??[]){
+           v.residents.ride(who,safe)
+           delete s.residents[who].journey
+         }
+         for(const n of s.realm!.locals)if(n.ride===l.id){
+           delete n.ride;Object.assign(n,safe);n.path=[]
+           n.restUntil=s.day*1440+s.minute+90
+         }
+         l.passengers=0;l.riders=[]
+       }
+       continue
+     }
      revisions.set(l,v.navigation.topology)
    }
    if(!l.path.length){
@@ -192,7 +234,7 @@ export function runRail(v:Valley,step:number){
      money(s,-2,true);r.expenses+=2;l.expenses+=2;ledger.expenses+=2
      const stop=station(s,id)!
      for(const [who,n] of Object.entries(s.residents)){
-       if(n.profession||n.journey?.line!==l.id||n.journey.from!==id||!n.account||n.account.savings<3||Math.hypot(n.x-stop.x,n.y-stop.y)>6||l.passengers>=12||s.gold>1e9-3)continue
+       if(n.profession&&!n.journey?.leisure||n.journey?.line!==l.id||n.journey.from!==id||!n.account||n.account.savings<3||Math.hypot(n.x-stop.x,n.y-stop.y)>6||l.passengers>=12||s.gold>1e9-3)continue
        n.journey.aboard=true;(l.riders??=[]).push(who)
        post(n.account,s.day,'ticket',-3)
        v.residents.ride(who,{x:stop.x+.5,y:stop.y+.5})
@@ -221,12 +263,16 @@ export function runRail(v:Valley,step:number){
    for(const [item,n] of Object.entries(l.cargo))store[item]=(store[item]??0)+n
    l.cargo={}
    for(const n of s.realm!.locals)if(n.ride===l.id){
-     delete n.ride;n.place=id;n.x=p.x+3.5;n.y=p.y+2.5
+     delete n.ride;n.restUntil=s.day*1440+s.minute+120;n.place=id;n.x=p.x+3.5;n.y=p.y+2.5
      n.path=[...v.navigation.route(n,{x:p.x+4,y:p.y+6})]
    }
    for(const who of l.riders??[]){
      v.residents.ride(who,{x:p.x+4.5,y:p.y+2.5})
-     delete s.residents[who].journey
+     const guest=s.residents[who]
+     const trip=guest.journey
+     delete guest.journey
+     const dest=s.realm!.places.find(q=>q.id===id)!
+     if(!trip?.returning)guest.visit={x:dest.x,y:dest.y,until:s.day*1440+s.minute+(trip?.leisure?70:200),back:id,line:l.id}
    }
    l.riders=[]
    if(r.aboard===l.id){
@@ -236,5 +282,6 @@ export function runRail(v:Valley,step:number){
      checkArrival(s)
    }
    l.distance=l.speed=l.passengers=0;l.path=[];l.wait=l.interval
+   if(l.retire)retireLine(s,l)
  }
 }

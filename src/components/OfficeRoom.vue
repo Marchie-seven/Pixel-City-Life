@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {census} from '../game/systems/districtLabor'
 import {ref,onMounted} from 'vue'
 import {actorSprite} from '../game/art/sprites'
 import type {GameState} from '../types/game'
@@ -66,6 +67,7 @@ onMounted(()=>{
 <template>
 <section class="chamber">
 <h3>{{name}} · 镇长办公室</h3>
+<small v-for="row in census(state).filter(p=>p.id===state.realm?.office||p.out||p.incoming)" :key="row.id">{{row.name}} · 户籍 {{row.registered}} · 常住 {{row.present}} · 外派 {{row.out}} · 外来在岗 {{row.incoming}}</small>
 <div class="room">
 <canvas width="300" height="154" ref="room" aria-label="钟楼办公室，桌前是行政地图，下方是出口"/>
 <button class="button primary desk" @click="$emit('map')">行政全图</button>

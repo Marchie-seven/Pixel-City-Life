@@ -1,3 +1,6 @@
+import {entrance} from '../footprint'
+import {census,jurisdiction,originOf} from './districtLabor'
+import {homeCapacity} from './housing'
 import {assess,candidate,offer,type Offer,type Blocker} from './staffing'
 import {seasonOf,dayOfSeason,yearOf} from './calendar'
 import { openFields } from './fieldClimate'
@@ -97,9 +100,11 @@ function reasonWithoutWork(v:Valley,p:Resident,jobs:Job[],occupied:Map<string,nu
   return (['unreachable','qualification','budget','road','unavailable','season','district','inactive','full'] as const).find(r=>rejected.has(r))??'full'
 }
 
-export function assignCareers(valley: Valley,initialRoster=false) {
+export function assignCareers(valley: Valley,initialRoster=false,localOnly=false) {
   const { state, residents } = valley
   const { jobs, workers, employed, occupied, buildings, visited } = model(valley)
+  const districts=new Map(census(state).map(row=>[row.id,row]))
+  const district=new Map(jobs.map(j=>[j,jurisdiction(state,j.site)]))
   const budget=hiringPlan(state)
   const free: typeof workers = [], transfers: typeof workers = []
   const part = Math.ceil(workers.length / 8)
@@ -107,7 +112,8 @@ export function assignCareers(valley: Valley,initialRoster=false) {
   let changed = false
   for (const [index, entry] of workers.entries()) {
     const [id, person] = entry
-    if (person.manualJob) continue
+    if(state.realm)person.origin??=originOf(state,id,person)
+    if(person.manualJob||person.journey||person.visit||person.posting?.status==='returning'||localOnly&&person.origin!==state.realm?.office)continue
     if(person.seasonalFarm&&!buildings.has(person.seasonalFarm))delete person.seasonalFarm
     if(person.profession && person.workplace && (person.account?.lateDays??0)>=3){
       const k=claimKey(person.profession,person.workplace)
@@ -135,6 +141,7 @@ export function assignCareers(valley: Valley,initialRoster=false) {
       residents.automaticAssign(id, null, null)
       changed = true
     }
+    if(person.posting&&!person.profession){person.posting.status='returning';continue}
     if (!person.profession) free.push(entry)
     else if (person.idleDays===10 || person.seasonalFarm || workers.length < 50 || index >= first && index < first + part) transfers.push(entry)
   }
@@ -181,13 +188,15 @@ export function assignCareers(valley: Valley,initialRoster=false) {
     let best: Job | undefined
     let bestScore = !seeking && old && !old.blocker && (fieldSeason||old.role!=='farmer') ? score(old) + 5 : -Infinity
     for (const job of jobs) {
+      if(state.realm&&district.get(job)!==(person.posting?.work??person.origin))continue
       if (!fieldSeason && job.role === 'farmer') continue
       if (job === old || job.blocker || !available(job, occupied)) continue
       if(constructionRole(job.role)&&!job.site.construction&&(seeking||person.previousJobs?.some(j=>j.role===job.role))&&!jobs.some(j=>j.role===job.role&&j.site.construction))continue
       if(!seeking&&!(recall&&job===returning)&&job.demand<40 && old && !old.blocker && old.role !== job.role && (employed.get(old.role) ?? 0) <= 1 && old.demand >= 12) continue
       const check=assess(job,occupied.get(job.group)??0,budget)
       if(check.reason)continue
-      const value = recall&&job===returning ? Infinity : score(job)
+      const crew=initialRoster&&job.site.uid.startsWith('region-')&&constructionRole(job.role)&&!job.site.construction
+      const value = recall&&job===returning ? Infinity : score(job)+(crew&&(occupied.get(job.group)??0)<2?120:0)
       if (value <= bestScore || candidate(residents,job,person,check.cash)) continue
       best = job
       bestScore = value
@@ -212,10 +221,43 @@ export function assignCareers(valley: Valley,initialRoster=false) {
     if(!fieldSeason&&person.profession==='farmer'&&person.workplace)person.seasonalFarm=person.workplace
     if(best.role==='farmer')delete person.seasonalFarm
     residents.automaticAssign(id, best.role, best.site.uid)
+    if(person.posting)person.posting.role=best.role
     person.career = { reviewed: state.day, changed: state.day, reason: seeking?'idle':explain(person, best, fit(best.role), distance(origin, best.point)) }
     occupied.set(best.group, (occupied.get(best.group) ?? 0) + 1)
     employed.set(best.role, (employed.get(best.role) ?? 0) + 1)
     changed = true
+  }
+  // Second pass only after local offers. Reserve a real spare bed before dispatch.
+  if(state.realm&&!localOnly&&state.realm.office!=='home'){
+    const used=new Map<string,number>()
+    const occupy=(uid:string)=>used.set(uid,(used.get(uid)??0)+1)
+    for(const uid of Object.values(state.homes))occupy(uid)
+    for(const [,n] of workers)if(n.posting)occupy(n.posting.bed)
+    const beds=state.buildings.filter(b=>!b.owner&&!b.forSale&&!b.construction&&homeCapacity(state,b)>(used.get(b.uid)??0))
+    const pool=workers.filter(([,n])=>!n.profession&&!n.manualJob&&!n.posting&&!n.journey&&!n.visit)
+    for(const row of districts.values()){
+      const availablePeople=pool.filter(([,n])=>n.origin===row.id)
+      const need=jobs.reduce((sum,j)=>sum+(district.get(j)===row.id&&!j.blocker?available(j,occupied):0),0)
+      let quota=Math.min(Math.floor(row.registered*.08)-row.out,availablePeople.length-need-Math.max(3,Math.ceil(row.registered*.1)))
+      if(quota<=0)continue
+      for(const job of jobs){
+        const work=district.get(job)!
+        if(work===row.id||job.blocker||!available(job,occupied))continue
+        const check=assess(job,occupied.get(job.group)??0,budget)
+        if(check.reason||pool.some(([,n])=>!n.profession&&n.origin===work&&!candidate(residents,job,n,check.cash)))continue
+        const bed=beds.find(b=>jurisdiction(state,b)===work&&homeCapacity(state,b)>(used.get(b.uid)??0))
+        if(!bed)continue
+        const match=availablePeople.find(([,n])=>!n.profession&&!candidate(residents,job,n,check.cash)&&valley.navigation.canReach(n,entrance(bed,findBuilding(state,bed.kind)!),3))
+        if(!match)continue
+        const [id,n]=match
+        budget.reserve(n,job.role,job.site.uid)
+        residents.automaticAssign(id,job.role,job.site.uid)
+        n.posting={origin:row.id,work,living:row.id,role:job.role,day:state.day,status:'travelling',bed:bed.uid}
+        occupy(bed.uid);occupied.set(job.group,(occupied.get(job.group)??0)+1)
+        changed=true
+        if(--quota<=0)break
+      }
+    }
   }
   if (changed) residents.update(true)
 }

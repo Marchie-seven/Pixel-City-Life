@@ -37,8 +37,9 @@ async function refresh() {
 async function run(task:()=>void|Promise<void>) {
   if(busy.value || !game.testing) return
   busy.value=true
-  try { await task(); status.value='dev.updated' }
-  catch { status.value='lab.failed' }
+  status.value=''
+  try { await new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));if(game.testing)await task(); status.value='dev.updated' }
+  catch(error) { console.warn('Scenario load failed',error);status.value='lab.failed' }
   finally { busy.value=false }
 }
 function restore(input?:ReturnType<typeof encodeSave>) {
@@ -79,7 +80,7 @@ function grant() {
   game.dirty()
 }
 watch(()=>game.epoch,()=>{page.value=0})
-onMounted(()=>void run(refresh))
+onMounted(()=>void refresh().catch(()=>{status.value='lab.failed'}))
 </script>
 <template>
   <section class="dev-page quick-lab">
@@ -91,13 +92,14 @@ onMounted(()=>void run(refresh))
       <button v-for="rate in [1,...debugRates]" :key="rate" class="button" @click="speed(rate)">{{rate}}×</button>
     </div>
     <p>{{ t('lab.hint') }}</p>
+    <p v-if="busy" role="status">正在准备测试场景…</p>
     <fieldset :disabled="busy || game.switchingTest">
       <div class="dev-row">
         <button class="button" v-for="(title,id) in templates" :key="id" @click="run(()=>restore(encodeSave(lab(id),true)))">{{title}}</button>
         <button class="button" v-for="p in s.realm?.places" :key="p.id" :disabled="!!s.rail?.aboard" @click="Object.assign(s.player,{x:p.x+.5,y:p.y+.5});game.dirty()">定位 {{p.name}}</button>
         <select v-model="preset" :aria-label="t('lab.load')"><option v-for="(cfg,id) in scenarios" :key="id" :value="id">{{t('lab.'+id)}} · {{cfg.people}}</option></select>
         <label>{{t('lab.seed')}}<input v-model="seed" maxlength="80"></label>
-        <button class="button primary" @click="run(()=>restore(encodeSave(scenario(preset,seed),true)))">{{t('lab.load')}}</button>
+        <button class="button primary" @click="run(()=>restore(encodeSave(preset==='town'?lab('town',seed):scenario(preset,seed),true)))">{{t('lab.load')}}</button>
         <button class="button" @click="run(()=>restore())">{{t('lab.restore')}}</button>
       </div>
       <div class="dev-row">

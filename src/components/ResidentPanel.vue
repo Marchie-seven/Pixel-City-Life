@@ -16,6 +16,7 @@ import { jobSites, professions, vacancies, type Profession } from '../game/syste
 const props = defineProps<{ valley: Valley; tick: number; initialSite?: string }>()
 const emit = defineEmits<{ action: [result: Outcome]; locate: []; worksite: [id: string] }>()
 const state = computed(() => { void props.tick; return props.valley.state })
+const placeName=(id:string)=>state.value.realm?.places.find(p=>p.id===id)?.name??id
 const selection = ref<string[]>([])
 const query = ref(''), page = ref(1), pageSize = 30
 const allResidents = computed(() => { void props.tick; return props.valley.state.content.npcs })
@@ -120,6 +121,8 @@ function assign() { emit('action', props.valley.residents.assignBatch(selection.
         <p class="resident-housing"><strong>{{ t('housing.residence') }}</strong> · {{ residence ? contentT(state.content, 'buildings', residence.kind, 'name') : t('housing.unhousedStatus') }} <span v-if="residence">· {{ t('housing.housedStatus') }}</span></p>
         <p>{{ t('living.home', { x: Math.floor(resident.x), y: Math.floor(resident.y) }) }} <span v-if="home"> · {{ t('living.homeAddress', { x: Math.floor(home.x), y: Math.floor(home.y) }) }}</span> · {{ t('living.shift', { start: gameClock(WORK_SHIFT.start), end: gameClock(WORK_SHIFT.end) }) }}</p>
         <p v-if="workIssueKey" class="work-issue">{{ t(workIssueKey) }}</p>
+        <p v-if="resident.posting">外派 · {{placeName(resident.posting.origin)}} → {{placeName(resident.posting.work)}} · {{t('living.role.'+resident.posting.role)}} · 第 {{resident.posting.day}} 天起 · 常住 {{placeName(resident.posting.living)}} · {{resident.posting.status==='working'?'在岗':resident.posting.status==='returning'?'返乡中':'赴岗中'}}</p>
+        <p v-if="resident.journey">列车 #{{resident.journey.line}} · {{placeName(resident.journey.from)}}站 · {{resident.journey.aboard?'乘车中':resident.activity==='waiting'?'候车中':'正在前往车站'}}</p>
         <p v-if="assignmentTarget && resident.activity !== 'sleep'">{{ t('dev.destination', { x: Math.floor(assignmentTarget.x), y: Math.floor(assignmentTarget.y) }) }}</p>
         <p v-if="Object.keys(resident.cargo).length">{{ t('living.cargo') }} · <span v-for="(quantity, id) of resident.cargo" :key="id">{{ n(quantity) }} × {{ contentT(state.content, 'items', id, 'name') }} </span></p>
         <dl class="migration-facts"><div><dt>{{ t('v041.savings') }}</dt><dd>{{ gold(resident.account?.savings ?? 0) }}</dd></div><div><dt>{{ t('v041.lastWage') }}</dt><dd>{{ gold(resident.account?.lastWage ?? 0) }}</dd></div><div><dt>{{ t('v041.wagesTotal') }}</dt><dd>{{ gold(resident.account?.lifetimeWages ?? 0) }}</dd></div><div><dt>{{ t('v041.housingDemand') }}</dt><dd>{{ t('v041.need.' + housingNeed(state, npc.id)) }} · 家庭 {{resident.householdSize??1}} 人 · {{housingTier(state,npc.id)==='large'?'大型住宅':'小型住宅'}}</dd></div></dl>

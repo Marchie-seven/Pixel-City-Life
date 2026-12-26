@@ -38,9 +38,13 @@ const workplaces: Record<Profession, string[]> = {
   hauler: ['warehouse', 'market'], merchant: ['market'], artisan: ['workshop'], teacher: ['school'], researcher: ['school'],
 }
 export interface WorkProgress { target: string; points: number; stretch: number; managedMinutes?: number; restUntil?: number }
+import {jurisdiction,type Posting} from './districtLabor'
 export interface Resident extends Point {
+  origin?:string
+  posting?:Posting
+  visit?:Point & {until:number;back?:string;line?:number}
   householdSize?: number
-  journey?:{line:number;from:string;aboard:boolean}
+  journey?:{line:number;from:string;aboard:boolean;leisure?:boolean;returning?:boolean;since?:number}
   traveledDay?:number
   seasonalFarm?:string
   goodsSource?:string
@@ -70,6 +74,10 @@ export interface Resident extends Point {
   produced?: Resources
 }
 export interface Walker extends Point {
+  cell?:number
+  road?:ReturnType<typeof roadType>
+  checked?:number
+  revision?:number
   direction: Direction; walking: boolean; path: Point[]; step: number; schedule: number
   npc: NPCDef
   sector: number
@@ -210,6 +218,7 @@ export class ResidentLife {
         }
       }
       occupied.add(key(Math.floor(x), Math.floor(y)))
+      if(state.realm&&!stored&&newcomer)person.origin=state.realm.office
       if(households.has(npc.id))person.householdSize=households.get(npc.id)
       person.account ??= newAccount()
       person.x = x; person.y = y
@@ -245,8 +254,9 @@ export class ResidentLife {
     return fallback ?? center
   }
   home(id: string) {
-    const uid = this.state.homes[id]
-    const building = uid && this.homesById.get(uid)
+    const post=this.state.residents[id]?.posting
+    const uid = post&&post.status!=='returning'?post.bed:this.state.homes[id]
+    const building = uid && (this.homesById.get(uid)??this.buildings.get(uid))
     if (building) return this.sitePoint(building)
   }
   inspect(site:Building,role:Profession,ids:string[]){
@@ -374,12 +384,21 @@ export class ResidentLife {
       }
     }
   }
+  private markets=new Map<string,Building>()
   private indexWorkplaces() {
     if (this.workIndex === this.state.buildings && this.buildingCount === this.state.buildings.length) return
     this.workIndex = this.state.buildings
     this.buildingCount = this.state.buildings.length
     this.buildings.clear()
-    for (const building of this.state.buildings) this.buildings.set(building.uid, building)
+    this.markets.clear()
+    for (const building of this.state.buildings){
+      this.buildings.set(building.uid,building)
+      if(!building.construction&&findBuilding(this.state,building.kind)?.art==='market'){
+        const place=jurisdiction(this.state,building)
+        if(!this.markets.has(place))this.markets.set(place,building)
+        if(!this.markets.has(''))this.markets.set('',building)
+      }
+    }
   }
   crewSize(site: Building) {
     return Object.values(this.state.residents).filter(person => person.workplace === site.uid && constructionRole(person.profession)).length
@@ -432,13 +451,38 @@ export class ResidentLife {
         const target = state.satisfaction - person.hunger * .2 - person.fatigue * .12 + (person.profession ? 9 : 1)
         person.satisfaction = Math.min(100, Math.max(0, person.satisfaction + (target - person.satisfaction) * .06))
       }
+      if(person.posting){
+        const a=person.posting
+        if(!person.profession||!person.workplace||!this.buildings.has(a.bed)||jurisdiction(state,this.buildings.get(person.workplace)??actor)!==a.work){
+          if(!this.buildings.has(a.bed)&&!person.manualJob)this.automaticAssign(npc.id,null,null)
+          a.status='returning'
+        }
+        if(a.status==='returning'){
+          const dest=this.home(npc.id)??state.realm?.places.find(p=>p.id===a.origin)
+          if(dest&&!this.go(actor,dest,3)){person.activity='return';continue}
+          delete person.posting
+        }else if(a.status==='travelling'){
+          if(!this.go(actor,this.home(npc.id)!,3)){person.activity='commute';continue}
+          a.status='working';a.living=a.work
+        }
+      }
+      if(person.visit){
+        if(now<person.visit.until){
+          person.activity=this.go(actor,person.visit,2)?'social':'commute';continue
+        }
+        const visit=person.visit
+        if(visit.back&&visit.line&&!person.journey){
+          person.journey={from:visit.back,line:visit.line,aboard:false,returning:true,leisure:true,since:now}
+        }
+        delete person.visit
+      }
       if(person.journey){
         const j=person.journey
         const line=state.rail?.lines.find(l=>l.id===j.line)
         const place=state.realm?.places.find(p=>p.id===j.from)
         const station=state.buildings.find(b=>b.uid===place?.station)
         if(j.aboard){this.stay(actor);continue}
-        if(line?.assigned&&!line.paused&&station&&!person.profession&&(person.account?.savings??0)>=3){
+        if(line?.assigned&&!line.paused&&station&&(!person.profession||j.leisure)&&(!j.since||now-j.since<=420)&&(person.account?.savings??0)>=3){
           person.activity=this.go(actor,{x:station.x-1.5,y:station.y-1.5},0)?'waiting':'commute'
           continue
         }
@@ -453,11 +497,22 @@ export class ResidentLife {
       actor.walking = !!target
       if (!target) { this.walking.delete(actor); continue }
       const dx = target.x - actor.x, dy = target.y - actor.y
-      const currentRoad = roadType(this.world, this.state, Math.floor(actor.x), Math.floor(actor.y))
+      const cx=Math.floor(actor.x),cy=Math.floor(actor.y),cell=cy*MAP_SIZE+cx
+      if(actor.revision!==this.nav.topology||actor.cell!==cell){
+        actor.cell=cell;actor.revision=this.nav.topology;actor.checked=undefined
+        actor.road=roadType(this.world,this.state,cx,cy)
+      }
+      const currentRoad=actor.road
       const distance = Math.hypot(dx, dy), speed = (currentRoad==='brick'?.0025:currentRoad==='lit'?.00222:currentRoad==='paved'?.00235:currentRoad ? .00205 : .0019) * delta
       const ratio = distance <= speed ? 1 : speed / distance
       const x = actor.x + dx * ratio, y = actor.y + dy * ratio
-      if (!canStand(this.world, this.state, x, y)) { this.stay(actor); continue }
+      // Collision depends on the occupied tile rectangle, not the subpixel position.
+      const left=Math.floor(x-.22),top=Math.floor(y-.22)
+      const rect=((top+1)*(MAP_SIZE+2)+left+1)*4+(Math.floor(x+.22)-left)*2+Math.floor(y+.22)-top
+      if(actor.checked!==rect){
+        if(!canStand(this.world,this.state,x,y)){this.stay(actor);continue}
+        actor.checked=rect
+      }
       if (distance > .02) actor.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up')
       actor.x = x; actor.y = y
       if (ratio === 1) actor.step++
@@ -560,6 +615,8 @@ export class ResidentLife {
   private decide(npc: NPCDef, person: Resident, actor: Walker, index: number, force: boolean, elapsed: number) {
     const state = this.state, minute = state.minute, id = npc.id, now = timeOf(state)
     const home = this.home(id) ?? this.authored(npc, npc.home)
+    const local=person.posting?.living??person.origin
+    const leisure=()=>local&&local!=='home'?state.realm?.places.find(p=>p.id===local)??home:this.authored(npc,this.routine(npc))
     let work = person.workplace ? this.buildings.get(person.workplace) : undefined
     if (work && work.condition <= 0 && (!work.construction || !constructionRole(person.profession))) work = undefined
     if (work && (!work.construction || work.construction.upgradeTo) && (work.kind === 'builders-guild' || work.kind === 'roadworks')) work = this.guildProject(id, actor, work.kind === 'roadworks') ?? work
@@ -581,7 +638,7 @@ export class ResidentLife {
       if (person.profession !== 'farmer') this.release(id)
       person.activity = 'meal'
       if (work && shift) this.stay(actor)
-      else this.go(actor, this.authored(npc, this.routine(npc)), 3)
+      else this.go(actor, leisure(), 3)
       if (!force && person.lastMeal !== state.day) {
         if (hasRations(state)) person.hunger = Math.max(0, person.hunger - 62)
         person.lastMeal = state.day
@@ -621,9 +678,9 @@ export class ResidentLife {
     this.release(id)
     if (byCount(person.cargo)) { this.deliver(id, person, actor, home, force); return }
     if (minute >= WORK_SHIFT.end + stagger) {
-      const market = state.buildings.find(b => !b.construction && findBuilding(state, b.kind)?.art === 'market')
+      const market = this.markets.get(local??'')
       person.activity = market && index % 2 === 0 ? 'shop' : 'social'
-      const arrived = this.go(actor, market && person.activity === 'shop' ? this.sitePoint(market) : this.authored(npc, this.routine(npc)), 3)
+      const arrived = this.go(actor, market && person.activity === 'shop' ? this.sitePoint(market) : leisure(), 3)
       if (!force && arrived && person.activity === 'shop' && person.lastShop !== state.day) {
         person.lastShop = state.day
         const account=person.account
@@ -640,7 +697,7 @@ export class ResidentLife {
       return
     }
     person.activity = 'free'
-    this.go(actor, this.authored(npc, this.routine(npc)), 3)
+    this.go(actor, leisure(), 3)
   }
   private bank(actor: Walker, site: Building) {
     return banks(site, site.bridge!).map(p => ({ x: p.x + .5, y: p.y + .5 }))
@@ -657,7 +714,9 @@ export class ResidentLife {
     if (existing && existing.construction && (findBuilding(state, existing.kind)?.art === 'road') === roads && this.availableSite(actor, existing) && [...this.guildCrews].filter(([worker, uid]) => uid === existing.uid && worker < id).length
       < vacancies(state, existing, undefined, roads ? 'road-worker' : 'builder')) return existing
     this.guildCrews.delete(id)
-    const candidates = state.buildings.filter(site => site.construction && (findBuilding(state, site.kind)?.art === 'road') === roads).sort((a, b) => Math.hypot(a.x - actor.x, a.y - actor.y) - Math.hypot(b.x - actor.x, b.y - actor.y))
+    const base=this.buildings.get(state.residents[id].workplace??'')
+    const district=base&&jurisdiction(state,base)
+    const candidates = state.buildings.filter(site => site.construction && (!district||jurisdiction(state,site)===district) && (findBuilding(state, site.kind)?.art === 'road') === roads).sort((a, b) => Math.hypot(a.x - actor.x, a.y - actor.y) - Math.hypot(b.x - actor.x, b.y - actor.y))
     const site = candidates.find(site => [...this.guildCrews.values()].filter(uid => uid === site.uid).length < vacancies(state, site, undefined, roads ? 'road-worker' : 'builder')
       && this.availableSite(actor, site))
     if (site) this.guildCrews.set(id, site.uid)
@@ -883,8 +942,10 @@ export class ResidentLife {
       const row=industryDay(state,site.uid)
       row.attempts++
       const doctor=profession==='doctor'
+      const district=jurisdiction(state,site)
       for(const npc of state.content.npcs){
         const recipient=state.residents[npc.id]
+        if(recipient.journey?.aboard||district&&(recipient.posting?.living??recipient.origin??'home')!==district)continue
         if(doctor){
           if(!recipient.life || recipient.life.health>=100)continue
           recipient.life.health=Math.min(100,recipient.life.health+4)

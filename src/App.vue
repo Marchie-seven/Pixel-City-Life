@@ -16,7 +16,7 @@ import GovernancePanel from './components/GovernancePanel.vue'
 import IndustryPanel from './components/IndustryPanel.vue'
 import BuildingBatch from './components/BuildingBatch.vue'
 import { applyPlan, materialLabels, quotePlan, type PlanMode } from './game/systems/planning'
-import { titles } from './game/systems/leadership'
+import { leadership, titles } from './game/systems/leadership'
 import LocalePicker from './components/LocalePicker.vue'
 import { contentT, gameClock, gold, locale, n, settlementName, t, text } from './i18n'
 import { msg, type ContentCategory, type DisplayText } from './types/localization'
@@ -170,6 +170,12 @@ const season = computed(() => seasonOf(state.value.day))
 const stats = computed(() => { void miniTick.value; return cityStats(state.value) })
 const ct = (category: ContentCategory, id: string, path: string) => contentT(state.value.content, category, id, path)
 const translate = (value?: DisplayText) => text(value, state.value.content)
+const officeDoor=computed(()=>{
+  void miniTick.value
+  const s=state.value
+  if(s.rank<2||s.departing||panel.value||blueprint.value||planning.value)return
+  return s.buildings.find(b=>(b.kind==='town-council'||b.kind==='hall')&&officeAccess(s,b.uid))?.uid
+})
 const valleyName = computed(() => settlementName(state.value.realm?.places.find(p=>p.id===state.value.realm?.office)?.name??state.value.name))
 const currentStage = computed(() => t(stageLabel(state.value.stage, state.value.rank)))
 const seasonLabel = computed(() => t('season.' + season.value))
@@ -512,8 +518,14 @@ function keyUp(event: KeyboardEvent) { keys.delete(event.key.toLowerCase()) }
 function blur() { keys.clear() }
 function unlockAudio() { if (!trip.value && !mayorPlaying.value && !intro.value) audio.start() }
 function rememberVisibility() { if (document.visibilityState === 'hidden') { keys.clear(); void game.save() } }
+const appointmentOffer=ref(false)
+let nextOfficeCheck=0
 function reportView(next: Interaction | undefined, fps: number, markers: QuestMarker[], direction?: EdgeMarker, elapsed = 0) {
   miniTick.value++
+  if(state.value.rank===1&&state.value.realm&&!state.value.departing&&performance.now()>=nextOfficeCheck){
+    nextOfficeCheck=performance.now()+1500
+    appointmentOffer.value=leadership(state.value,valley.value.transport).eligible
+  }
   frameMs.value = elapsed
   const construction = debugRules(state.value)
   if (construction?.constructionResult) { report(construction.constructionResult, true); construction.constructionResult = undefined }
@@ -552,6 +564,7 @@ const hooks = computed<SceneHooks>(() => ({
 watch(settings, next => audio.cinematic(intro.value || !!trip.value || mayorPlaying.value, next), { deep: true, immediate: true })
 watch(intro, playing => { audio.cinematic(playing, settings.value); if (playing) keys.clear() })
 watch(epoch, () => {
+  appointmentOffer.value=false;nextOfficeCheck=0
   mayorPlaying.value=!!state.value.departing
   trip.value = ''
   cityArrived.value = false
@@ -634,7 +647,8 @@ onUnmounted(() => {
               <div><span>{{ t('hud.date', { year: yearOf(state.day), day: seasonDay, season: seasonLabel.toLocaleUpperCase(locale) }) }}</span><progress class="season-progress" :title="t('hud.seasonLength', { length: DAYS_PER_SEASON })" :aria-label="t('hud.seasonLength', { length: DAYS_PER_SEASON })" :value="seasonProgress(state.day, state.minute)" max="1" /><strong>{{ gameClock(state.minute) }}</strong><small class="clock-state">{{ t('weather.' + state.weather) }} · {{ state.speed ? t('clock.running', { speed: displaySpeed }) : t('clock.paused') }}</small></div>
             </div>
             <button v-if="state.rail?.aboard" class="button" style="position:absolute;bottom:10px;left:35%;z-index:6" @click="openBuilding(state.realm!.places.find(p=>p.id===aboardLine(state)?.stops[aboardLine(state)!.index])!.station!)">{{aboardLine(state)?.path.length?'乘车中':'候车中'}} · 查看线路</button>
-            <button v-if="state.realm?.transfer" class="button" style="position:absolute;top:8px;left:30%;z-index:5" @click="show('leadership')">前往城镇 · 榆湾镇钟楼南门 (175,65) {{state.realm.transfer.reached?'✓':''}}</button>
+            <button v-if="officeDoor" class="button" style="position:absolute;bottom:68px;left:42%;z-index:5" @click="show('office',false,false,officeDoor)">进入镇长办公室 · E</button>
+            <button v-if="state.rank===1 && !state.departing && (state.realm?.transfer||appointmentOffer)" class="button" style="position:absolute;top:8px;left:30%;z-index:5" @click="show('leadership')">{{state.realm?.transfer?'继续赴任 · 专车接送':'收到镇长任命 · 查看任命书'}}</button>
             <div class="map-buttons">
               <button :title="t('hud.zoomIn')" :aria-label="t('hud.zoomIn')" @click="zoom(1)"><Plus :size="17" /></button>
               <button :title="t('hud.zoomOut')" :aria-label="t('hud.zoomOut')" @click="zoom(-1)"><Minus :size="17" /></button>
@@ -651,7 +665,7 @@ onUnmounted(() => {
               </div>
               <div class="plan-actions">
               <div v-if="planKind.startsWith('wide-')"><button class="button" @click="planKind=planKind==='wide-right'?'wide-left':'wide-right'">{{t('ops.widen')}} · {{t(planKind==='wide-right'?'ops.right':'ops.left')}}</button><small>{{t('ops.side')}}</small></div>
-              <div v-else><strong>{{ planKind==='rail'?'铺设铁路 · 河流自动架桥':t('alpha.mode.' + planning) }}</strong><small>{{ t('alpha.dragHint') }} · {{ t('district.cancelBuild') }}</small></div>
+              <div v-else><strong>{{ planKind==='rail'?'铺设铁路 · 河流自动架桥':t('alpha.mode.' + planning) }}</strong><small>{{ t('alpha.dragHint') }} {{planning==="road"?"· Shift 锁直线 · Alt 自由绘制":""}} · {{ t('district.cancelBuild') }}</small></div>
               <div v-if="draft"><strong>{{ t('alpha.planQuote', { count: draft.effective.length, cost: gold(draft.cost), energy: draft.energy }) }}</strong>
                 <small v-if="draft.bridgeLength">{{ t('projects.bridge', { length: draft.bridgeLength }) }}</small>
                 <small v-if="draft.staged">{{ t('v041.roadCommission') }}</small>
@@ -894,13 +908,13 @@ onUnmounted(() => {
         <div class="button-row town-filter">
           <button v-for="tab in (['all','roads','town'] as const)" :key="tab" class="button" :class="{primary:planFilter===tab}" :aria-pressed="planFilter===tab" @click="planFilter=tab">{{ t(tab==='all'?'alpha.allPlans':tab==='town'?'alpha.townPlans':'ops.roadPlans') }}</button>
         </div>
-        <div class="blueprint-grid"><button v-for="def in state.content.buildings.filter(d=>d.id!=='rail' && !d.id.startsWith('town-rail-') && !d.id.startsWith('compact-town-') && (planFilter==='all' || (planFilter==='roads'?d.art==='road':d.id.startsWith('town-') || d.id==='brick-road')))" :key="def.id" class="blueprint" :disabled="lockedByStage(def) || !!lockedByScience(def) || !!civicLock(def)" :title="constructionHint(def)" @click="chooseBuild(def.id)">
+        <div class="blueprint-grid"><button v-for="def in state.content.buildings.filter(d=>d.id!=='rail' && (!d.id.startsWith('town-rail-')||d.id==='town-rail-station') && !d.id.startsWith('compact-town-') && (planFilter==='all' || (planFilter==='roads'?d.art==='road'||d.id==='town-rail-station':d.id.startsWith('town-') || d.id==='brick-road')))" :key="def.id" class="blueprint" :disabled="lockedByStage(def) || !!lockedByScience(def) || !!civicLock(def)" :title="constructionHint(def)" @click="chooseBuild(def.id)">
           <div class="blueprint-picture"><img :src="displayArt(def)" alt="" /></div>
           <span class="blueprint-copy"><strong>{{ ct('buildings', def.id, 'name') }}</strong><small>{{ ct('buildings', def.id, 'description') }}</small><span v-if="civicLock(def)" class="soft-tag">{{ civicLock(def) }}</span><span v-else-if="lockedByStage(def)" class="soft-tag">{{ t('build.locked', { stage: t('stage.' + def.stage) }) }}</span><span v-else-if="lockedByScience(def)" class="soft-tag">{{ constructionHint(def) }}</span><span v-else class="build-price">{{ gold(def.price) }} <i /> {{ formatMaterials(def.materials) }}</span><small v-if="commissioned">{{ t('worksite.hours', { hours: n(constructionMinutes(def) / 60, { maximumFractionDigits: 1 }) }) }}</small></span>
         </button></div>
       </div>
 
-      <RailPanel v-else-if="page.name==='manage' && building?.kind==='town-rail-station' && state.rail" :v="valley" :uid="building.uid" :tick="miniTick" @change="game.dirty()" @close="close()"/>
+      <RailPanel v-else-if="page.name==='manage' && building?.kind==='town-rail-station' && !building.construction && state.rail" :v="valley" :uid="building.uid" :tick="miniTick" @change="game.dirty()" @close="close()"/>
       <div v-else-if="page.name === 'manage' && building && buildingDef" class="manage-panel">
         <div class="dialogue-profile"><img :src="displayArt(buildingDef, building.level, building.orientation)" alt="" /><div><strong>{{ constructionStatus ? t('worksite.site') : t('build.level', { level: building.level, condition: building.condition }) }}</strong><p>{{ ct('buildings', buildingDef.id, 'description') }}</p><small v-if="!constructionStatus">{{ t('build.running', { upkeep: gold(buildingDef.upkeep * building.level), jobs: buildingDef.jobs * building.level, housing: buildingDef.housing * building.level }) }}</small></div></div>
         <button v-if="buildingDef.art==='hall'" class="button primary" :disabled="!officeAccess(state,building.uid)" @click="show('office',false,false,building.uid)">进入办公室{{officeAccess(state,building.uid)?'':' · 需镇长在任职辖区的办公楼门口'}}</button>

@@ -6,14 +6,8 @@ import {applyPlan,quotePlan} from './planning'
 import type {Bounds} from './zones'
 
 // A planning boundary only. It does not assign taxes, titles or ownership.
-export function jurisdiction(s:GameState,p:Point) {
- let closest='',best=Infinity
- for(const place of s.realm?.places??[]){
-   const d=(p.x-place.x)**2+(p.y-place.y)**2
-   if(d<best){best=d;closest=place.id}
- }
- return closest
-}
+import {jurisdiction} from './districtLabor'
+export {jurisdiction}
 export function localArea(s:GameState,r:Bounds){
  // Nearest-centre districts are convex, so a rectangle only needs four checks.
  return !!s.realm && [r.x,r.x+r.width-1].every(x=>[r.y,r.y+r.height-1].every(y=>jurisdiction(s,{x,y})===s.realm!.office))

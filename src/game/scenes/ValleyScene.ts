@@ -13,7 +13,7 @@ import { drawCarts } from './CartLayer'
 import { zoneEdges } from '../art/districtMap'
 import { gradeColor, type Zone } from '../systems/zones'
 import { footprint, type Orientation } from '../footprint'
-import { straightSpan, traceRoad, rectangle, PLAN_LIMIT, TILL_LIMIT, type PlanMode } from '../systems/planning'
+import { straightSpan, drawRoad, type Stroke, rectangle, PLAN_LIMIT, TILL_LIMIT, type PlanMode } from '../systems/planning'
 import { drawQuestMarks } from './questMarks'
 import { debugRules, developerBuild } from '../systems/debugRules'
 import { drawDebugOverlay } from './debugOverlay'
@@ -73,7 +73,7 @@ export class ValleyScene extends Phaser.Scene {
   private trains!: Phaser.GameObjects.Graphics
   private cartLayer!: Phaser.GameObjects.Graphics
   private drawnPlan?: { points: Point[]; valid: boolean; invalid: Point[] }
-  private drag?: { origin: Point; last: Point; cells: Point[]; mode: PlanMode }
+  private drag?: Stroke & { origin: Point; last: Point; cells: Point[]; mode: PlanMode }
   private drawnRoute?: Point[]
   private markers: QuestMarker[] = []
   private badges: QuestBadges = {}
@@ -220,7 +220,7 @@ export class ValleyScene extends Phaser.Scene {
     this.lastPointer = { x: Math.floor(point.x / TILE_SIZE), y: Math.floor(point.y / TILE_SIZE) }
     const drag = this.drag
     if (!drag || this.hooks.mode().planning !== drag.mode || !pointer.isDown || (drag.last.x === this.lastPointer.x && drag.last.y === this.lastPointer.y)) return
-    if (drag.mode === 'road') drag.cells = this.hooks.mode().bridgeOnly ? straightSpan(drag.origin,this.lastPointer) : traceRoad(drag.cells, this.lastPointer)
+    if (drag.mode === 'road') drag.cells = this.hooks.mode().bridgeOnly ? straightSpan(drag.origin,this.lastPointer) : drawRoad(drag.cells,this.lastPointer,drag,pointer.event as MouseEvent)
     else drag.cells = rectangle(drag.origin, this.lastPointer, drag.mode === 'till' ? TILL_LIMIT : PLAN_LIMIT)
     drag.last = this.lastPointer
     this.hooks.plan(drag.cells)
@@ -470,6 +470,8 @@ export class ValleyScene extends Phaser.Scene {
     for(const [id,sprite] of this.wildlife)if(!sprite.visible){sprite.destroy();this.wildlife.delete(id)}
   }
   private actorDepth(x:number,y:number){
+    // Crossing pedestrians must stay distinguishable from passengers.
+    if(track(this.hooks.valley.state,Math.floor(x/TILE_SIZE),Math.floor(y/TILE_SIZE)))return 10996+y/10000
     const roofs=this.roofs.get(Math.floor(x/TILE_SIZE))
     if(roofs)for(const roof of roofs){
       if(y<=roof.depth && y+3>=roof.y-roof.height*roof.originY && Math.abs(x-roof.x)<roof.width/2+6)
@@ -498,6 +500,7 @@ export class ValleyScene extends Phaser.Scene {
       if(Math.abs(x-this.player.x)<12&&Math.abs(y-this.player.y)<18)crowded=true
       const depth=this.actorDepth(x,y)
       if(image.depth!==depth)image.setDepth(depth)
+      if(image.alpha!==1)image.setAlpha(1)
       const p=this.hooks.valley.state.residents[npc.id]
       if(p?.profession==='fisher'&&p.activity==='work'&&p.cast){
         const fx=p.cast.x*16+8,fy=p.cast.y*16+8

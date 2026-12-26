@@ -26,7 +26,7 @@ watch(() => props.film, active => {
   if (active) game?.loop.sleep()
   else game?.loop.wake()
 })
-onUnmounted(() => { observer?.disconnect(); game?.destroy(true) })
+onUnmounted(() => { observer?.disconnect(); if(game){game.loop.wake();game.destroy(true);game=undefined} })
 </script>
 
 <template><div ref="mount" class="world-canvas" role="group" :aria-label="t('hud.canvas')"></div></template>

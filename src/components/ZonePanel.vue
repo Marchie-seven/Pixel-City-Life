@@ -7,7 +7,7 @@ import type { Valley } from '../game/engine'
 import type { Point } from '../types/game'
 import { msg } from '../types/localization'
 import {officeAccess,localArea,jurisdiction,remoteQuote,commissionRemote} from '../game/systems/municipal'
-import {traceRoad,materialLabels} from '../game/systems/planning'
+import {drawRoad,type Stroke,materialLabels} from '../game/systems/planning'
 import {rotate,type Orientation} from '../game/footprint'
 import {mapViewport} from '../game/mapViewport'
 import { locale, t, text, contentT } from '../i18n'
@@ -48,7 +48,7 @@ const seat=s.realm?.places.find(p=>p.id===s.realm?.office)
 const remote=computed(()=>!!props.office && page.value!=='zone')
 const order=computed(()=>({kind:page.value==='road'?road.value:blueprint.value,points:path.value,orientation:orientation.value,width:width.value}))
 const quote=computed(()=>{void revision.value;return remote.value&&path.value.length?remoteQuote(props.valley,props.office!,order.value):undefined})
-const designs=s.content.buildings.filter(d=>d.art!=='road'&&!d.id.startsWith('compact-town-')&&!d.id.startsWith('town-rail-'))
+const designs=s.content.buildings.filter(d=>d.art!=='road'&&!d.id.startsWith('compact-town-')&&(!d.id.startsWith('town-rail-')||d.id==='town-rail-station'))
 function submit(){
  if(!props.office||!remote.value||!path.value.length)return
  const result=commissionRemote(props.valley,props.office,order.value)
@@ -75,10 +75,22 @@ function drawBoundary(g:CanvasRenderingContext2D,zoom:number){
  }
  g.drawImage(shade,0,0,size,size)
  g.save()
- g.font='bold '+(36/zoom)+'px sans-serif';g.textAlign='center'
- for(const p of s.realm?.places??[]){
-   g.strokeStyle='#333d38';g.lineWidth=6/zoom;g.fillStyle=p===seat?'#fff59d':'#fff1cf'
-   for(const op of ['strokeText','fillText'] as const)g[op](p.name,p.x*SCALE,p.y*SCALE-20/zoom)
+ const boxes:{x:number;y:number;w:number;h:number}[]=[]
+ function label(text:string,x:number,y:number,font:number,color:string){
+   const h=font/zoom
+   g.font='bold '+h+'px sans-serif';g.textAlign='center'
+   const w=g.measureText(text).width+8/zoom
+   if(boxes.some(b=>Math.abs(b.x-x)<(b.w+w)/2&&Math.abs(b.y-y)<Math.max(b.h,h)*1.2))return
+   boxes.push({x,y,w,h})
+   g.strokeStyle='#24332f';g.lineWidth=6/zoom;g.fillStyle=color
+   g.strokeText(text,x,y);g.fillText(text,x,y)
+ }
+ const unit=size/Math.max(320,canvas.value!.clientWidth)
+ for(const p of s.realm?.places??[])label(p.name,p.x*SCALE,p.y*SCALE-24/zoom,unit*(zoom>=3?21:17),p===seat?'#fff59d':'#fff1cf')
+ if(zoom>=2){
+   const titles:Record<string,string>={'town-rail-station':'火车站','town-council':'镇公所','builders-guild':'建筑行会',roadworks:'道路工站','town-infirmary':'医馆','town-academy':'学堂'}
+   for(const b of s.buildings)if(titles[b.kind])label(titles[b.kind],(b.x+2)*SCALE,b.y*SCALE,unit*14,'#ffecae')
+   for(const z of s.zones)if((s.zoneOverlay||z.id===selectedId.value)&&z.bounds.length)label(zoneName(z),(z.bounds[0].x+z.bounds[0].width/2)*SCALE,(z.bounds[0].y+z.bounds[0].height/2)*SCALE,unit*14,'#d5ffec')
  }
  if(zoom>=4){
    g.fillStyle='#19282735'
@@ -88,7 +100,7 @@ function drawBoundary(g:CanvasRenderingContext2D,zoom:number){
 }
 watch(page,()=>{cancel();select();message.value='';mode.value='draw';draw()})
 watch(quote,draw,{flush:'post'})
-let gesture: { pointer: number; mode: 'draw' | 'pan' | 'select'; start: Point; view: MapViewport } | undefined
+let gesture: Stroke & { pointer: number; mode: 'draw' | 'pan' | 'select'; start: Point; view: MapViewport } | undefined
 function draw() {
   const g = canvas.value?.getContext('2d')
   if (!g) return
@@ -104,7 +116,7 @@ function draw() {
   g.drawImage(chartTerrain(world, state), 0, 0)
   drawStructures(g, state)
   g.restore()
-  drawDistricts(g, state, world, visible, natural.value, selectedId.value, zoom)
+  drawDistricts(g, state, world, visible, natural.value, selectedId.value, zoom,[],!props.office)
   g.translate(-origin.x * SCALE, -origin.y * SCALE)
   if(props.office)drawBoundary(g,zoom)
   if(quote.value){
@@ -140,7 +152,7 @@ function move(event: PointerEvent) {
   if (gesture.mode === 'pan') view.value = panMap(gesture.view, gesture.start, next)
   else if(gesture.mode==='draw'&&remote.value){
     const cell=mapCell(gesture.view,next)
-    path.value=page.value==='road'?traceRoad(path.value,cell):[cell]
+    path.value=page.value==='road'?drawRoad(path.value,cell,gesture,event):[cell]
   }
   else if (gesture.mode === 'draw') dragEnd.value = mapCell(gesture.view, next)
 }
@@ -294,7 +306,7 @@ watch([revision, kind, selectedId, draft, overlay, natural, locale, view], draw,
         <template v-else>
           <label class="district-field">道路类型<select v-model="road"><option v-for="id in ['road','stone-road','brick-road','town-lamps','rail']" :key="id" :value="id">{{contentT(s.content,'buildings',id,'name')}}</option></select></label>
           <label class="district-field" v-if="road!=='rail'">宽度<select v-model="width"><option v-for="n in 3" :key="n" :value="n">{{n}} 格</option></select></label>
-          <small>拖动铺设，沿原路回退可缩短路线。</small>
+          <small>沿原路回退可缩短路线。Shift 锁直线，Alt 自由绘制。</small>
         </template>
         <div v-if="quote" class="worksite-card">
           <strong>起点 {{path[0].x}}, {{path[0].y}} · {{quote.cells.length}} 格 · {{quote.cost}} 金币</strong>

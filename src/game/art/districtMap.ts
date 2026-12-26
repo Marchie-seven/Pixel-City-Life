@@ -11,7 +11,7 @@ export const naturalName = (district: NaturalDistrict) => district.mineralTypes?
   ? t('district.natural.deposit', { mineral: t('district.mineral.' + district.mineral), id: district.id })
   : t('district.natural.' + district.kind, { id: district.id })
 
-export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, world: World, view: Bounds, natural = true, selected?: number, zoom = 1, reserved: Bounds[] = []) {
+export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, world: World, view: Bounds, natural = true, selected?: number, zoom = 1, reserved: Bounds[] = [], ownLabels=true) {
   const visible = (r: Bounds) => r.x + r.width > view.x && r.y + r.height > view.y && r.x < view.x + view.width && r.y < view.y + view.height
   const labels: { text: string; r: Bounds; color: string; anchor?: Point; forestSize?: number }[] = []
   const units = 1 / zoom
@@ -39,7 +39,7 @@ export function drawDistricts(g: CanvasRenderingContext2D, state: GameState, wor
     g.strokeStyle = '#283a32'; g.lineWidth = 3.5 * units; g.stroke()
     g.strokeStyle = gradeColor(z); g.lineWidth = (selected === z.id ? 2.5 : 1.5) * units; g.stroke()
     const r = z.bounds.filter(visible).sort((a, b) => b.width * b.height - a.width * a.height)[0]
-    labels.push({ text: zoneName(z), r, color: gradeColor(z) })
+    if(ownLabels)labels.push({ text: zoneName(z), r, color: gradeColor(z) })
   }
   g.font = 'bold ' + (zoom > 1 ? 14 * units : view.width < 64 ? 9 : 12) + 'px sans-serif'
   g.textAlign = 'left'

@@ -1,3 +1,4 @@
+import {jurisdiction} from './districtLabor'
 import type { Building, GameState } from '../../types/game'
 
 export function homeCapacity(state: GameState, building: Building) {
@@ -25,6 +26,10 @@ export function rehouse(state: GameState) {
     homes[building.owner] = building.uid
     spaces.set(building.uid, spaces.get(building.uid)! - 1)
   }
+  for(const n of Object.values(state.residents)){
+    const a=n.posting
+    if(a&&a.status!=='returning'&&spaces.get(a.bed))spaces.set(a.bed,spaces.get(a.bed)!-1)
+  }
   for (const npc of state.content.npcs) {
     if (homes[npc.id]) continue
     const home = state.homes[npc.id]
@@ -34,12 +39,24 @@ export function rehouse(state: GameState) {
     spaces.set(home, space - 1)
   }
   const vacant = [...spaces].filter(([, amount]) => amount > 0)
+  const local=new Map<string,typeof vacant>()
+  if(state.realm){
+    const sites=new Map(state.buildings.map(b=>[b.uid,b]))
+    for(const pair of vacant){
+      const key=jurisdiction(state,sites.get(pair[0])!)
+      if(!local.has(key))local.set(key,[])
+      local.get(key)!.push(pair)
+    }
+  }
   let index = 0
   for (const id of waiting) {
-    const next = vacant[index]
+    const origin=state.residents[id]?.origin
+    const near=origin&&local.get(origin)?.find(pair=>pair[1]>0)
+    while(vacant[index]?.[1]===0)index++
+    const next = near||vacant[index]
     if (!next) break
     homes[id] = next[0]
-    if (--next[1] === 0) index++
+    next[1]--
   }
   if (Object.keys(state.homes).length !== Object.keys(homes).length || Object.entries(homes).some(([id, uid]) => state.homes[id] !== uid)) state.homes = homes
 }

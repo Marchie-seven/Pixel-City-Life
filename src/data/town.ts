@@ -48,7 +48,7 @@ export const townPlans = [
   plan('town-depot','Street freight depot','街道货运站','A road freight stop with 220 storage per level and hauler jobs.','接入道路货运，每级增加 220 仓容，提供运输岗位。',
     {art:'warehouse',width:5,height:4,price:1550,materials:{wood:24,stone:20,brick:6},upkeep:30,jobs:3,revenue:90,prosperity:32}),
   plan('town-flats','Water tank apartments','水塔公寓','Sixteen beds per level. Can be listed for sale.','每级容纳 16 人，可挂牌出售。',
-    {art:'apartment',width:5,height:5,price:2640,materials:{wood:18,stone:32,brick:18},upkeep:53,housing:16,amenity:4,prosperity:45}),
+    {art:'apartment',width:5,height:5,price:1850,materials:{wood:18,stone:24,brick:12},upkeep:53,housing:16,amenity:4,prosperity:45}),
   plan('town-arcade','Market arcade','拱廊百货','Trade here. Six jobs in a commercial zone.','可交易，商业区内提供 6 个岗位。',
     {art:'market',width:5,height:4,price:2370,materials:{wood:24,stone:28,brick:16},upkeep:52,jobs:6,revenue:192,amenity:6,prosperity:45}),
   plan('town-academy','Town academy','城镇学堂','Six teaching and research jobs in an industrial zone.','在工业区内提供 6 个教师与研究员共享岗位。',
@@ -80,6 +80,9 @@ export function withTown(base:Content, sites:unknown[]=[]):Content {
     const index=buildings.findIndex(d=>d.id===def.id)
     const old=buildings[index]
     const previous=old && firstTownSizes[def.id]===old.width+'x'+old.height
+    if(old&&old.name===def.name&&def.id==='town-flats'&&old.price===2640){
+      buildings[index]={...old,price:def.price,materials:{...def.materials}}
+    }
     if(old && (previous || oldSizes[def.id]===old.width+'x'+old.height) && old.name===def.name && buildings.length<240){
       const alias=(previous?'compact-town-v2-':'compact-')+def.id
       if(buildings.some(d=>d.id===alias))continue

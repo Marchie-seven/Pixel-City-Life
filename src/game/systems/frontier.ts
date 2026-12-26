@@ -11,7 +11,7 @@ import {minerals} from '../../data/minerals'
 import {villagePoint} from '../generation'
 
 export interface Place extends Point {id:string;name:string;town:boolean;station?:string}
-export interface Local extends Point {id:string;place:string;home:string;wallet:number;ride?:number;path:Point[]}
+export interface Local extends Point {id:string;place:string;home:string;wallet:number;restUntil?:number;ride?:number;path:Point[]}
 export interface Realm {
  households?:Record<string,string[]>
  places:Place[];lots:Building[];locals:Local[];office:string
@@ -76,6 +76,8 @@ export function openFrontier(s:GameState){
      for(let j=-12;j<=0;j++)for(const i of [0,1])pave(x+i,y+j)
    }
    if(town){
+     site('builders-guild',x-21,y-5)
+     site('roadworks',x+19,y-5)
      for(const j of [-7,0,7,14])for(let i=-21;i<=21;i++){pave(x+i,y+j);pave(x+i,y+j+1)}
      for(const i of [-17,-16,0,1,17,18])for(let j=-12;j<=15;j++)pave(x+i,y+j)
      for(const j of [-7,0,7,14])for(const [n,i] of [-15,-10,-5,2,7,12].entries()){
@@ -168,7 +170,7 @@ export function assumeOffice(s:GameState){
  const count=addResidents(s,Math.min(locals.length,populationLimit(s)-s.population),false,locals.map(n=>n.id))
  const enrolled=new Set(locals.slice(0,count))
  for(const n of enrolled){
-   s.residents[n.id]={x:n.x,y:n.y,direction:'down',profession:null,workplace:null,activity:'free',
+   s.residents[n.id]={origin:p.id,x:n.x,y:n.y,direction:'down',profession:null,workplace:null,activity:'free',
      hunger:18,fatigue:14,satisfaction:s.satisfaction,cargo:{},lastMeal:0,lastShop:0,lastWork:s.day*1440+s.minute,
      account:{savings:n.wallet,workedMinutes:0,lastWage:0,lifetimeWages:0}}
  }

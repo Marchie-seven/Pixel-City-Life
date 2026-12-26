@@ -3,7 +3,8 @@ import { markRaw, ref, shallowRef, toRaw, triggerRef } from 'vue'
 import { errorText, msg, type Message } from '../types/localization'
 import { DEFAULT_NAME } from '../data/content'
 import {assignCareers} from '../game/systems/employment'
-import {openFrontier,assumeOffice,migrateTransfer} from '../game/systems/frontier'
+import {appoint} from '../game/systems/leadership'
+import {targetPlace,checkArrival,openFrontier,assumeOffice,migrateTransfer} from '../game/systems/frontier'
 import { createState, Valley } from '../game/engine'
 import { rehouse } from '../game/systems/housing'
 import { dawnNarrative, startMainQuest } from '../game/systems/narrative'
@@ -108,9 +109,16 @@ export const useSession = defineStore('valley', () => {
   }
   function arrive(){
     if(!state.value.departing || switchingTest.value)return
-    assumeOffice(state.value)
+    const s=state.value,p=targetPlace(s)
+    if(!p||!s.realm?.transfer)return
+    Object.assign(s.player,{x:p.x-2.5,y:p.y+.5})
+    valley.value.guide()
+    checkArrival(s)
+    if(s.rank===1&&!appoint(s,valley.value.transport).ok)return
+    assumeOffice(s)
+    valley.value.discoverRegion()
     valley.value.refresh()
-    if(state.value.autoManage)assignCareers(valley.value,true)
+    assignCareers(valley.value,true,!state.value.autoManage)
     valley.value.residents.rebuild()
     refresh()
     return save()
@@ -204,7 +212,7 @@ export const useSession = defineStore('valley', () => {
       baseline = initial
       dirty()
       return { ok: true, text: msg('dev.updated') }
-    } catch { return testBlocked() }
+    } catch(error) { console.warn("Scenario restore failed",error);return testBlocked() }
   }
   async function leaveTest(): Promise<Outcome> {
     if (!testing.value || switchingTest.value || !normal) return testBlocked()

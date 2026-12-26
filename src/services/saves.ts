@@ -84,7 +84,7 @@ function validateSave(input:unknown):SavedGame {
   invariant(object(input.state), 'state')
   invariant(input.test === undefined || input.test === true, msg('dev.saveIsolation'))
   const state = {...input.state, buildings:Array.isArray(input.state.buildings)?structuredClone(input.state.buildings):input.state.buildings} as Record<string,unknown>
-  invariant(state.departing===undefined || state.departing===true && state.rank===2 && !state.village,'state')
+  invariant(state.departing===undefined || state.departing===true && (state.rank===2 || state.rank===1 && object(state.realm)&&object(state.realm.transfer)) && !state.village,'state')
   if(state.village!==undefined){
     invariant(object(state.village)&&state.village.village===undefined&&state.village.departing===undefined&&whole(state.rank,2,5),'state')
     state.village=validateSave({version,schemaVersion,savedAt:input.savedAt,state:state.village}).state
@@ -310,6 +310,10 @@ function validateSave(input:unknown):SavedGame {
     invariant(rail.aboard===undefined||whole(rail.aboard,1)&&ids.has(rail.aboard),'state')
     for(const person of Object.values(residents)){
       if(!object(person))continue
+      const a=person.posting
+      invariant(person.origin===undefined||places.has(String(person.origin)),'residents')
+      invariant(a===undefined||object(a)&&[a.origin,a.work,a.living].every(k=>places.has(String(k)))&&whole(a.day,1)&&typeof a.bed==='string'&&typeof a.role==='string'&&['working','travelling','returning'].includes(String(a.status)),'residents')
+      invariant(person.visit===undefined||object(person.visit)&&position(person.visit,true)&&whole(person.visit.until),'residents')
       const j=person.journey
       invariant(j===undefined||object(j)&&typeof j.aboard==='boolean'&&typeof j.from==='string'&&places.has(j.from)&&whole(j.line,1)&&(!j.aboard||ids.has(j.line)), 'residents')
       invariant(person.householdSize===undefined||whole(person.householdSize,1,100),'residents')

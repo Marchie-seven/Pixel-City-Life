@@ -2,13 +2,20 @@
 import {computed,ref} from 'vue'
 import type {Valley} from '../game/engine'
 import {byCount} from '../game/systems/economy'
-import {track,returnCargo,unloadStation,connection,disembark,blocked,board,connected,createLine,docked,freight,nearby,station,fareQueue,type Line} from '../game/systems/rail'
+import {intervalFor,retireLine,track,returnCargo,unloadStation,connection,disembark,blocked,board,connected,createLine,docked,freight,nearby,station,fareQueue,type Line} from '../game/systems/rail'
 const props=defineProps<{v:Valley;uid:string;tick:number}>()
 const emit=defineEmits<{change:[];close:[]}>()
 const s=props.v.state,r=s.rail!,places=s.realm!.places.filter(p=>p.station)
 const here=places.find(p=>p.station===props.uid)!
 const name=(id:string)=>places.find(p=>p.id===id)?.name
 const inventory=(data:Record<string,number>={})=>'木材 '+(data.wood??0)+' · 石材 '+(data.stone??0)+' · 口粮 '+(data.food??0)
+const removing=ref(false)
+function removeStation(){
+ if(!removing.value){removing.value=true;return}
+ const result=props.v.manage(props.uid,'remove')
+ if(result.ok){change();emit('close')}
+ else change('请先撤销关联线路、取回货物并结清贷款')
+}
 const id=here.id,start=ref(id),end=ref(places.find(p=>p.id!==id)?.id),via=ref(''),interval=ref(20),info=ref(''),version=ref(0)
 const boards=computed(()=>{
  void props.tick;void version.value
@@ -39,9 +46,20 @@ function add(){
  change(l?'已分配蒸汽列车 '+l.id:'请检查站点和间隔')
 }
 function remove(l:Line){
- if(l.path.length||r.aboard===l.id||Object.values(l.cargo).some(Boolean))return change('请先完成本段客货运输')
- for(const n of Object.values(s.residents))if(n.journey?.line===l.id)delete n.journey
- r.lines.splice(r.lines.indexOf(l),1);change()
+ if(l.retire){delete l.retire;return change('已取消到站删除')}
+ if(!retireLine(s,l))return change('请先下车')
+ change(l.retire?'到站卸客卸货后自动删除，停运线路需恢复通行':'线路已删除，未发货物退回车站')
+}
+function editInterval(l:Line,e:Event){
+ const input=e.target as HTMLInputElement
+ const ok=intervalFor(l,input.valueAsNumber)
+ input.value=String(l.interval)
+ change(ok?'已更新停站间隔':'请输入 5 至 720 的整数')
+}
+function applyAll(){
+ if(!intervalFor(r.lines[0],interval.value))return change('请输入 5 至 720 的整数')
+ for(const l of r.lines.slice(1))intervalFor(l,interval.value)
+ change('已统一调整全部线路')
 }
 function ride(l:Line){
  if(board(props.v,l)){change();emit('close')}
@@ -69,6 +87,7 @@ function ride(l:Line){
 <strong>{{p.name}}</strong><small>接轨 {{station(s,p.id)?.x}}, {{station(s,p.id)?.y}}</small>
 <b :class="{warn:!connection(v,id,p.id).length}">{{connection(v,id,p.id).length?'已连通 · '+(connection(v,id,p.id).length-1)+' 格':'未连通'}}</b>
 </div></div>
+<button v-if="!s.buildings.find(b=>b.uid===uid)?.original" class="button danger" @click="removeStation">{{removing?'确认拆除车站':'拆除车站'}}</button>
 <strong>线路管理</strong>
 <div class="button-row">
 <label>起点<select v-model="start"><option v-for="p in places" :key="p.id" :value="p.id">{{p.name}}</option></select></label>
@@ -76,6 +95,7 @@ function ride(l:Line){
 <label>终点<select v-model="end"><option v-for="p in places" :key="p.id" :value="p.id">{{p.name}}</option></select></label>
 <label>停站间隔（分钟）<input v-model.number="interval" type="number" min="5" max="720"></label>
 <button class="button primary" @click="add">创建线路</button>
+<button v-if="r.lines.length" class="button" @click="applyAll">统一调整全部间隔</button>
 </div>
 <p role="status">{{info}}</p>
 <p v-if="!r.lines.length">暂无班次 · 在道路蓝图中选择铺设铁路，连接两站站台北面的钢轨。</p>
@@ -87,10 +107,10 @@ function ride(l:Line){
 <p>居民 {{l.passengers}} / 12 {{r.aboard===l.id?'· 玩家随车':''}}　货运 {{byCount(l.cargo)}} / 60　票款 {{l.tickets}}　支出 {{l.expenses}}</p>
 <small>车载 · {{inventory(l.cargo)}}</small>
 <div class="button-row">
-<label>间隔 <input type="number" :value="l.interval" min="5" max="720" @change="l.interval=Math.min(720,Math.max(5,Math.round(Number(($event.target as HTMLInputElement).value)||20)));change()"></label>
+<label>间隔 <input type="number" :value="l.interval" min="5" max="720" @change="editInterval(l,$event)"></label>
 <button class="button" @click="l.paused=!l.paused;change()">{{l.paused?'恢复':'暂停'}}</button>
 <button class="button" :disabled="!!l.path.length||r.aboard===l.id" @click="l.assigned=!l.assigned;change()">{{l.assigned?'撤下列车':'分配列车'}}</button>
-<button class="button" @click="remove(l)">删除</button>
+<button class="button" @click="remove(l)">{{l.retire?"撤销到站删除":"删除"}}</button>
 <button v-if="r.aboard===l.id&&(!l.path.length||blocked(v,l))" class="button" @click="disembark(v,l);change();emit('close')">下车</button>
 <button class="button primary" v-if="!r.aboard&&docked(l,id)&&nearby(s,id)" @click="ride(l)">乘车至下一站</button>
 </div>

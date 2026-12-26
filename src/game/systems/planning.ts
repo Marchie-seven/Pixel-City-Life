@@ -32,6 +32,28 @@ export function straightSpan(origin:Point,end:Point){
   const horizontal=Math.abs(end.x-origin.x)>=Math.abs(end.y-origin.y)
   return pathSegment(origin,horizontal?{x:end.x,y:origin.y}:{x:origin.x,y:end.y})
 }
+export interface Stroke {axis?:'x'|'y';anchor?:number}
+export function drawRoad(path:Point[],target:Point,stroke:Stroke,keys:{shiftKey?:boolean;altKey?:boolean}){
+  if(!path.length)return [target]
+  if(keys.altKey || !keys.shiftKey){delete stroke.axis;delete stroke.anchor}
+  if(keys.altKey)return traceRoad(path,target)
+  const start=path[stroke.anchor??path.length-1]
+  const dx=Math.abs(target.x-start.x),dy=Math.abs(target.y-start.y)
+  if(keys.shiftKey && !stroke.axis && dx+dy){
+    stroke.axis=dx>=dy?'x':'y'
+    stroke.anchor=path.length-1
+  }
+  if(stroke.axis){
+    const result=traceRoad(path.slice(0,stroke.anchor!+1),stroke.axis==='x'?{x:target.x,y:start.y}:{x:start.x,y:target.y})
+    if(result.length<=stroke.anchor!){delete stroke.anchor;delete stroke.axis}
+    return result
+  }
+  // One-cell pointer jitter along an established straight run.
+  const prev=path.at(-2)
+  if(prev && dy===1 && dx && prev.y===start.y)target={x:target.x,y:start.y}
+  else if(prev && dx===1 && dy && prev.x===start.x)target={x:start.x,y:target.y}
+  return traceRoad(path,target)
+}
 export function traceRoad(path: Point[], target: Point): Point[] {
   const match = (point: Point) => point.x === target.x && point.y === target.y
   const previous = path.findIndex(match)

@@ -23,7 +23,11 @@ const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.
 
 export function autonomousDay(valley: Valley) {
   const { state, residents } = valley
-  if (!state.autoManage) return
+  if (!state.autoManage) {
+    // Private commissions use existing paid builders even under manual management.
+    if(state.realm&&state.rank>=2&&state.zones.some(z=>z.kind==='housing')&&Object.values(state.residents).some(n=>n.profession==='builder'))privateHousing(valley)
+    return
+  }
   let seats = Math.min(8, 1 + Math.floor(state.population / 60))
   const people = Object.entries(state.residents)
   for (const [id, person] of people) {
@@ -50,8 +54,8 @@ export function autonomousDay(valley: Valley) {
 export function housingTier(state:Valley['state'],id:string){
   const person=state.residents[id],account=person?.account
   const family=person?.householdSize??1
-  return state.stage>=2&&state.rank>=2&&account&&account.savings>=1500&&
-    (account.lastWage>=28||family>=3||account.savings>=3400)?'large':'small'
+  return state.stage>=2&&state.rank>=2&&account&&account.savings>=1100&&
+    (account.lastWage>=22||family>=3||account.savings>=1950)?'large':'small'
 }
 const urban=(id:string)=>homeGrade(id)>1
 export function privateHousing(valley: Valley) {
@@ -69,7 +73,7 @@ export function privateHousing(valley: Valley) {
   const roster=Object.entries(state.residents)
   const candidates = roster.filter(([id, person],index) =>
     (roster.length<=80 || (index+state.day*80)%roster.length<80) &&
-    (person.account?.savings ?? 0) > 0 && !owned.get(id)?.construction)
+    !person.posting&&!person.journey&&!person.visit&&(person.account?.savings ?? 0) > 0 && !owned.get(id)?.construction)
     .sort(([a, x], [b, y]) => Number(!!state.homes[a]) - Number(!!state.homes[b]) || (y.account?.savings ?? 0) - (x.account?.savings ?? 0))
   // Price plans once, and scan the district only once per affordable plan per day.
   let score:number|undefined
@@ -98,13 +102,16 @@ export function privateHousing(valley: Valley) {
     const large=housingTier(state,id)==='large'
     const household=person.householdSize??1
     // Grade III needs room for future expenses beyond the purchase itself.
-    const target=large ? budget>=4200 && (household>=3 || account.lastWage>=50 || budget>=7500) ? 3 : 2 : 1
+    const established=account.lifetimeWages>=2000&&account.lastWage>=35
+    const premium=budget>=(established?2800:4000)&&(household>=3||account.lastWage>=35||budget>=5100)
+    const target=large ? premium?3:2 : 1
     const eligible=(kind:string)=>!state.realm||homeGrade(kind)<=target
     const prefer=(k:string)=>800-400*Math.abs(homeGrade(k)-target)
     const score=(b:Building,price:number)=>prefer(b.kind)+b.level*45+b.condition+
       Math.min(household,homeCapacity(state,b))*20-price/20-(job?distance(b,job)*2:0)
     const offers=state.realm?listings.filter(({house})=>eligible(house.kind)).sort((a,b)=>score(b.house,b.price)-score(a.house,a.price)):listings
-    const options=state.realm?plans.filter(p=>eligible(p.def.id)).sort((a,b)=>prefer(b.def.id)-prefer(a.def.id)||a.quote.total-b.quote.total):plans
+    const options=state.realm?plans.filter(p=>eligible(p.def.id)).sort((a,b)=>prefer(b.def.id)-prefer(a.def.id)||
+        (target===3&&household>=3?b.def.housing-a.def.housing:0)||a.quote.total-b.quote.total):plans
     if(home&&target>homeGrade(home.kind)&&state.realm){
       for(const {house,price,full} of offers){
         if(homeGrade(house.kind)<=homeGrade(home.kind)||full||price>budget||!valley.navigation.canReach(person,entrance(house,findBuilding(state,house.kind)!),3))continue
